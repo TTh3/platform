@@ -35,6 +35,12 @@ const gh = (args, options) => run('gh', args, options);
 const api = (path) => JSON.parse(gh(['api', `repos/${REPO}/${path}`]));
 const save = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
+export function verifyMacUpdateConfig(app) {
+  const config = readFileSync(join(app, 'Contents/Resources/app-update.yml'), 'utf8');
+  const expected = `provider: generic\nurl: https://github.com/${REPO}/releases/download/desktop-latest\n`;
+  if (config !== expected) throw new Error('Missing or unexpected Mac update feed');
+}
+
 export function identity(version, build, commit) {
   if (
     !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) ||
@@ -214,6 +220,7 @@ function verifyMac(state, arch, directory, source) {
   try {
     run('/usr/bin/ditto', ['-x', '-k', archive, temp]);
     const app = join(temp, 'FreeAppStore.app');
+    verifyMacUpdateConfig(app);
     const plist = JSON.parse(
       run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents/Info.plist')]),
     );

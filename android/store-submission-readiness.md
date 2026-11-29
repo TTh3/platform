@@ -4,6 +4,28 @@ Checked 2026-11-28 for `online.freeappstore.companion`. The owner-saved English 
 
 ## Current Console requirements
 
+### Live installation check — 2026-11-29
+
+The Publisher API and owner Console independently confirm internal release **68 / 0.2.0**
+is active, fully rolled out and available to internal testers (14,637 supported devices).
+The selected owner-testing list now contains the two explicitly requested Google accounts;
+the Console confirmed the saved count of two. The join URL remains
+`https://play.google.com/apps/internaltest/4701334236045250583`.
+
+The Google-generated universal APK was downloaded through the Publisher API, without
+installing it on the owner's phone. `apksigner` verifies its v3 signature and Google source
+stamp; the signing certificate matches `generatedApks.list`. It identifies package
+`online.freeappstore.companion`, version 68, minimum API 29 and target API 36, and contains
+ARM64. Its ZIP passes 16 KB alignment validation and every ARM64 ELF LOAD segment has
+at least 16 KB alignment. These checks do not prove delivery to a particular Pixel.
+The reported Play download failure remains unresolved; no phone is attached through ADB,
+so no device installation error or logs have been obtained. Local evidence is retained in
+`build/play-verification/`.
+
+The live dashboard still reports **8 of 11** setup tasks complete; sign-in details,
+target audience and Data safety remain unfinished. Production has no release, and the
+trader-status banner remains visible. Internal availability is not public-review readiness.
+
 Publishing overview lists both English locales with all required listing information, but submission is disabled until these dashboard tasks are complete:
 
 | Task | Prepared state |

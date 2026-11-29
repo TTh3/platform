@@ -30,6 +30,9 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac --x64 --arm64
 
 for arch in x64 arm64; do
   dir=mac; [[ "$arch" != arm64 ]] || dir=mac-arm64
+  # --dir has no updater-capable target, so electron-builder omits app-update.yml.
+  # Include the feed before Apple signs the bundle; never modify a signed app.
+  cp "$root/desktop/mac-update.yml" "$output/unsigned/$dir/FreeAppStore.app/Contents/Resources/app-update.yml"
   archive="$output/archives/$arch.xcarchive"
   mkdir -p "$archive/Products/Applications"
   ditto "$output/unsigned/$dir/FreeAppStore.app" "$archive/Products/Applications/FreeAppStore.app"

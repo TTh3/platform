@@ -374,7 +374,7 @@ function QuickAccess({
           )}
           {!favourites.length && !recent.length && (
             <p>
-              Star an app in the Store to keep it here. Apps you open also appear here
+              Star an app in the catalogue to keep it here. Apps you open also appear here
               automatically.
             </p>
           )}

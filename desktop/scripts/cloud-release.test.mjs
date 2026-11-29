@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -17,11 +17,31 @@ import {
   REPO,
   TEAM,
   validateDispatch,
+  verifyMacUpdateConfig,
 } from './cloud-release.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const expected = identity('1.0.0', '2026112801', 'a'.repeat(40));
+
+test('Mac promotion rejects the missing update feed produced by --dir and untrusted feeds', () => {
+  const app = mkdtempSync(join(tmpdir(), 'fas-update-config-'));
+  try {
+    const resources = join(app, 'Contents/Resources');
+    mkdirSync(resources, { recursive: true });
+    assert.throws(() => verifyMacUpdateConfig(app));
+    const config = readFileSync(join(dir, '../mac-update.yml'), 'utf8');
+    writeFileSync(join(resources, 'app-update.yml'), config);
+    assert.doesNotThrow(() => verifyMacUpdateConfig(app));
+    writeFileSync(
+      join(resources, 'app-update.yml'),
+      config.replace('github.com', 'untrusted.invalid'),
+    );
+    assert.throws(() => verifyMacUpdateConfig(app), /update feed/);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
 function fixture() {
   const release = {
     id: 7,
