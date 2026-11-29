@@ -58,6 +58,26 @@ remains a fallback and is not the cloud-managed signing key.
 
 ### Verified production releases
 
+[Desktop 1.0.6](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.6), build
+`2026112904`, includes the Home catalogue, Profile configuration and local MCP guide, and
+selected-app generation queue with app/search/length/order filters. It also fixes the missing
+`app-update.yml` in cloud-signed directory builds: the feed is included before Apple signing,
+and the promotion gate rejects missing or unexpected feeds. This was found during installed
+1.0.5 verification; that release's UI changes worked, but its update check failed.
+
+The [promotion workflow](https://github.com/freeappstore-online/platform/actions/runs/46251420324)
+passed all source, signature, notarization, end-to-end and packaging checks for source/verifier
+`6b7ea100bd027e85170dbd747e68ad5eac143dac`. A fresh anonymous Intel ZIP download matched
+GitHub's digest and the attested manifest
+(`9be0b553c2aa5a893b430e0e93e3b8dd691db3c73d5c8467ead1fabd59ddb188`). Installer and
+manifest attestations verified against the exact workflow and commit, excluding self-hosted runners.
+Signature, stapled-ticket, Gatekeeper and update-feed checks passed before and after installation.
+Settings and both device/MCP credentials were preserved; previous bundles remain backed up locally.
+The installed app was moved to the Philips display and its Profile showed version 1.0.6;
+both startup and manual **Check now** returned **This is the newest version** without the previous
+missing-file error. The signed-in account and existing Spreadsheet connection remained available.
+Evidence is retained in `build/desktop-home-queue/`.
+
 [Desktop 1.0.3](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.3), build
 `2026112901`, adds **Home → Connect any AI via MCP** with HTTP URL/token/header copy controls,
 computer-specific stdio configuration, a test prompt and troubleshooting. Tokens are no longer

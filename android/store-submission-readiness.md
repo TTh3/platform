@@ -18,9 +18,10 @@ stamp; the signing certificate matches `generatedApks.list`. It identifies packa
 `online.freeappstore.companion`, version 68, minimum API 29 and target API 36, and contains
 ARM64. Its ZIP passes 16 KB alignment validation and every ARM64 ELF LOAD segment has
 at least 16 KB alignment. These checks do not prove delivery to a particular Pixel.
-The reported Play download failure remains unresolved; no phone is attached through ADB,
-so no device installation error or logs have been obtained. Local evidence is retained in
-`build/play-verification/`.
+The owner subsequently confirmed that installation on the Pixel succeeds. No phone was
+attached through ADB, so the original device error and its exact cause were not established.
+The added account's invitation was independently visible in the browser; acceptance was
+not performed by the agent. Local artifact evidence is retained in `build/play-verification/`.
 
 The live dashboard still reports **8 of 11** setup tasks complete; sign-in details,
 target audience and Data safety remain unfinished. Production has no release, and the
