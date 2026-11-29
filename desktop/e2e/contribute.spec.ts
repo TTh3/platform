@@ -303,7 +303,9 @@ test('Up next follows app selection and combines queue filters without claiming 
   await expect(queue).toContainText('e2e/books');
   expect(backlogQueries.at(-1)!.getAll('appId')).toEqual(['books']);
   await expect(home.getByRole('region', { name: 'When it runs' })).toHaveCount(0);
-  await home.getByLabel('Generate for dialogue').check();
+  // Selection is confirmed by the main process over IPC; wait for its pushed state.
+  await home.getByLabel('Generate for dialogue').click();
+  await expect(home.getByLabel('Generate for dialogue')).toBeChecked();
   await expect(queue.getByRole('listitem')).toHaveCount(3);
   await queue.getByLabel('Queue app').selectOption('dialogue');
   await expect(queue.getByRole('listitem')).toHaveCount(2);
@@ -317,12 +319,14 @@ test('Up next follows app selection and combines queue filters without claiming 
   await expect(queue.getByRole('listitem')).toHaveCount(3);
   await home.screenshot({ path: join(SHOTS, 'selected-app-queue.png'), fullPage: true });
   await queue.getByLabel('Queue app').selectOption('dialogue');
-  await home.getByLabel('Generate for dialogue').uncheck();
+  await home.getByLabel('Generate for dialogue').click();
+  await expect(home.getByLabel('Generate for dialogue')).not.toBeChecked();
   await expect(queue.getByLabel('Queue app')).toHaveValue('');
   await expect(queue.getByRole('listitem')).toHaveCount(1);
   await expect(queue).toContainText('e2e/books');
   const requests = backlogQueries.length;
-  await home.getByLabel('Generate for books').uncheck();
+  await home.getByLabel('Generate for books').click();
+  await expect(home.getByLabel('Generate for books')).not.toBeChecked();
   await expect(queue).toContainText('Select at least one app above');
   await expect(queue.getByRole('listitem')).toHaveCount(0);
   await expect(queue.getByRole('button', { name: 'Refresh backlog' })).toBeDisabled();
