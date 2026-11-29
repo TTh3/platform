@@ -40,7 +40,7 @@ export interface DesktopContribute extends ContributeState {
 export interface DesktopState {
   contribute: DesktopContribute;
   mcpUrl: string;
-  setupCommand: string;
+  stdioConfig: string;
   serverError: string | null;
   paused: boolean;
   openAtLogin: boolean;
@@ -89,7 +89,7 @@ declare global {
       clearActivity(): Promise<void>;
       onState(listener: (state: DesktopState) => void): void;
       openApp(appId: string): Promise<void>;
-      copySetupCommand(): Promise<void>;
+      copySetup(field: 'url' | 'token' | 'header' | 'stdio' | 'claude'): Promise<void>;
       regenerateToken(): Promise<void>;
       setPaused(paused: boolean): Promise<void>;
       setOpenAtLogin(open: boolean): Promise<void>;

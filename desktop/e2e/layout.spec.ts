@@ -25,7 +25,19 @@ async function prepare(page: Page) {
       version: '0.6.0 (123, abc1234)',
       releaseNotes: 'https://example.test/release',
       mcpUrl: 'http://127.0.0.1:47821/mcp',
-      setupCommand: 'example '.repeat(60),
+      stdioConfig: JSON.stringify(
+        {
+          mcpServers: {
+            'freeappstore-desktop': {
+              command: `/Applications/${'long-path-'.repeat(30)}/FreeAppStore`,
+              args: ['proxy.mjs'],
+              env: { ELECTRON_RUN_AS_NODE: '1' },
+            },
+          },
+        },
+        null,
+        2,
+      ),
       serverError: null,
       paused: false,
       openAtLogin: false,
@@ -223,6 +235,8 @@ for (const width of [420, 800, 1100]) {
         .getByRole('navigation', { name: 'Main' })
         .getByRole('button', { name, exact: true })
         .click();
+      if (name === 'Home')
+        await page.getByText('stdio — command or JSON configuration', { exact: true }).click();
       if (name === 'Contribute')
         await expect(page.getByText('Showing 100 of more than 100 awaiting jobs.')).toBeVisible();
       if (name === 'Home')

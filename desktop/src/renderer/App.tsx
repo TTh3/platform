@@ -165,6 +165,7 @@ function Home({ state, openStore }: { state: DesktopState; openStore: () => void
 
       <Status state={state} />
       <Clients />
+      <ManualSetup state={state} />
 
       <Section
         title="Connected apps"
@@ -194,8 +195,6 @@ function Home({ state, openStore }: { state: DesktopState; openStore: () => void
           you have in the browser, open the app there and turn on Allow AI access.
         </p>
       </Section>
-
-      <ManualSetup state={state} />
     </>
   );
 }
@@ -461,46 +460,163 @@ function Clients() {
   );
 }
 
-/** The HTTP endpoint and its token, for AI apps without a Connect button. */
+/** Local MCP instructions for clients without a one-click integration. */
 function ManualSetup({ state }: { state: DesktopState }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await desktop.copySetupCommand();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const copy = async (field: Parameters<typeof desktop.copySetup>[0], label: string) => {
+    try {
+      await desktop.copySetup(field);
+      setCopied(label);
+      setError(null);
+    } catch {
+      setError('Could not copy. Try again.');
+    }
   };
   return (
-    <details className={`${card} group`}>
-      <summary className="cursor-pointer p-5 font-semibold text-ink">
-        Manual setup (other AI apps)
-      </summary>
-      <div className="px-5 pb-5">
+    <Section title="Connect any AI via MCP">
+      <div className={`${card} p-5`}>
+        <p className="mt-0 mb-4 text-sm">
+          Use an AI app or agent running on this computer that supports local MCP servers. The model
+          it uses can vary; the AI app needs the MCP connection settings below. A hosted chat
+          website cannot connect directly to this computer's local server.
+        </p>
+        <h3 className="mt-0 mb-2 font-bold">1. Add a local MCP server in your AI app</h3>
         <p className="mt-0 mb-3 text-sm">
-          For an AI app that can't be connected above, add this MCP server. The command is for
-          Claude Code; other apps take the same URL and{' '}
-          <span className="font-code">Authorization</span> header. The token stays on this computer.
+          Look for Settings → Tools, Integrations or MCP → Add server. Name it{' '}
+          <span className="font-code">freeappstore-desktop</span>. Choose one connection method:
         </p>
-        <pre
-          data-testid="setup-command"
-          className="m-0 mb-4 whitespace-pre-wrap break-all rounded-control bg-panel-alt border border-line p-3 font-code text-sm text-ink"
-        >
-          {state.setupCommand}
-        </pre>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={secondary} onClick={copy}>
-            {copied ? 'Copied' : 'Copy command'}
+        <details open className="rounded-control border border-line p-4">
+          <summary className="cursor-pointer font-semibold">HTTP — URL and access token</summary>
+          <dl className="my-4 text-sm space-y-3">
+            <div>
+              <dt className="font-semibold">Transport</dt>
+              <dd className="m-0">Streamable HTTP (sometimes called HTTP)</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Server URL</dt>
+              <dd className="m-0 break-all font-code">{state.mcpUrl}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Authentication</dt>
+              <dd className="m-0">
+                Choose Bearer token and paste the copied token. If your app asks for headers, add{' '}
+                <span className="font-code">Authorization</span> and paste the copied header value,
+                which includes <span className="font-code">Bearer </span> before the token.
+              </dd>
+            </div>
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondary} onClick={() => copy('url', 'Server URL')}>
+              Copy URL
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => copy('token', 'Access token')}
+            >
+              Copy token
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => copy('header', 'Authorization header value')}
+            >
+              Copy header value
+            </button>
+          </div>
+          <p className="mt-3 mb-0 text-xs text-muted">
+            Keep FreeAppStore running. The token allows access to apps with AI access enabled; paste
+            it only into your trusted local AI client's settings.
+          </p>
+        </details>
+        <details className="mt-3 rounded-control border border-line p-4">
+          <summary className="cursor-pointer font-semibold">
+            stdio — command or JSON configuration
+          </summary>
+          <p className="my-3 text-sm">
+            For clients that launch a local command, use this configuration. Merge the{' '}
+            <span className="font-code">freeappstore-desktop</span> entry into your existing{' '}
+            <span className="font-code">mcpServers</span> section, keeping your other servers. If
+            your client uses a form or another format, transfer the command, arguments and
+            environment variables below and select stdio.
+          </p>
+          <pre
+            data-testid="stdio-config"
+            className="my-3 whitespace-pre-wrap break-all rounded-control bg-panel-alt border border-line p-3 font-code text-sm"
+          >
+            {state.stdioConfig}
+          </pre>
+          <button
+            type="button"
+            className={secondary}
+            onClick={() => copy('stdio', 'stdio configuration')}
+          >
+            Copy stdio configuration
           </button>
-          <button type="button" className={secondary} onClick={() => desktop.regenerateToken()}>
-            Regenerate token
-          </button>
-        </div>
-        <p className="mt-4 mb-0 text-xs text-muted">
-          MCP server: <span className="font-code">{state.mcpUrl}</span>, reachable only from this
-          computer. Apps connected with the buttons above don't use the token, so regenerating it
-          doesn't affect them.
+          <p className="mt-3 mb-0 text-xs text-muted">
+            This configuration is specific to this computer. It starts FreeAppStore if needed and
+            reads its current token automatically; no token is saved in your AI client's config.
+          </p>
+        </details>
+        <p role="status" className="my-3 text-sm text-muted">
+          {copied ? `${copied} copied.` : 'Access token hidden; use a copy button when needed.'}
         </p>
+        {error && (
+          <p role="alert" className="my-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <h3 className="mt-5 mb-2 font-bold">2. Save, reconnect and try it</h3>
+        <p className="mt-0 mb-3 text-sm">
+          Save the server, then reconnect or restart your AI app. Open a FreeAppStore app and enable
+          Allow AI access if asked. Check that AI access is on in FreeAppStore, then ask your AI:
+        </p>
+        <blockquote className="mx-0 my-3 border-l-2 border-accent pl-4 text-sm">
+          Use FreeAppStore to list my open apps.
+        </blockquote>
+        <p className="mt-0 mb-3 text-sm">
+          Your AI should call <span className="font-code">list_open_apps</span>. An empty list means
+          it connected, but no apps are sharing tools yet. Check Activity for tool calls.
+        </p>
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-semibold">
+            Connection help and token settings
+          </summary>
+          <ul className="pl-5 space-y-2">
+            <li>
+              Cannot connect: keep FreeAppStore open and use the exact URL above on this computer.
+            </li>
+            <li>
+              Unauthorized: copy the current token or header value again. A header value needs the
+              Bearer prefix.
+            </li>
+            <li>AI access paused: resume AI access on Home or in the menu bar.</li>
+            <li>
+              No MCP or local server settings: use a client that supports local HTTP or stdio MCP.
+              Model choice alone does not add MCP support.
+            </li>
+          </ul>
+          <p>
+            Regenerating the token disconnects manually configured HTTP clients until you update
+            their token. stdio clients and the Connect buttons above use the new token
+            automatically.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondary} onClick={() => desktop.regenerateToken()}>
+              Regenerate token
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => copy('claude', 'Claude Code command')}
+            >
+              Copy Claude Code command
+            </button>
+          </div>
+        </details>
       </div>
-    </details>
+    </Section>
   );
 }
 

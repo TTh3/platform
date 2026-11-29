@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('fasDesktop', {
     ipcRenderer.on('home:state', (_event, state) => listener(state));
   },
   openApp: (appId: string) => ipcRenderer.invoke('home:open-app', appId),
-  copySetupCommand: () => ipcRenderer.invoke('home:copy-setup'),
+  copySetup: (field: string) => ipcRenderer.invoke('home:copy-setup', field),
   regenerateToken: () => ipcRenderer.invoke('home:regenerate-token'),
   setPaused: (paused: boolean) => ipcRenderer.invoke('home:set-paused', paused),
   setOpenAtLogin: (open: boolean) => ipcRenderer.invoke('home:set-open-at-login', open),

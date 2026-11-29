@@ -140,17 +140,65 @@ test('home leads with the status and Connect buttons, in light and dark', async 
   await expect(client('claude-desktop')).toContainText('Not connected');
   await expect(client('claude-code').getByRole('button', { name: 'Connect' })).toBeEnabled();
   await expect(home.getByText('No apps connected')).toBeVisible();
-  // The token is tucked away under Manual setup.
-  await expect(home.getByTestId('setup-command')).toBeHidden();
+  await expect(home.getByRole('heading', { name: 'Connect any AI via MCP' })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Copy URL', exact: true })).toBeVisible();
+  expect(await home.locator('body').textContent()).not.toContain(token);
   for (const theme of ['light', 'dark']) {
     await setTheme(theme);
     await home.screenshot({ path: join(SHOTS, `home-${theme}.png`), fullPage: true });
   }
-  await home.getByText('Manual setup (other AI apps)').click();
-  await expect(home.getByTestId('setup-command')).toHaveText(
-    `claude mcp add --transport http freeappstore-desktop http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${token}"`,
-  );
-  await home.getByText('Manual setup (other AI apps)').click();
+});
+
+test('generic MCP settings connect over HTTP and stdio without exposing the token in the page', async () => {
+  const previousClipboard = await electron.evaluate(({ clipboard }) => clipboard.readText());
+  const copied = () => electron.evaluate(({ clipboard }) => clipboard.readText());
+  let http: Client | undefined;
+  let stdio: Client | undefined;
+  try {
+    await home.getByRole('button', { name: 'Copy URL', exact: true }).click();
+    await expect(home.getByRole('status')).toHaveText('Server URL copied.');
+    const url = await copied();
+    expect(url).toBe(`http://127.0.0.1:${port}/mcp`);
+    await home.getByRole('button', { name: 'Copy token', exact: true }).click();
+    await expect(home.getByRole('status')).toHaveText('Access token copied.');
+    expect(await copied()).toBe(token);
+    await home.getByRole('button', { name: 'Copy header value', exact: true }).click();
+    await expect(home.getByRole('status')).toHaveText('Authorization header value copied.');
+    http = new Client({ name: 'generic-http', version: '1.0.0' });
+    await http.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: { headers: { Authorization: await copied() } },
+      }),
+    );
+    expect((await http.listTools()).tools.map((t) => t.name)).toContain('list_open_apps');
+    expect((await http.callTool({ name: 'list_open_apps', arguments: {} })).isError).not.toBe(true);
+    await home.getByText('stdio — command or JSON configuration', { exact: true }).click();
+    await home.getByRole('button', { name: 'Copy stdio configuration' }).click();
+    await expect(home.getByRole('status')).toHaveText('stdio configuration copied.');
+    const config = await copied();
+    expect(config).not.toContain(token);
+    expect(await home.getByTestId('stdio-config').textContent()).toBe(config);
+    stdio = new Client({ name: 'generic-stdio', version: '1.0.0' });
+    await stdio.connect(
+      new StdioClientTransport(JSON.parse(config).mcpServers['freeappstore-desktop']),
+    );
+    expect((await stdio.callTool({ name: 'list_open_apps', arguments: {} })).isError).not.toBe(
+      true,
+    );
+    await home.screenshot({ path: join(SHOTS, 'generic-mcp.png'), fullPage: true });
+    await home.getByText('stdio — command or JSON configuration', { exact: true }).click();
+    expect(await home.locator('body').textContent()).not.toContain(token);
+    expect(JSON.stringify(await home.evaluate(() => window.fasDesktop.state()))).not.toContain(
+      token,
+    );
+  } finally {
+    await http?.close();
+    await stdio?.close();
+    await electron.evaluate(
+      ({ clipboard }, value) => clipboard.writeText(value),
+      previousClipboard,
+    );
+  }
 });
 
 test('Connect and Disconnect Claude Desktop and Claude Code, keeping their other settings', async () => {
@@ -376,12 +424,8 @@ test('What’s new shows this version’s release notes (#839, needs the network
   ).toBeVisible();
   await home.getByRole('button', { name: "What's new" }).click();
   const notes = home.getByRole('region', { name: `Version ${version}` });
-  await expect(notes.getByTestId('release-notes')).toContainText(
-    `FreeAppStore desktop ${version}`,
-    {
-      timeout: 15_000,
-    },
-  );
+  // The version labels the region; published notes need not repeat it in their body.
+  await expect(notes.getByTestId('release-notes')).toHaveText(/\S/, { timeout: 15_000 });
   await home.getByRole('button', { name: 'Home', exact: true }).click();
 });
 

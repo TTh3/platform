@@ -148,7 +148,7 @@ function state() {
     contribute: contributeState(),
     profile,
     mcpUrl,
-    setupCommand: setupCommand(),
+    stdioConfig: JSON.stringify({ mcpServers: { 'freeappstore-desktop': stdioEntry() } }, null, 2),
     serverError,
     paused: settings.paused,
     openAtLogin: settings.openAtLogin,
@@ -401,8 +401,17 @@ ipcMain.handle('home:state', (event) => (fromHome(event) ? state() : null));
 ipcMain.handle('home:open-app', (event, appId: unknown) => {
   if (fromHome(event) && typeof appId === 'string' && APP_ID.test(appId)) openAppWindow(appId);
 });
-ipcMain.handle('home:copy-setup', (event) => {
-  if (fromHome(event)) clipboard.writeText(setupCommand());
+ipcMain.handle('home:copy-setup', (event, field: unknown) => {
+  if (!fromHome(event)) return;
+  const values = {
+    url: mcpUrl,
+    token,
+    header: `Bearer ${token}`,
+    stdio: JSON.stringify({ mcpServers: { 'freeappstore-desktop': stdioEntry() } }, null, 2),
+    claude: setupCommand(),
+  };
+  if (typeof field !== 'string' || !Object.hasOwn(values, field)) return;
+  clipboard.writeText(values[field as keyof typeof values]);
 });
 ipcMain.handle('home:regenerate-token', async (event) => {
   if (!fromHome(event) || !home) return;

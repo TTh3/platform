@@ -93,11 +93,18 @@ background (`--hidden`; the single-instance lock keeps one GUI) and waits up to 
   picked with an alias such as `CLAUDE_CONFIG_DIR=~/.claude-work claude`). Without a CLI (and on Windows) it edits
   those `.claude.json` files directly.
 
-Other AI apps: **Manual setup** on the home screen has the HTTP endpoint and its bearer token:
+Other AI apps: **Home → Connect any AI via MCP** explains both local connection methods:
 
-```bash
-claude mcp add --transport http fas http://127.0.0.1:47821/mcp --header "Authorization: Bearer <token>"
-```
+- **Streamable HTTP:** copy the server URL and bearer token, or the complete `Authorization` header
+  value. The app never renders the token; it copies it only when requested. Keep FreeAppStore running.
+- **stdio:** copy the computer-specific `mcpServers` JSON, or transfer its command, arguments and
+  environment variables into the client's configuration format. This uses the same bundled proxy as
+  the Connect buttons, starts FreeAppStore if needed and reads the current token automatically.
+
+The guide includes a test prompt ("Use FreeAppStore to list my open apps"), expected results, Activity
+checks and troubleshooting. The AI client must support local MCP; choosing a different model does
+not add that capability. Hosted chat websites cannot directly reach the loopback server. Never paste
+its token into a chat; use a trusted local client's connection settings.
 
 **Pause AI access** (home screen or tray) is kept in userData `settings.json`, with **Open at login**. While
 paused, every MCP tool returns an `isError` result ("FreeAppStore AI access is paused. …") and no app tool runs;
