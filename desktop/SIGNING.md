@@ -58,8 +58,25 @@ remains a fallback and is not the cloud-managed signing key.
 
 ### Verified production releases
 
+[Desktop 1.0.3](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.3), build
+`2026112901`, adds **Home → Connect any AI via MCP** with HTTP URL/token/header copy controls,
+computer-specific stdio configuration, a test prompt and troubleshooting. Tokens are no longer
+included in renderer state or rendered in the guide. The
+[promotion workflow](https://github.com/freeappstore-online/platform/actions/runs/46229491351)
+passed the source, signature, notarization, end-to-end and native packaging checks for source and
+verifier commit `e90fea013d76ffb06ff4603d6b6712d1b9713981`. Both Mac ZIPs are Developer ID signed,
+notarized and stapled; the release also includes Linux and verified update metadata.
+
+A fresh anonymous Intel ZIP download matched GitHub's digest and the attested manifest
+(`6181147d2b6600eb44420bafe7b25d39099539458d762fc5ab2ec4b5e18ff9a6`). Its Sigstore bundle
+passed verification against the exact promotion workflow and verifier commit, excluding self-hosted
+runners. Deep signature, stapled-ticket and Gatekeeper checks passed before and after replacing the
+owner's installed 1.0.2. The old bundle was retained locally; settings and MCP-token hashes stayed
+unchanged. The installed 1.0.3 guide was visually verified on the Philips display, with the account
+and existing app connection still present. Evidence is in `build/desktop-mcp-guide/`.
+
 [Desktop 1.0.2](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.2), build
-`2026112803`, is the current verified Mac/Linux release. Its
+`2026112803`, was the previous verified Mac/Linux release. Its
 [promotion workflow](https://github.com/freeappstore-online/platform/actions/runs/46135844563)
 passed all source, end-to-end, native packaging and release checks. The application source is
 `6bcf052b307b5161556601c8fc24d436cb2d8e2a`; the trusted main verifier is
