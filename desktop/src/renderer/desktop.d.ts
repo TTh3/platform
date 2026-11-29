@@ -127,7 +127,9 @@ declare global {
         push(path: string, message: string): Promise<boolean>;
       };
       contribute: {
-        backlog(): Promise<import('../main/device.js').GenerationBacklog>;
+        backlog(
+          filters?: import('../main/device.js').BacklogFilters,
+        ): Promise<import('../main/device.js').GenerationBacklog>;
         connect(): Promise<void>;
         cancel(): Promise<void>;
         disconnect(): Promise<void>;

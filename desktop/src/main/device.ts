@@ -187,12 +187,38 @@ export interface GenerationBacklog {
   jobs: BacklogJob[];
   hasMore: boolean;
 }
+export interface BacklogFilters {
+  appId?: string;
+  query?: string;
+  size?: 'all' | 'short' | 'medium' | 'long';
+  sort?: 'oldest' | 'newest' | 'shortest' | 'longest';
+}
 export async function fetchBacklog(
   token: string,
   headers: Record<string, string>,
+  selectedApps: string[],
+  filters: BacklogFilters = {},
   api = API,
 ): Promise<GenerationBacklog> {
-  const response = await fetch(`${api}/generation/backlog`, {
+  if (
+    !filters ||
+    typeof filters !== 'object' ||
+    (filters.appId !== undefined && typeof filters.appId !== 'string') ||
+    (filters.query !== undefined &&
+      (typeof filters.query !== 'string' || filters.query.length > 120)) ||
+    !['all', 'short', 'medium', 'long'].includes(filters.size ?? 'all') ||
+    !['oldest', 'newest', 'shortest', 'longest'].includes(filters.sort ?? 'oldest')
+  )
+    throw new Error('Invalid queue filters.');
+  const appIds = [...new Set(selectedApps)].filter((id) => !filters.appId || id === filters.appId);
+  // An empty selection must never fall through to the account-wide endpoint.
+  if (!appIds.length) return { jobs: [], hasMore: false };
+  const params = new URLSearchParams();
+  for (const appId of appIds) params.append('appId', appId);
+  params.set('q', filters.query?.trim() ?? '');
+  params.set('size', filters.size ?? 'all');
+  params.set('sort', filters.sort ?? 'oldest');
+  const response = await fetch(`${api}/generation/backlog?${params}`, {
     redirect: 'error',
     signal: AbortSignal.timeout(20_000),
     headers: { ...headers, Authorization: `Bearer ${token}` },

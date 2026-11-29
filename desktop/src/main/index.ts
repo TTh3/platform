@@ -28,6 +28,7 @@ import { contributeWhen, cpuThreads, IDLE_SECONDS } from './conditions.js';
 import { Contribute, contributeStatus, type Engine } from './contribute.js';
 import {
   API_ORIGIN,
+  type BacklogFilters,
   clientHeaders,
   createPairCode,
   deleteDeviceToken,
@@ -1004,10 +1005,10 @@ ipcMain.handle('home:contribute-download', (event) => {
 ipcMain.handle('home:contribute-delete-model', async (event) => {
   if (fromHome(event) && deviceToken) await contribute.deleteModel();
 });
-ipcMain.handle('home:contribute-backlog', async (event) => {
+ipcMain.handle('home:contribute-backlog', async (event, filters: BacklogFilters = {}) => {
   if (!fromHome(event) || !accountVerified || !deviceToken)
     throw new Error('Sign in to see awaiting jobs.');
-  return fetchBacklog(deviceToken, headers, `${apiOrigin}/v1`);
+  return fetchBacklog(deviceToken, headers, settings.contributeApps, filters, `${apiOrigin}/v1`);
 });
 ipcMain.handle('home:contribute-refresh', (event) => {
   if (!fromHome(event)) return;

@@ -112,6 +112,7 @@ test.beforeAll(async () => {
     env: env as Record<string, string>,
   });
   home = await electron.firstWindow();
+  await home.getByTestId('profile-summary').click();
   await expect(home.getByTestId('status')).toHaveText('AI access is on');
   token = readFileSync(join(userData, 'mcp-token'), 'utf8');
   mcp = await connect(token);
@@ -135,7 +136,13 @@ const setTheme = (theme: string) =>
     else delete document.documentElement.dataset.theme;
   }, theme);
 
-test('home leads with the status and Connect buttons, in light and dark', async () => {
+test('Home lists apps while profile holds connection settings, in light and dark', async () => {
+  await home.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(home.getByRole('heading', { name: 'All apps', exact: true })).toBeVisible();
+  await expect(home.getByRole('heading', { name: 'Connect any AI via MCP' })).toHaveCount(0);
+  await expect(home.getByRole('checkbox', { name: /Open at login/ })).toHaveCount(0);
+  await home.screenshot({ path: join(SHOTS, 'home-catalogue.png'), fullPage: true });
+  await home.getByTestId('profile-summary').click();
   await expect(client('claude-code')).toContainText('Not connected');
   await expect(client('claude-desktop')).toContainText('Not connected');
   await expect(client('claude-code').getByRole('button', { name: 'Connect' })).toBeEnabled();
@@ -339,8 +346,8 @@ test('closing the window hides it and the server keeps answering', async () => {
   await expect(home.getByTestId('status')).toBeVisible();
 });
 
-test('the Store tab lists apps from registry.json (needs the network)', async () => {
-  await home.getByRole('button', { name: 'Store', exact: true }).click();
+test('Home lists apps from registry.json (needs the network)', async () => {
+  await home.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(home.getByRole('button', { name: 'Open' }).first()).toBeVisible({ timeout: 15_000 });
   await home.screenshot({ path: join(SHOTS, 'store-dark.png') });
   // Sort (#834): A–Z orders the names, and the choice survives leaving the page.
@@ -353,14 +360,14 @@ test('the Store tab lists apps from registry.json (needs the network)', async ()
       a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }),
     ),
   );
+  await home.getByTestId('profile-summary').click();
   await home.getByRole('button', { name: 'Home', exact: true }).click();
-  await home.getByRole('button', { name: 'Store', exact: true }).click();
   await expect(home.getByLabel('Sort')).toHaveValue('az');
   await home.getByRole('button', { name: 'Home', exact: true }).click();
 });
 
-test('the Store filters by category, pins favourites and lists recent apps (#840, needs the network)', async () => {
-  await home.getByRole('button', { name: 'Store', exact: true }).click();
+test('Home filters by category, pins favourites and lists recent apps (#840, needs the network)', async () => {
+  await home.getByRole('button', { name: 'Home', exact: true }).click();
   const cards = home.getByTestId('store-app');
   await expect(cards.first()).toBeVisible({ timeout: 15_000 });
 
@@ -396,10 +403,14 @@ test('the Store filters by category, pins favourites and lists recent apps (#840
   );
 
   // Opening it puts it in Recent.
-  const recent = home.getByRole('region', { name: 'Recent' });
-  await expect(recent).toHaveCount(0);
+  await expect(home.getByRole('button', { name: 'Clear recently used', exact: true })).toHaveCount(
+    0,
+  );
   await cards.first().getByRole('button', { name: 'Open' }).click();
-  await expect(recent.getByRole('button', { name })).toBeVisible();
+  await expect(
+    home.getByRole('button', { name: 'Clear recently used', exact: true }),
+  ).toBeVisible();
+  await expect(home.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible();
   await home.screenshot({ path: join(SHOTS, 'store-extras-dark.png') });
   await expect.poll(() => electron.windows().length).toBe(2);
   await electron

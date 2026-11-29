@@ -40,7 +40,7 @@ app has a public production listing yet. The download page is the current source
 
 ## Desktop
 
-**Quick access** on Home lists your **Favourites** and **Recently used** apps. Star an app in Store or
+**Quick access** on Home lists your **Favourites** and **Recently used** apps. Star an app in the Home catalogue or
 Quick access to pin it; click its name to open it. **Clear recently used** removes that history and
 keeps your favourites. These shortcuts stay on this computer through restarts and updates.
 
@@ -52,15 +52,16 @@ prepared through Microsoft Store. Follow the installation instructions beside th
 
 ### Connect an AI app
 
-1. On **Home**, click **Connect** next to **Claude Code** or **Claude Desktop**.
+1. Open your **Profile** (your name at the top right), then click **Connect** next to **Claude Code** or **Claude Desktop**.
 2. Start a new Claude Code session, or quit and reopen Claude Desktop.
-3. Open an app (from **Store**, or in your browser with its **Allow AI access** on) and ask, for example, "list my
+3. Open an app (from **Home**, or in your browser with its **Allow AI access** on) and ask, for example, "list my
    open FreeAppStore apps".
 
-Other AI apps: **Manual setup** on Home has the address and token.
+Other local MCP clients: **Profile & settings → Connect any AI via MCP** has copy buttons for the
+HTTP URL, token and header value, plus stdio configuration, a test prompt and troubleshooting.
 
 The AI app gets what your apps' tools return. If it uses a cloud model, that data goes to its provider. **Pause AI
-access** (Home or the menu-bar menu) stops every AI call until you resume.
+access** (Profile or the menu-bar menu) stops every AI call until you resume.
 
 ### AI activity
 
@@ -70,7 +71,7 @@ deletes the local record. This history belongs to the computer, independently of
 
 ### Account
 
-**Sign in** (or **Connect this computer** on Contribute) opens your browser to approve this computer. The page still
+**Profile → Connect this computer** (or **Connect this computer** on Contribute) opens your browser to approve this computer. The page still
 says "phone"; that's expected. **Account** shows who you are signed in as, this build's version, **Add a phone**,
 **Sign out** and **Delete account**. **Sign out** disconnects this computer and deletes its Contribute history,
 kept audio and choices. The voice model stays until **Delete model**.
@@ -78,8 +79,8 @@ kept audio and choices. The voice model stays until **Delete model**.
 ### Contribute
 
 1. Connect this computer (above).
-2. Open **Contribute**, turn on the apps you want to help, and **Download** the voice model (350 MB download, about
-   400 MB on disk).
+2. Open **Contribute** and turn on the apps you want to help. In **Generation settings** (your profile),
+   download the voice model (350 MB download, about 400 MB on disk).
 3. It runs one job from each app in turn, and looks again every 15 minutes when there is nothing to do.
 
 **Auto** (the default), **Run now** and **Off** sit at the top of Contribute and in the tray. Off stops the job in
@@ -87,11 +88,13 @@ hand at once, and nothing starts again until you turn it back on, even after a r
 with **In progress** for the current one. Each item has the server's verdict, **Play** for its audio (20 newest),
 **Good** / **Not good** with a note, and **Save record…** for bug reports.
 
-**Up next · awaiting generation** shows up to 100 jobs available to your account, with the app,
-chapter or job key, model and a short text preview. **Refresh backlog** updates the list without
-starting work. Jobs are oldest first; other devices and your enabled apps can change what runs next.
+**Up next · awaiting generation** shows jobs only from apps you selected above. Filter by app,
+search the job title/key or text, choose a character-length range, or change the preview order.
+These filters apply before the 100-job limit. **Reset queue filters** clears the preview filters;
+it keeps your app selections. **Refresh backlog** updates the list without starting work.
+Preview sorting does not change generation priority, and other devices can claim jobs first.
 
-In Auto it runs only while every condition in **When it runs** holds: on AC power (or on battery above a minimum,
+In Auto it runs only while every condition in **Profile → Generation preferences → When it runs** holds: on AC power (or on battery above a minimum,
 40% by default), not hot, the computer not in use (no keyboard or mouse for 2 minutes; or run slower instead), within
 the CPU level (Light / Balanced / Full), the optional daily maximum and quiet hours. A job at least 80% done finishes;
 any other stops and is given back. The status says why it is paused. There is no mobile-data setting: a computer

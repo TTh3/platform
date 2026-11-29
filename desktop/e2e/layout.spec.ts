@@ -112,7 +112,7 @@ async function prepare(page: Page) {
         connected: true,
         pairing: false,
         pairError: null,
-        optedIn: [],
+        optedIn: ['books'],
         mode: 'auto',
         status: 'paused',
         message: 'Computer in use',
@@ -196,7 +196,7 @@ async function prepare(page: Page) {
     Object.assign(window, { fasDesktop: api });
   });
   await page.goto('http://layout.test/');
-  await expect(page.getByTestId('status')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All apps', exact: true })).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.dataset.text = 'xxl';
   });
@@ -230,15 +230,13 @@ for (const width of [420, 800, 1100]) {
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await prepare(page);
-    for (const name of ['Home', 'Store', 'Publish', 'Contribute', 'Activity']) {
+    for (const name of ['Home', 'Publish', 'Contribute', 'Activity']) {
       await page
         .getByRole('navigation', { name: 'Main' })
         .getByRole('button', { name, exact: true })
         .click();
-      if (name === 'Home')
-        await page.getByText('stdio — command or JSON configuration', { exact: true }).click();
       if (name === 'Contribute')
-        await expect(page.getByText('Showing 100 of more than 100 awaiting jobs.')).toBeVisible();
+        await expect(page.getByText('Showing 100 of more than 100 matching jobs.')).toBeVisible();
       if (name === 'Home')
         await expect(
           page.getByRole('button', { name: 'Unfavourite An app with a long name' }),
@@ -250,6 +248,7 @@ for (const width of [420, 800, 1100]) {
       }
     }
     await page.getByTestId('profile-summary').click();
+    await page.getByText('stdio — command or JSON configuration', { exact: true }).click();
     await page.getByRole('button', { name: 'Show a code', exact: true }).click();
     await expect(page.getByTestId('pair-code')).toBeVisible();
     await noHorizontalScroll(page);

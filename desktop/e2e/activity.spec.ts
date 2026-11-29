@@ -24,7 +24,7 @@ test('AI activity survives an Electron restart and explicit clearing is durable 
   let electron = await launch();
   try {
     let home = await homeWindow(electron);
-    await expect(home.getByTestId('status')).toBeVisible();
+    await expect(home.getByRole('heading', { name: 'All apps', exact: true })).toBeVisible();
     const client = new Client({ name: 'activity-test', version: '1' });
     await client.connect(
       new StreamableHTTPClientTransport(new URL('http://127.0.0.1:47897/mcp'), {

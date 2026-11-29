@@ -36,6 +36,7 @@ let userData: string;
 let electron: ElectronApplication | null = null;
 /** Requests the stand-in got, `METHOD path`. */
 const seen: string[] = [];
+const backlogQueries: URLSearchParams[] = [];
 const uploads: {
   appId: string;
   contentType: string;
@@ -59,7 +60,16 @@ function serveApi(): Promise<Server> {
     if (req.headers.authorization !== 'Bearer ndev_e2e') return send(401, { error: 'no' });
     if (path === '/v1/native/me')
       return send(200, {
-        user: { id: 'gh:1', name: 'e2e', login: 'e2e', provider: 'github', avatarUrl: null },
+        user: {
+          id: 'gh:1',
+          name: 'e2e',
+          login: 'e2e',
+          provider: 'github',
+          avatarUrl: null,
+          email: null,
+          roles: ['user'],
+          appCount: 0,
+        },
         device: { id: 'd1', label: 'FreeAppStore desktop', createdAt: 0, expiresAt: 0 },
         apps: [],
       });
@@ -81,21 +91,60 @@ function serveApi(): Promise<Server> {
           sets: [{ ...set(appId), open: 1 }],
         })),
       });
-    if (path === '/v1/generation/backlog')
+    if (path === '/v1/generation/backlog') {
+      const params = new URL(req.url!, 'http://x').searchParams;
+      backlogQueries.push(params);
+      const selected = params.getAll('appId');
+      const jobs = [
+        {
+          id: 'j1',
+          appId: 'books',
+          key: 'e2e/books',
+          inputPreview: TEXT,
+          inputChars: TEXT.length,
+          createdAt: 1,
+        },
+        {
+          id: 'j2',
+          appId: 'dialogue',
+          key: 'e2e/dialogue',
+          inputPreview: 'A short dialogue.',
+          inputChars: 17,
+          createdAt: 2,
+        },
+        {
+          id: 'j3',
+          appId: 'dialogue',
+          key: 'e2e/long',
+          inputPreview: 'A different long dialogue.',
+          inputChars: 6000,
+          createdAt: 3,
+        },
+      ].filter(
+        (job) =>
+          (!selected.length || selected.includes(job.appId)) &&
+          `${job.key} ${job.inputPreview}`
+            .toLowerCase()
+            .includes((params.get('q') ?? '').toLowerCase()) &&
+          (params.get('size') !== 'short' || job.inputChars < 1000) &&
+          (params.get('size') !== 'medium' || (job.inputChars >= 1000 && job.inputChars < 5000)) &&
+          (params.get('size') !== 'long' || job.inputChars >= 5000),
+      );
+      const sort = params.get('sort');
+      jobs.sort((a, b) =>
+        sort === 'longest'
+          ? b.inputChars - a.inputChars
+          : sort === 'shortest'
+            ? a.inputChars - b.inputChars
+            : sort === 'newest'
+              ? b.createdAt - a.createdAt
+              : a.createdAt - b.createdAt,
+      );
       return send(200, {
-        jobs: [
-          {
-            id: 'j1',
-            appId: 'books',
-            key: 'e2e/books',
-            inputPreview: TEXT,
-            inputChars: TEXT.length,
-            model: 'kokoro',
-            modelVersion: 'v1.0',
-          },
-        ],
+        jobs: jobs.map((job) => ({ ...job, model: 'kokoro', modelVersion: 'v1.0' })),
         hasMore: false,
       });
+    }
     const claim = /^\/v1\/apps\/(books|dialogue)\/generation\/claim$/.exec(path);
     if (claim) {
       const appId = claim[1] as keyof typeof APPS;
@@ -171,6 +220,7 @@ test.beforeAll(async () => {
 test.beforeEach(() => {
   userData = mkdtempSync(join(tmpdir(), 'fas-contribute-e2e-'));
   seen.length = 0;
+  backlogQueries.length = 0;
 });
 
 test.afterEach(async () => {
@@ -210,7 +260,7 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
     'GET /v1/generation/backlog',
     'GET /v1/generation/open',
   ]);
-  await expect(home.getByText('Showing 1 awaiting jobs.')).toBeVisible();
+  await expect(home.getByText('Showing 1 matching jobs.')).toBeVisible();
   await home.getByRole('button', { name: 'Refresh backlog', exact: true }).click();
   await expect.poll(() => seen.filter((r) => r === 'GET /v1/generation/backlog').length).toBe(2);
   expect(seen.some((r) => r.includes('/claim'))).toBe(false);
@@ -227,12 +277,14 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
   expect(savedSettings().contributeMode).toBe('auto');
 
   // Quiet hours all day: paused, and it says why
+  await home.getByRole('button', { name: 'Generation settings' }).click();
   const card = home.getByRole('region', { name: 'When it runs' });
   // The box follows the saved setting, so it is clicked, then seen checked
   await card.getByRole('checkbox', { name: 'Quiet hours' }).click();
   await expect(card.getByRole('checkbox', { name: 'Quiet hours' })).toBeChecked();
   await card.getByLabel('Quiet hours from').fill('00:00');
   await card.getByLabel('Quiet hours to').fill('23:59');
+  await home.getByRole('button', { name: 'Contribute', exact: true }).click();
   await expect(home.getByTestId('contribute-status')).toHaveText('Paused');
   await expect(home.getByTestId('contribute-why')).toHaveText('Quiet hours until 23:59.');
   expect(savedSettings().contributeWhen).toMatchObject({
@@ -242,6 +294,40 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
     quietTo: 23 * 60 + 59,
   });
   await home.screenshot({ path: join(SHOTS, 'contribute-paused.png'), fullPage: true });
+});
+
+test('Up next follows app selection and combines queue filters without claiming jobs', async () => {
+  const home = await launch({ contributeApps: ['books'], contributeMode: 'off' });
+  const queue = home.getByRole('region', { name: 'Up next', exact: true });
+  await expect(queue.getByRole('listitem')).toHaveCount(1);
+  await expect(queue).toContainText('e2e/books');
+  expect(backlogQueries.at(-1)!.getAll('appId')).toEqual(['books']);
+  await expect(home.getByRole('region', { name: 'When it runs' })).toHaveCount(0);
+  await home.getByLabel('Generate for dialogue').check();
+  await expect(queue.getByRole('listitem')).toHaveCount(3);
+  await queue.getByLabel('Queue app').selectOption('dialogue');
+  await expect(queue.getByRole('listitem')).toHaveCount(2);
+  await queue.getByLabel('Preview order').selectOption('longest');
+  await expect(queue.getByRole('listitem').first()).toContainText('e2e/long');
+  await queue.getByLabel('Search jobs').fill('different');
+  await expect(queue.getByRole('listitem')).toHaveCount(1);
+  await queue.getByLabel('Job length').selectOption('short');
+  await expect(queue).toContainText('No jobs match these filters.');
+  await queue.getByRole('button', { name: 'Reset queue filters' }).click();
+  await expect(queue.getByRole('listitem')).toHaveCount(3);
+  await home.screenshot({ path: join(SHOTS, 'selected-app-queue.png'), fullPage: true });
+  await queue.getByLabel('Queue app').selectOption('dialogue');
+  await home.getByLabel('Generate for dialogue').uncheck();
+  await expect(queue.getByLabel('Queue app')).toHaveValue('');
+  await expect(queue.getByRole('listitem')).toHaveCount(1);
+  await expect(queue).toContainText('e2e/books');
+  const requests = backlogQueries.length;
+  await home.getByLabel('Generate for books').uncheck();
+  await expect(queue).toContainText('Select at least one app above');
+  await expect(queue.getByRole('listitem')).toHaveCount(0);
+  await expect(queue.getByRole('button', { name: 'Refresh backlog' })).toBeDisabled();
+  expect(backlogQueries.length).toBe(requests);
+  expect(seen.some((r) => r.includes('/claim'))).toBe(false);
 });
 
 test('downloads the model on request, then generates English and Mandarin with the window closed', async () => {
@@ -255,13 +341,12 @@ test('downloads the model on request, then generates English and Mandarin with t
   await expect(home.getByLabel('Generate for books')).toBeChecked();
   // Mandarin is tickable: the phones' engine speaks it (#837)
   await expect(home.getByLabel('Generate for dialogue')).toBeEnabled();
-  await expect(
-    home.getByText('Kokoro v1.0 (sherpa-onnx, CPU) · speaks English, Spanish, Mandarin'),
-  ).toBeVisible();
+
   await expect(home.getByTestId('contribute-status')).toHaveText('Waiting');
   await expect(home.getByText('Download the voice model to start.')).toBeVisible();
   expect(claims).toEqual({ books: 0, dialogue: 0 }); // nothing is claimed before the model is there
   await home.screenshot({ path: join(SHOTS, 'contribute.png') });
+  await home.getByRole('button', { name: 'Generation settings' }).click();
   await home.getByRole('button', { name: /^Download the model/ }).click();
   // Close the window as soon as the download starts: the rest happens in the background
   await expect(home.getByText(/^(Downloading|Unpacking) the model/)).toBeVisible();

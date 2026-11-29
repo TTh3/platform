@@ -1444,19 +1444,50 @@ generationRoutes.get('/generation/open', async (c) => {
 /** Read-only next-work preview. It shares claim authorization/eligibility and never takes a lease (#861). */
 generationRoutes.get('/generation/backlog', async (c) => {
   c.header('Cache-Control', 'private, no-store');
-  const appId = c.req.query('appId');
-  if (appId !== undefined && !APP_ID_RE.test(appId)) throw new HttpError(400, 'invalid appId');
-  const who = await contributor(c, appId);
+  const appIds = [...new Set(c.req.queries('appId') ?? [])];
+  if (appIds.length > 50 || appIds.some((id) => !APP_ID_RE.test(id)))
+    throw new HttpError(400, 'invalid appId');
+  const query = (c.req.query('q') ?? '').trim();
+  if (query.length > 120) throw new HttpError(400, 'query is too long');
+  const sizes: Record<string, [number, number | null]> = {
+    all: [0, null],
+    short: [0, 1000],
+    medium: [1000, 5000],
+    long: [5000, null],
+  };
+  const orders: Record<string, string> = {
+    oldest: 'j.created_at, j.rowid',
+    newest: 'j.created_at DESC, j.rowid DESC',
+    shortest: 'chars, j.created_at, j.rowid',
+    longest: 'chars DESC, j.created_at, j.rowid',
+  };
+  const size = c.req.query('size') ?? 'all';
+  const sort = c.req.query('sort') ?? 'oldest';
+  if (!Object.hasOwn(sizes, size) || !Object.hasOwn(orders, sort))
+    throw new HttpError(400, 'invalid backlog filter');
+  // A session scoped to one app cannot broaden its access by supplying multiple app IDs.
+  const who = await contributor(c, appIds.length === 1 ? appIds[0] : undefined);
+  const [minChars, maxChars] = sizes[size]!;
   const { results } = await c.env.DB.prepare(
     `SELECT j.id, j.app_id, j.key, j.created_at,
        substr(json_extract(j.input, '$.text'), 1, 160) AS preview,
        length(json_extract(j.input, '$.text')) AS chars, s.model, s.model_version
      FROM generation_jobs j JOIN generation_sets s ON s.id = j.set_id
      JOIN apps a ON a.id = j.app_id AND ${FAS_APP_ROWS}
-     WHERE (?3 IS NULL OR j.app_id = ?3) AND ${claimable('?1', '?2')}
-     ORDER BY j.created_at, j.rowid LIMIT 101`,
+     WHERE (?3 IS NULL OR j.app_id IN (SELECT value FROM json_each(?3))) AND ${claimable('?1', '?2')}
+       AND instr(lower(j.key || ' ' || coalesce(json_extract(j.input, '$.text'), '')), lower(?4)) > 0
+       AND coalesce(length(json_extract(j.input, '$.text')), 0) >= ?5
+       AND (?6 IS NULL OR coalesce(length(json_extract(j.input, '$.text')), 0) < ?6)
+     ORDER BY ${orders[sort]} LIMIT 101`,
   )
-    .bind(who.id, Date.now(), appId ?? null)
+    .bind(
+      who.id,
+      Date.now(),
+      appIds.length ? JSON.stringify(appIds) : null,
+      query,
+      minChars,
+      maxChars,
+    )
     .all<{
       id: string;
       app_id: string;

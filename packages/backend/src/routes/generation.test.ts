@@ -969,6 +969,87 @@ describe.skipIf(!hasSqlite)('community generation listing and discovery (#794)',
     expect(await (await get(DEVICE)).json()).toEqual({ jobs: [], hasMore: false });
   });
 
+  it('filters the full backlog by selected apps, text and size before limiting; sorting stays read-only', async () => {
+    const s = await setup();
+    const busy = await s.createSet();
+    await s.addJobs(
+      busy,
+      Array.from({ length: 102 }, (_, i) => ({ key: `busy/${i}`, input: { text: 'Busy.' } })),
+    );
+    const other = await s.createSet();
+    await s.addJobs(other, [
+      { key: 'short', input: { text: 'A needle at 100%.' } },
+      { key: 'medium', input: { text: 'm'.repeat(1000) } },
+      { key: 'long', input: { text: 'l'.repeat(5000) } },
+    ]);
+    s.db.prepare("UPDATE generation_sets SET app_id = 'other' WHERE id = ?").run(other);
+    s.db
+      .prepare(
+        "UPDATE generation_jobs SET app_id = 'other', created_at = 10 + rowid WHERE set_id = ?",
+      )
+      .run(other);
+    const token = await signSession('u2', KEY, { aud: 'console' });
+    const get = (query: string, credential = token) =>
+      app.request(
+        `/v1/generation/backlog?${query}`,
+        {
+          headers: { Authorization: `Bearer ${credential}` },
+        },
+        s.env,
+      );
+    const jobs = async (query: string) => {
+      const response = await get(query);
+      expect(response.status).toBe(200);
+      return (await response.json()) as {
+        jobs: { appId: string; key: string }[];
+        hasMore: boolean;
+      };
+    };
+    expect((await jobs('appId=other')).jobs.map((j) => j.key)).toEqual(['short', 'medium', 'long']);
+    expect((await jobs('appId=books&appId=other')).hasMore).toBe(true);
+    expect((await jobs('appId=books&appId=other&q=NEEDLE')).jobs).toMatchObject([
+      { appId: 'other', key: 'short' },
+    ]);
+    expect((await jobs('appId=other&q=%25')).jobs.map((j) => j.key)).toEqual(['short']);
+    for (const [size, key] of [
+      ['short', 'short'],
+      ['medium', 'medium'],
+      ['long', 'long'],
+    ]) {
+      expect((await jobs(`appId=other&size=${size}`)).jobs.map((j) => j.key)).toEqual([key]);
+    }
+    expect((await jobs('appId=other&sort=newest')).jobs.map((j) => j.key)).toEqual([
+      'long',
+      'medium',
+      'short',
+    ]);
+    expect((await jobs('appId=other&sort=longest')).jobs.map((j) => j.key)).toEqual([
+      'long',
+      'medium',
+      'short',
+    ]);
+    expect((await jobs('appId=other&sort=shortest')).jobs.map((j) => j.key)).toEqual([
+      'short',
+      'medium',
+      'long',
+    ]);
+    expect((await jobs('appId=books&q=needle')).jobs).toEqual([]);
+    const scoped = await signSession('u2', KEY, { aud: 'books' });
+    expect((await get('appId=books&appId=other', scoped)).status).toBe(403);
+    expect((await get('appId=books&appId=books', scoped)).status).toBe(200);
+    for (const query of [
+      'appId=',
+      'appId=books&appId=BAD',
+      'size=no',
+      'sort=__proto__',
+      `q=${'x'.repeat(121)}`,
+    ])
+      expect((await get(query)).status).toBe(400);
+    expect(s.db.prepare('SELECT COUNT(*) AS n FROM generation_leases').get()).toMatchObject({
+      n: 0,
+    });
+  });
+
   it('owner lists sets with progress counts', async () => {
     const s = await setup({ verify: false });
     const setId = await s.createSet({ replicas: 2 });

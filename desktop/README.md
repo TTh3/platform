@@ -27,18 +27,16 @@ pnpm --dir desktop install
 pnpm --dir desktop dev        # builds main, preloads and UI, then starts Electron
 ```
 
-The home screen leads with the status (**Pause AI access** / **Resume**, **Open at login**) and the **Connect**
-buttons for Claude Code and Claude Desktop, then the connected apps and their tools, and a collapsed **Manual
-setup** with the HTTP command and token for other AI apps. **Store** opens apps from `registry.json` in desktop
-windows, sorted Newest (default), Most popular, A–Z or by Category, with the choice remembered (#834), with category
-chips, a **Recent** row of apps opened on this computer and starred favourites pinned first (#840; both in userData
-`settings.json`, never on the server). **Vote** opens the app on freeappstore.online, since voting needs a storefront
-sign-in and the device credential isn't one; **Contribute** generates community jobs ([below](#contribute)); **Activity** logs every AI call. The tray
-menu shows the status and offers Open, Pause / Resume and Quit, plus Contribute's status and its mode (Auto,
-Run now, Off) while this computer is connected.
+**Home** opens the app catalogue, with search, categories, sorting, starred favourites and recent
+apps. **Profile & settings** (your name or **Profile** at the top right) holds appearance, AI access,
+Open at login, the Claude Connect buttons, the generic local MCP guide, connected app tools and
+update settings. It also holds **Generation preferences**: when to run and the voice model.
+**Contribute** shows app selection, current work, the filtered queue and history; its **Generation
+settings** button opens the profile. **Activity** logs AI calls. The tray still offers Open,
+Pause / Resume, Quit and generation modes.
 
 **Account** (#829): once this computer is connected (Contribute's **Connect this computer**, also offered by the
-header's **Sign in**), the header shows the account's avatar and name and the tray menu its name and avatar. The
+header's **Profile**), the header shows the account's avatar and name and the tray menu its name and avatar. The
 Account page shows the avatar, name, `@login` (or the sign-in provider), user id, email, platform roles, the number
 of apps for creators with a console link, and this computer's label, connection date and expiry, all from
 `GET /v1/native/me` with the device credential (the profile is held in memory only; the avatar is fetched by the main
@@ -73,7 +71,7 @@ Test overrides, so tests never touch real AI client configs (any build):
 
 ## Connect an AI app
 
-Click **Connect** next to **Claude Code** or **Claude Desktop** on the home screen, then start a new Claude Code
+Click **Connect** next to **Claude Code** or **Claude Desktop** in your profile, then start a new Claude Code
 session or quit and reopen Claude Desktop. Ask, for example, "list my open FreeAppStore apps". Tools:
 `list_open_apps`, `app_tools(app_id)`, `app_call(app_id, tool, args)`, `open_app(app_id)`.
 
@@ -93,7 +91,7 @@ background (`--hidden`; the single-instance lock keeps one GUI) and waits up to 
   picked with an alias such as `CLAUDE_CONFIG_DIR=~/.claude-work claude`). Without a CLI (and on Windows) it edits
   those `.claude.json` files directly.
 
-Other AI apps: **Home → Connect any AI via MCP** explains both local connection methods:
+Other AI apps: **Profile & settings → Connect any AI via MCP** explains both local connection methods:
 
 - **Streamable HTTP:** copy the server URL and bearer token, or the complete `Authorization` header
   value. The app never renders the token; it copies it only when requested. Keep FreeAppStore running.
@@ -106,7 +104,7 @@ checks and troubleshooting. The AI client must support local MCP; choosing a dif
 not add that capability. Hosted chat websites cannot directly reach the loopback server. Never paste
 its token into a chat; use a trusted local client's connection settings.
 
-**Pause AI access** (home screen or tray) is kept in userData `settings.json`, with **Open at login**. While
+**Pause AI access** (profile or tray) is kept in userData `settings.json`, with **Open at login**. While
 paused, every MCP tool returns an `isError` result ("FreeAppStore AI access is paused. …") and no app tool runs;
 the server stays up, so clients stay connected.
 
@@ -203,8 +201,7 @@ Mandarin), and keeps going while the window is closed, as long as FreeAppStore r
   (`unplugged`, `thermal`, otherwise `user_stop`), so the server gives it back (#841). Held, it checks again every
   minute and on power and heat changes, without asking the server for work.
 - The **Contribute** page shows the status (running with app, job and sentence n of N, waiting and why, paused and
-  the condition that holds it, or off), the mode, **When it runs**, the
-  counts since the app started, the engine, its languages and the model, and the apps with their switches, and the
+  the condition that holds it, or off), the mode, counts since the app started, apps with their switches, and the
   **History** (#827): the job in hand as **In progress** from its claim (#838; its detail follows it live: engine,
   sentence n of N, elapsed and CPU time, computer, lease expiry, then the audio once encoded; a run cut off by a quit
   or crash is closed at the next start as stopped, interrupted), and every job this computer tried (`userData/contribute-history.json`, 200 newest) with the server's verdict and the attempt's numbers
@@ -213,6 +210,15 @@ Mandarin), and keeps going while the window is closed, as long as FreeAppStore r
   sentence highlighting of the 20 latest attempts' audio (`userData/contribute-audio`). The numbers, not the text or
   audio, go to `…/generation/events` (`src/main/history.ts`). **Save record…** in an item's detail (#843) writes a
   folder you name with `record.json` (the item with its numbers, verdict and sentence timings) and `audio.m4a`.
+
+### Selected-app queue
+
+**Up next** requests only apps selected in Contribute. An empty selection makes no backlog request.
+App, title/text search, character-length and preview-order filters run on the server before its
+100-job limit, so a busy unselected app cannot hide selected work. Filters do not change generation
+priority or claim jobs. Selection changes and job transitions refresh the preview; stale responses
+are discarded. The existing endpoint remains compatible with phone clients that request the
+account-wide queue without filters.
 
 ## Security
 

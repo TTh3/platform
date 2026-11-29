@@ -177,7 +177,7 @@ test('shows the account in the header and in full, and Sign out revokes this com
 
   await home.getByRole('button', { name: 'Sign out' }).click();
   await home.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
-  await expect(summary).toHaveText('Sign in');
+  await expect(summary).toHaveText('Profile');
   await expect(home.getByRole('button', { name: 'Connect this computer' })).toBeVisible();
   expect(seen).toContain('DELETE /v1/native/device');
   // An explicit sign-out deletes A's record, audio and opt-ins (#848)
@@ -189,7 +189,7 @@ test('an expired credential keeps the record for the same account only, never fo
   seedContribute('gh:2824906');
   // Refused credential: signed out, the record stays for A to come back to
   let home = await launch('ndev_expired');
-  await expect(home.getByTestId('profile-summary')).toHaveText('Sign in');
+  await expect(home.getByTestId('profile-summary')).toHaveText('Profile');
   await expect.poll(() => existsSync(join(userData, 'device-token'))).toBe(false);
   expect(contributeFiles()).toEqual([HISTORY, 'contribute-audio']);
 
@@ -200,7 +200,7 @@ test('an expired credential keeps the record for the same account only, never fo
 
   // Expired again, then B connects: nothing of A's is shown, kept or used
   home = await launch('ndev_expired');
-  await expect(home.getByTestId('profile-summary')).toHaveText('Sign in');
+  await expect(home.getByTestId('profile-summary')).toHaveText('Profile');
   seen.length = 0;
   home = await launch('ndev_b');
   await expect(home.getByTestId('profile-summary')).toHaveText(/bea$/);
@@ -216,7 +216,7 @@ test('an expired credential keeps the record for the same account only, never fo
 test('a record left by a sign-out before #848 is deleted at the next start', async () => {
   seedContribute(null);
   const home = await launch(null);
-  await expect(home.getByTestId('profile-summary')).toHaveText('Sign in');
+  await expect(home.getByTestId('profile-summary')).toHaveText('Profile');
   expect(contributeFiles()).toEqual([]);
   expect(settings()).toMatchObject({ contributeApps: [], contributeAccount: null });
 });

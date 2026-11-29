@@ -10,7 +10,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { encode } from 'uqr';
 import { CATEGORIES } from '../main/categories.js';
-import type { PairCode } from '../main/device.js';
+import type { GenerationBacklog as Backlog, BacklogFilters, PairCode } from '../main/device.js';
 import type {
   ClientId,
   ClientStatus,
@@ -26,10 +26,9 @@ import type {
   RegistryApp,
 } from './desktop.js';
 
-type Page = 'home' | 'store' | 'publish' | 'contribute' | 'activity' | 'account' | 'whats-new';
+type Page = 'home' | 'publish' | 'contribute' | 'activity' | 'account' | 'whats-new';
 const PAGES: { id: Page; label: string }[] = [
   { id: 'home', label: 'Home' },
-  { id: 'store', label: 'Store' },
   { id: 'publish', label: 'Publish' },
   { id: 'contribute', label: 'Contribute' },
   { id: 'activity', label: 'Activity' },
@@ -44,6 +43,10 @@ const secondary = `${button} bg-panel text-ink border-line hover:border-line-str
 
 export function App() {
   const [page, setPage] = useState<Page>('home');
+  const [profileSection, setProfileSection] = useState('profile-settings');
+  useEffect(() => {
+    if (page === 'account') document.getElementById(profileSection)?.scrollIntoView();
+  }, [page, profileSection]);
   const [state, setState] = useState<DesktopState | null>(null);
 
   useEffect(() => {
@@ -80,14 +83,15 @@ export function App() {
             ))}
           </nav>
           <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <ThemeToggle />
-            <TextSizeToggle />
             {state && (
               <button
                 type="button"
                 data-testid="profile-summary"
                 aria-current={page === 'account' ? 'page' : undefined}
-                onClick={() => setPage('account')}
+                onClick={() => {
+                  setProfileSection('profile-settings');
+                  setPage('account');
+                }}
                 className="flex items-center gap-2 rounded-control px-2 py-1 text-sm font-semibold cursor-pointer text-ink hover:bg-accent-soft"
               >
                 {state.profile ? (
@@ -96,7 +100,7 @@ export function App() {
                     <span className="max-w-40 truncate">{state.profile.user.name}</span>
                   </>
                 ) : (
-                  'Sign in'
+                  'Profile'
                 )}
               </button>
             )}
@@ -108,18 +112,76 @@ export function App() {
           <UpdateBanner state={state} openWhatsNew={() => setPage('whats-new')} />
         )}
         {!state ? null : page === 'home' ? (
-          <Home state={state} openStore={() => setPage('store')} />
-        ) : page === 'store' ? (
-          <Store store={state.store} />
+          <>
+            <QuickAccess
+              store={state.store}
+              openStore={() =>
+                document.getElementById('all-apps')?.scrollIntoView({ behavior: 'smooth' })
+              }
+            />
+            <div id="all-apps">
+              <Store store={state.store} />
+            </div>
+          </>
         ) : page === 'publish' ? (
           <Publish state={state.publish} />
         ) : page === 'whats-new' ? (
           <WhatsNew state={state} />
         ) : page === 'contribute' ? (
-          <Contribute state={state.contribute} />
+          <Contribute
+            state={state.contribute}
+            openSettings={() => {
+              setProfileSection('generation-preferences');
+              setPage('account');
+            }}
+          />
         ) : page === 'account' ? (
           <>
+            <h1 id="profile-settings" className="mt-0 mb-6 text-3xl font-extrabold">
+              Profile & settings
+            </h1>
+            <nav aria-label="Profile settings" className="mb-6 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => {
+                  setProfileSection('ai-settings');
+                  document.getElementById('ai-settings')?.scrollIntoView();
+                }}
+              >
+                AI connections
+              </button>
+              {state.contribute.connected && (
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => {
+                    setProfileSection('generation-preferences');
+                    document.getElementById('generation-preferences')?.scrollIntoView();
+                  }}
+                >
+                  Generation preferences
+                </button>
+              )}
+            </nav>
             <Account state={state} />
+            <Section title="Appearance">
+              <div className="flex flex-wrap gap-3">
+                <ThemeToggle />
+                <TextSizeToggle />
+              </div>
+            </Section>
+            <div id="ai-settings">
+              <ConnectionSettings state={state} openStore={() => setPage('home')} />
+            </div>
+            {state.contribute.connected && (
+              <div id="generation-preferences">
+                <Section title="Generation preferences">
+                  <ContributeConditions when={state.contribute.when} />
+                  <ContributeModel state={state.contribute} />
+                </Section>
+              </div>
+            )}
             <About state={state} openWhatsNew={() => setPage('whats-new')} />
           </>
         ) : (
@@ -152,11 +214,10 @@ function Section({
 
 const card = 'min-w-0 max-w-full rounded-card border border-line bg-panel shadow-surface';
 
-function Home({ state, openStore }: { state: DesktopState; openStore: () => void }) {
+function ConnectionSettings({ state, openStore }: { state: DesktopState; openStore: () => void }) {
   return (
     <>
-      <QuickAccess store={state.store} openStore={openStore} />
-      <h1 className="mt-0 mb-2 text-3xl font-extrabold">Let your AI work in your apps</h1>
+      <h2 className="mt-0 mb-2 text-xl font-bold">AI connections</h2>
       <p className="mt-0 mb-8 text-muted max-w-2xl">
         Apps that allow AI access offer tools to AI apps on this computer, such as Claude. The
         connection stays on this computer. Your AI app receives the tool results and may send them
@@ -570,7 +631,7 @@ function ManualSetup({ state }: { state: DesktopState }) {
         <h3 className="mt-5 mb-2 font-bold">2. Save, reconnect and try it</h3>
         <p className="mt-0 mb-3 text-sm">
           Save the server, then reconnect or restart your AI app. Open a FreeAppStore app and enable
-          Allow AI access if asked. Check that AI access is on in FreeAppStore, then ask your AI:
+          Allow AI access if asked. Check that AI access is on above, then ask your AI:
         </p>
         <blockquote className="mx-0 my-3 border-l-2 border-accent pl-4 text-sm">
           Use FreeAppStore to list my open apps.
@@ -591,7 +652,7 @@ function ManualSetup({ state }: { state: DesktopState }) {
               Unauthorized: copy the current token or header value again. A header value needs the
               Bearer prefix.
             </li>
-            <li>AI access paused: resume AI access on Home or in the menu bar.</li>
+            <li>AI access paused: resume AI access in your profile or in the menu bar.</li>
             <li>
               No MCP or local server settings: use a client that supports local HTTP or stdio MCP.
               Model choice alone does not add MCP support.
@@ -738,8 +799,6 @@ function Store({ store }: { store: DesktopState['store'] }) {
     sort,
     votes,
   ).sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
-  const byId = new Map((apps ?? []).map((app) => [app.id, app]));
-  const recent = store.recent.flatMap((id) => byId.get(id) ?? []).slice(0, 6);
   const chip = (value: string, label: string) => (
     <button
       key={value}
@@ -758,7 +817,7 @@ function Store({ store }: { store: DesktopState['store'] }) {
 
   return (
     <Section
-      title="Store"
+      title="All apps"
       aside={
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-muted">
@@ -781,25 +840,6 @@ function Store({ store }: { store: DesktopState['store'] }) {
     >
       {error && <p className="text-danger">{error}</p>}
       {!apps && !error && <p className="text-muted">Loading…</p>}
-      {recent.length > 0 && !q && (
-        <section aria-label="Recent" className="mb-6">
-          <h3 className="mt-0 mb-2 text-sm font-semibold text-muted">Recent</h3>
-          <ul className="m-0 p-0 list-none flex flex-wrap gap-2">
-            {recent.map((app) => (
-              <li key={app.id}>
-                <button
-                  type="button"
-                  onClick={() => desktop.openApp(app.id)}
-                  className={`${card} flex items-center gap-2 py-1.5 pl-1.5 pr-3 text-sm font-semibold text-ink cursor-pointer hover:border-line-strong`}
-                >
-                  <AppIcon app={app} />
-                  {app.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {categories.length > 0 && (
         <fieldset className="m-0 mb-4 border-0 p-0 flex flex-wrap gap-2">
           <legend className="sr-only">Category</legend>
@@ -866,7 +906,13 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000).toLocaleSt
  * Contribute (#826): lend this computer to apps that pregenerate narration. Connects with the
  * phone apps' device pairing, then runs in the background, also with this window closed.
  */
-function Contribute({ state }: { state: DesktopContribute }) {
+function Contribute({
+  state,
+  openSettings,
+}: {
+  state: DesktopContribute;
+  openSettings: () => void;
+}) {
   const api = desktop.contribute;
   const intro = (
     <p className="mt-0 mb-6 text-muted max-w-2xl">
@@ -886,17 +932,20 @@ function Contribute({ state }: { state: DesktopContribute }) {
     <Section
       title="Contribute"
       aside={
-        <button type="button" className={secondary} onClick={() => api.disconnect()}>
-          Disconnect
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={secondary} onClick={openSettings}>
+            Generation settings
+          </button>
+          <button type="button" className={secondary} onClick={() => api.disconnect()}>
+            Disconnect
+          </button>
+        </div>
       }
     >
       {intro}
       <ContributeStatus state={state} />
-      <ContributeConditions when={state.when} />
-      <ContributeModel state={state} />
       <ContributeApps state={state} />
-      <GenerationBacklog />
+      <GenerationBacklog state={state} />
       <ContributeHistory state={state} />
       <ContributeTroubleshooting />
     </Section>
@@ -1251,35 +1300,63 @@ function ContributeModel({ state }: { state: DesktopContribute }) {
   );
 }
 
-function GenerationBacklog() {
-  const [backlog, setBacklog] = useState<Awaited<
-    ReturnType<typeof desktop.contribute.backlog>
-  > | null>(null);
-  const [error, setError] = useState('');
+function GenerationBacklog({ state }: { state: DesktopContribute }) {
+  const [result, setResult] = useState<{ key: string; backlog?: Backlog; error?: string } | null>(
+    null,
+  );
   const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The explicit Refresh key triggers a new read.
+  const [appId, setAppId] = useState('');
+  const [query, setQuery] = useState('');
+  const [size, setSize] = useState<BacklogFilters['size']>('all');
+  const [sort, setSort] = useState<BacklogFilters['sort']>('oldest');
+  const selected = [...new Set(state.optedIn)].sort();
+  const activeApp = selected.includes(appId) ? appId : '';
+  useEffect(() => {
+    if (appId && !state.optedIn.includes(appId)) setAppId('');
+  }, [appId, state.optedIn]);
+  const requestKey = JSON.stringify({
+    selected,
+    appId: activeApp,
+    query,
+    size,
+    sort,
+    refresh,
+    history: state.historyVersion,
+    current: state.current?.jobId,
+  });
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError('');
-    desktop.contribute
-      .backlog()
-      .then(
-        (value) => {
-          if (active) setBacklog(value);
+    const request = JSON.parse(requestKey) as BacklogFilters & { selected: string[] };
+    // Debounce typing and discard stale results when selection or filters change.
+    const timer = setTimeout(() => {
+      const read = request.selected.length
+        ? desktop.contribute.backlog({
+            appId: request.appId,
+            query: request.query,
+            size: request.size,
+            sort: request.sort,
+          })
+        : Promise.resolve({ jobs: [], hasMore: false });
+      void read.then(
+        (backlog) => {
+          if (active) setResult({ key: requestKey, backlog });
         },
         () => {
-          if (active) setError("Couldn't load awaiting jobs. Try Refresh.");
+          if (active)
+            setResult({ key: requestKey, error: "Couldn't load awaiting jobs. Try Refresh." });
         },
-      )
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      );
+    }, 250);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [requestKey]);
+  const current = result?.key === requestKey ? result : null;
+  const loading = selected.length > 0 && !current;
+  const filtered = Boolean(activeApp || query.trim() || size !== 'all' || sort !== 'oldest');
+  const selectStyle =
+    'min-w-0 max-w-full rounded-control border border-line bg-panel px-3 py-2 text-sm text-ink';
   return (
     <section className={`${card} p-5`} aria-label="Up next">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -1287,38 +1364,116 @@ function GenerationBacklog() {
         <button
           type="button"
           className={secondary}
-          disabled={loading}
+          disabled={loading || !selected.length}
           onClick={() => setRefresh((value) => value + 1)}
         >
           Refresh backlog
         </button>
       </div>
       <p className="text-sm text-muted">
-        Up to 100 jobs available to your account, oldest first. Only enabled apps run; other devices
-        may take these jobs, so the order can change.
+        Jobs from apps selected above. Filters search the full available queue before showing up to
+        100 matches. Sorting changes this preview, not which job runs next; other devices may take
+        jobs.
       </p>
-      {loading && <p role="status">Loading awaiting jobs…</p>}
-      {error && <p role="alert">{error}</p>}
-      {!loading && !error && backlog && (
+      {!selected.length ? (
+        <p>Select at least one app above to see its upcoming jobs.</p>
+      ) : (
         <>
-          <p className="text-sm text-muted">
-            {backlog.jobs.length
-              ? `Showing ${backlog.jobs.length}${backlog.hasMore ? ' of more than 100' : ''} awaiting jobs.`
-              : 'No jobs are awaiting generation for your account.'}
-          </p>
-          <ol className="m-0 list-none p-0 divide-y divide-line">
-            {backlog.jobs.map((job, index) => (
-              <li key={job.id} className="py-3 min-w-0">
-                <div className="font-semibold">
-                  {index + 1}. {job.appId} · {job.key}
-                </div>
-                <div className="text-sm text-muted">
-                  {job.model} {job.modelVersion} · {job.inputChars.toLocaleString()} characters
-                </div>
-                <p className="my-1 text-sm">{job.inputPreview}</p>
-              </li>
-            ))}
-          </ol>
+          <div className="mb-4 grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
+            <label className="flex flex-col gap-1 text-sm">
+              App
+              <select
+                aria-label="Queue app"
+                className={selectStyle}
+                value={activeApp}
+                onChange={(e) => setAppId(e.target.value)}
+              >
+                <option value="">All selected apps</option>
+                {selected.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Search jobs
+              <input
+                className={selectStyle}
+                type="search"
+                value={query}
+                maxLength={120}
+                placeholder="Title or text"
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Job length
+              <select
+                className={selectStyle}
+                value={size}
+                onChange={(e) => setSize(e.target.value as BacklogFilters['size'])}
+              >
+                <option value="all">Any length</option>
+                <option value="short">Under 1,000 characters</option>
+                <option value="medium">1,000–4,999 characters</option>
+                <option value="long">5,000+ characters</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              Preview order
+              <select
+                className={selectStyle}
+                value={sort}
+                onChange={(e) => setSort(e.target.value as BacklogFilters['sort'])}
+              >
+                <option value="oldest">Oldest first</option>
+                <option value="newest">Newest first</option>
+                <option value="shortest">Shortest first</option>
+                <option value="longest">Longest first</option>
+              </select>
+            </label>
+          </div>
+          {filtered && (
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => {
+                setAppId('');
+                setQuery('');
+                setSize('all');
+                setSort('oldest');
+              }}
+            >
+              Reset queue filters
+            </button>
+          )}
+          {loading && <p role="status">Loading awaiting jobs…</p>}
+          {current?.error && <p role="alert">{current.error}</p>}
+          {current?.backlog && (
+            <>
+              <p className="text-sm text-muted">
+                {current.backlog.jobs.length
+                  ? `Showing ${current.backlog.jobs.length}${current.backlog.hasMore ? ' of more than 100' : ''} matching jobs.`
+                  : filtered
+                    ? 'No jobs match these filters. Try resetting them.'
+                    : 'No jobs are awaiting generation for your selected apps.'}
+              </p>
+              <ol className="m-0 list-none p-0 divide-y divide-line">
+                {current.backlog.jobs.map((job, index) => (
+                  <li key={job.id} className="py-3 min-w-0">
+                    <div className="font-semibold break-words">
+                      {index + 1}. {job.appId} · {job.key}
+                    </div>
+                    <div className="text-sm text-muted">
+                      {job.model} {job.modelVersion} · {job.inputChars.toLocaleString()} characters
+                    </div>
+                    <p className="my-1 text-sm break-words">{job.inputPreview}</p>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
         </>
       )}
     </section>
@@ -1327,7 +1482,7 @@ function GenerationBacklog() {
 
 function ContributeApps({ state }: { state: DesktopContribute }) {
   return (
-    <section className={`${card} p-5`} aria-label="Apps with open work">
+    <section className={`${card} mb-6 p-5`} aria-label="Apps with open work">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-4">
         <h3 className="m-0 text-base font-bold">Apps with open work</h3>
         <button
