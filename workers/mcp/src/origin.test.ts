@@ -17,6 +17,8 @@ describe("isAllowedBrowserOrigin (#524)", () => {
     "https://freeappstore.online",
     "https://console.freeappstore.online",
     "https://claude.ai",
+    "https://agent.meta.ai",
+    "https://muse.ai",
     "http://localhost:6274",
     "http://127.0.0.1:3000",
   ])("allows %s", (o) => expect(isAllowedBrowserOrigin(o)).toBe(true));
@@ -53,6 +55,13 @@ describe("withOriginCheck", () => {
   it("leaves a listed origin untouched", async () => {
     const res = await call({ method: "OPTIONS", headers: { Origin: "https://claude.ai" } });
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://claude.ai");
+  });
+
+  it("lets Muse's browser origin through (#879)", async () => {
+    const res = await call({ method: "POST", headers: { Origin: "https://agent.meta.ai" } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://agent.meta.ai");
+    expect(await res.text()).toBe("ok");
   });
 
   it("leaves a request with no Origin untouched", async () => {

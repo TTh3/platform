@@ -6,8 +6,14 @@
 
 type FetchHandler<E> = (request: Request, env: E, ctx: ExecutionContext) => Promise<Response> | Response;
 
-/** First-party sites, plus Claude's web client. */
-const ALLOWED_ORIGINS = new Set(["https://freeappstore.online", "https://console.freeappstore.online", "https://claude.ai"]);
+/** First-party sites, Claude's web client, and Muse's browser (#879). */
+const ALLOWED_ORIGINS = new Set([
+  "https://freeappstore.online",
+  "https://console.freeappstore.online",
+  "https://claude.ai",
+  "https://agent.meta.ai",
+  "https://muse.ai",
+]);
 
 export function isAllowedBrowserOrigin(origin: string): boolean {
   if (ALLOWED_ORIGINS.has(origin)) return true;
