@@ -23,18 +23,20 @@ attached through ADB, so the original device error and its exact cause were not 
 The added account's invitation was independently visible in the browser; acceptance was
 not performed by the agent. Local artifact evidence is retained in `build/play-verification/`.
 
-The live dashboard still reports **8 of 11** setup tasks complete; sign-in details,
-target audience and Data safety remain unfinished. Production has no release, and the
+The live dashboard now reports **10 of 11** setup tasks complete; dedicated sign-in
+details and the recorded 18+ audience were saved on 2026-11-29. Data safety remains
+unfinished. Both English listing titles are saved as **FreeAppStore: Apps & Tools**,
+independently verified through the Publisher API. Production has no release, and the
 trader-status banner remains visible. Internal availability is not public-review readiness.
 
 Publishing overview lists both English locales with all required listing information, but submission is disabled until these dashboard tasks are complete:
 
 | Task | Prepared state |
 | --- | --- |
-| App category and contact details | App; Productivity; `support@freeappstore.online`; `https://freeappstore.online`. Saved through owner Console: category pending review, contact details confirmed **Change published**. Dashboard marks this task completed (8 of 11 setup tasks complete). Support phone left empty; no number invented. |
-| Sign-in details | Store browsing works signed out. Contribute and Sharing require account connection; dedicated `google-review` access is live; private credential placement is pending. |
-| Target audience | An earlier [release record](https://github.com/freeappstore-online/platform/issues/654#issuecomment-7117273501) records the owner decision as 18+ only. The Console task remains unfinished; that audience choice is not a content-rating audit. |
-| Data safety | Source-backed preparation below; not yet submitted. |
+| App category and contact details | App; Productivity; `support@freeappstore.online`; `https://freeappstore.online`. Saved through owner Console: category pending review, contact details confirmed **Change published**. Dashboard marks this task completed. Support phone left empty; no number invented. |
+| Sign-in details | Store browsing works signed out. Contribute and Sharing require account connection. Dedicated `google-review` credentials and 467-character feature instructions saved in the private Console form after explicit owner approval. Optional partner-device feedback testing switched off and saved. Task complete. |
+| Target audience | An earlier [release record](https://github.com/freeappstore-online/platform/issues/654#issuecomment-7117273501) records the owner decision as 18+ only. Saved **18 and over** in Console; task complete. Optional Play blocking of minors was not selected. The audience choice is not a content-rating audit. |
+| Data safety | Draft saved with precise location, name, email, user IDs, fitness info, other audio, app interactions, other user-generated content, diagnostics and device/other IDs. Purpose/sharing reconciliation remains unfinished; not submitted. |
 
 Privacy policy, ads, content rating, government, financial features, health and listing setup are marked completed in the dashboard. This reports saved Console state, not a fresh certification of those older answers. Trader status is still called out in the account banner.
 
@@ -62,8 +64,8 @@ Retention and linked-data details: [device data inventory](../docs/device-data.m
 
 ## Remaining facts and review material
 
-1. **Intended audience:** the earlier owner decision is recorded as 18+ only in the linked release record. Apply that decision when completing the Console task, then review eligible catalogue and book content against the existing content rating. An age-target choice does not establish rights to or suitability of every live catalogue item.
-2. **Durable reviewer access:** as of 2026-11-29, `google-review` is provisioned and live native pairing/Run authentication are verified. See [review access and evidence](../docs/store-review-access.md). Its password is encrypted in ops; private Play Console credential placement is pending. An expiring one-use pair code or production CI OAuth token is not reviewer access. Reviewer instructions must explain sign-in, model download, genuine available jobs, Run now, optional location permission and same-account receiving-app test flow. Do not use the owner's credentials or fabricate jobs.
+1. **Intended audience:** the recorded 18+ owner decision is now saved in Console. Review eligible catalogue and book content against the existing content rating. An age-target choice does not establish rights to or suitability of every live catalogue item.
+2. **Durable reviewer access:** as of 2026-11-29, `google-review` is provisioned, live native pairing/Run authentication are verified, and private Play Console credentials/instructions are saved. See [review access and evidence](../docs/store-review-access.md). Its password remains encrypted in ops. An expiring one-use pair code or production CI OAuth token is not reviewer access. The saved instructions explain sign-in, model download, variable real work, Run now, optional location permission and the same-account receiving-app flow. Full physical-device feature review remains separate. Do not use the owner's credentials or fabricate jobs.
 3. **Data reconciliation:** [source and configuration reconciliation](../docs/native-store-data-reconciliation.md) establishes stable IP hashes, normal 27–51-hour active counters and backup inclusion; Cloudflare log/lifecycle reads returned 403. Run is the sole curated, same-user location recipient, attributed to the platform owner; saved workout summaries remain local to its browser. Prepare optional linked Fitness info for exercise-recording functionality alongside Precise location under Google's definition. Independent Contribute publishers can receive identity/reports/diagnostics and need separate sharing treatment. Remaining owner facts are actual secondary uses, legal controller relationships and the specific inaccessible infrastructure settings—not what the native payload contains.
 4. **Permission review:** background location and foreground location/data-sync services are declared. Prepare a real demonstration of the disclosure, runtime permissions, enabled recipient, persistent notification/pause and benefit while the app is not visible. Any requested review video must show the running app, not illustrative artwork. The sign-in/recipient access dependency must be resolved first.
 5. **Account/legal facts:** trader details, distribution rights and selected territories must match the real owner/publisher arrangements. No legal agreements or new security permissions were accepted during listing work.

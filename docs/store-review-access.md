@@ -19,11 +19,19 @@ location sharing off by default, and rejected wrong passwords, cross-site form p
 and replayed sign-ins. Verification devices were revoked afterward; the two accounts
 remain available. No location was recorded or contribution work claimed by these checks.
 
-Private console placement is **pending**. The correct OpenFrontier.One Play account
-was opened and its FreeAppStore Sign-in details form inspected; no credential form was
-saved. App Store Connect redirected to owner sign-in. Passwords have not been placed in
-either console. Browser rendering/physical-device feature review and real review work
-remain separate checks; API success is not an Apple/Google review result.
+Google private console placement is **saved**, following explicit owner approval on
+2026-11-29. The OpenFrontier.One Play Console lists **Google review — ordinary user**
+with username, password and instructions, confirms **Change saved**, and marks
+Sign-in details complete. The optional reuse of credentials for feedback testing on
+Google and trusted partner devices was switched **off** and saved. Credentials were
+retrieved through the ops TTY clipboard path and pasted into the verified private field;
+password-bearing accessibility output was suppressed. No raw value entered source,
+tool arguments, screenshots or audit comments. Placement is recorded in
+[ops#64](https://github.com/serge-ivo/ops/issues/64).
+
+Apple placement remains **pending**: App Store Connect redirected to owner sign-in.
+Browser rendering/physical-device feature review and real review work remain separate
+checks; saved credentials and API success are not Apple/Google review approval.
 
 Apple requires working review access; Google requires reusable credentials available
 regardless of reviewer location. Keep these identities available for review and subsequent
