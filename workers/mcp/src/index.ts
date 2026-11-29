@@ -9,6 +9,7 @@ import { getDeployStatus } from "./deploy-status.js";
 import { isFilePath, isPublicRepo, isRepoName, listRepoFiles, pushFiles, readRepoBytes, readRepoFile, textToB64 } from "./github.js";
 import { auditLog, ownsSession, sessionPrefix } from "./lib.js";
 import { MCP_ACCESS_TOKEN_TTL_SECONDS } from "./oauth-config.js";
+import { withOauthDiscovery } from "./oauth-discovery.js";
 import { withOriginCheck } from "./origin.js";
 import { ownershipGateText, ownsApp } from "./ownership.js";
 import { createAppProblems, preflightUpdate } from "./preflight.js";
@@ -776,6 +777,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
 // and only forwards requests with a valid access token to the MCP apiHandler —
 // where the granted props (set in auth-handler's completeAuthorization) arrive
 // as `this.props`. The interactive login lives in AuthHandler (defaultHandler).
+// withOauthDiscovery rewrites only the two origin documents the library gets
+// wrong for a public MCP client (#876, #877). Path-specific documents stay.
 const oauthProvider = new OAuthProvider({
   apiRoute: "/mcp",
   apiHandler: FasMcpAgent.serve("/mcp"),
@@ -792,10 +795,12 @@ const oauthProvider = new OAuthProvider({
   allowPlainPKCE: false,
 });
 
+const discovered = withOauthDiscovery(oauthProvider);
+
 // Every request is rate-limited per IP before the OAuth provider sees it (#68).
 // Origin is checked outside the provider, which reflects any Origin itself (#524).
 export default {
   fetch: withOriginCheck<Env>(
-    withRateLimit<Env>((request, env, ctx) => withBoundedBody(request, (bounded) => oauthProvider.fetch(bounded, env, ctx))),
+    withRateLimit<Env>((request, env, ctx) => withBoundedBody(request, async (bounded) => discovered.fetch(bounded, env, ctx))),
   ),
 };

@@ -178,7 +178,10 @@ describe("GET /callback", () => {
     const res = await signIn(env, flow);
 
     expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe(CLIENT_REDIRECT);
+    const granted = new URL(res.headers.get("Location") ?? "");
+    expect(`${granted.origin}${granted.pathname}`).toBe("https://client.example/callback");
+    expect(granted.searchParams.get("code")).toBe("provider-code");
+    expect(granted.searchParams.get("iss")).toBe(new URL(flow.callback).origin);
     // The flow cookie is cleared on the way out.
     const cleared = res.headers.get("Set-Cookie") ?? "";
     expect(cleared.startsWith(`${flow.cookie.split("=")[0]}=;`)).toBe(true);
@@ -492,6 +495,7 @@ describe("consent step", () => {
     expect(`${location.origin}${location.pathname}`).toBe(AUTH_REQUEST.redirectUri);
     expect(location.searchParams.get("error")).toBe("access_denied");
     expect(location.searchParams.get("state")).toBe(AUTH_REQUEST.state);
+    expect(location.searchParams.get("iss")).toBe(new URL(flow.callback).origin);
     expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
     expect(completeAuthorization).not.toHaveBeenCalled();
     expect(store.has(`consent:${flow.nonce}`)).toBe(false);

@@ -33,6 +33,7 @@
 
 import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
+import { redirectWithIssuer } from "./oauth-discovery.js";
 import { generateVerifier, randomToken, s256Challenge, sha256Hex, timingSafeEqual } from "./pkce.js";
 import { type McpScope, parseScopes } from "./safety.js";
 
@@ -227,11 +228,12 @@ app.post("/callback", async (c) => {
   }
   const cleared = clearFlowCookie(c.req.url, nonce);
 
+  const issuer = new URL(c.req.url).origin;
   if (form.decision !== "allow") {
     const denied = new URL(consent.req.redirectUri);
     denied.searchParams.set("error", "access_denied");
     if (consent.req.state) denied.searchParams.set("state", consent.req.state);
-    return new Response(null, { status: 302, headers: { Location: denied.toString(), "Set-Cookie": cleared } });
+    return new Response(null, { status: 302, headers: { Location: redirectWithIssuer(denied.toString(), issuer), "Set-Cookie": cleared } });
   }
 
   // The provider's tokens/codes are `userId:grantId:secret`, so the userId must
@@ -245,7 +247,7 @@ app.post("/callback", async (c) => {
     metadata: { label: consent.userId },
     props: { userId: consent.userId, token: consent.token, scopes: consent.scopes },
   });
-  return new Response(null, { status: 302, headers: { Location: redirectTo, "Set-Cookie": cleared } });
+  return new Response(null, { status: 302, headers: { Location: redirectWithIssuer(redirectTo, issuer), "Set-Cookie": cleared } });
 });
 
 /** What each scope lets the client do, shown on the consent page. */

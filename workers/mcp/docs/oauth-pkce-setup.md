@@ -6,7 +6,7 @@ How `mcp.freeappstore.online` signs users in, and how another store's MCP Worker
 
 An MCP client never talks to GitHub or the FAS backend directly. There are two separate OAuth exchanges, and the Worker sits in the middle of both:
 
-1. **MCP client ↔ this Worker: OAuth 2.1.** This leg is handled by [`@cloudflare/workers-oauth-provider`](https://www.npmjs.com/package/@cloudflare/workers-oauth-provider). The library owns discovery (`/.well-known/oauth-authorization-server`), dynamic client registration (`/register`), `/token`, and the `401` challenge on `/mcp`. The client uses PKCE S256. `plain` is refused (`allowPlainPKCE: false`).
+1. **MCP client ↔ this Worker: OAuth 2.1.** This leg is handled by [`@cloudflare/workers-oauth-provider`](https://www.npmjs.com/package/@cloudflare/workers-oauth-provider). The library owns dynamic client registration (`/register`), `/token`, and the `401` challenge on `/mcp`. `src/oauth-discovery.ts` rewrites the two origin discovery documents: the bare protected-resource `resource` is `https://<host>/mcp`, and authorization metadata advertises `token_endpoint_auth_methods_supported: ["none"]` plus RFC 9207 `iss` (#876, #877). Path-specific documents stay as the library built them. The client uses PKCE S256. `plain` is refused (`allowPlainPKCE: false`).
 2. **This Worker ↔ FAS backend: a login with `response_mode=code`.** This leg is `src/auth-handler.ts`, which the library calls for `/authorize`. It sends the user through FreeAppStore's GitHub login and gets the FAS session back without it ever appearing in a URL.
 
 ## The flow, step by step
@@ -27,7 +27,7 @@ MCP client            MCP Worker                        FAS backend (api.freeapp
     │                      │      {code, code_verifier}          │
     │                      │<──── {fas_session}                  │
     │                      │ verify session HMAC, parse scopes   │
-    │<── 302 client redirect_uri?code=… (library)                │
+    │<── 302 client redirect_uri?code=…&iss=<origin>             │
     │ POST /token ────────>│ (library issues access + refresh)   │
     │ /mcp with Bearer ───>│ tools see this.props = {userId, token, scopes}
 ```
