@@ -55,7 +55,15 @@ No Kids-category claim or fixed 4+ rating is justified by this review. Content r
 
 ## Review access and owner-only facts
 
-1. **Working review access is missing independently of contact details.** Store browsing works signed out; Contribute and Sharing require account connection. Prepare a dedicated, permitted review account with a usable sign-in path and full feature access, or an approved demo mode. Current source has no demo mode. Do not supply the owner's personal credentials. A ten-minute single-use pairing code is not durable review access. Verify the actual provider sign-in path and recovery/2FA behavior before submitting private credentials in App Store Connect. Account auth supports provider flows; implementation alone does not prove every provider is configured in production.
+**Update 2026-11-29:** dedicated Apple and Google reviewer accounts are now built,
+provisioned and verified against the live native pairing and Run authentication paths.
+The missing-login implementation described below is superseded by
+[store reviewer access](../docs/store-review-access.md). Private credential placement in
+App Store Connect/TestFlight and Play Console is still pending, as are real review work,
+physical-device instructions and owner contact/legal declarations. App Store Connect
+currently redirects the inspected browser session to owner sign-in.
+
+1. **Supply the dedicated review access in the private console fields.** Store browsing works signed out; Contribute and Sharing require account connection. Use the verified `apple-review` account and the password held only in ops. It needs no inbox or 2FA; it uses the normal device approval and account permissions. Current source has no simulated demo mode. Do not supply the owner's personal credentials or a ten-minute single-use pairing code as durable review access. Follow the linked reviewer instructions and verify the real on-device feature paths before submission.
 2. Arrange real reviewable contribution work and document model/storage requirements and foreground Run now. If production queue is empty, say so; do not invent completed jobs. Explain optional background location and provide a test path for same-account Run recording. Full steps are in [App Review notes](store-listing.md#app-review-notes). Apple requires usable access to account-based features in its [review instructions](https://developer.apple.com/app-store/review/).
 3. **Real review contact required:** use the account holder's real name and review email; review phone has been requested separately. Do not invent a phone or use the support address as proof it reaches the reviewer contact. Public support is `support@freeappstore.online`. Both App Review and external TestFlight review fields need checking.
 4. Confirm legal seller, agreements, territories, trader/regional declarations and any China-mainland content/security/AI requirements if that territory is selected. Repo code cannot supply those legal facts. No regional form was submitted by this audit.

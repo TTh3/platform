@@ -81,6 +81,16 @@ The first verified production release was
 Version 1.0.1 stayed a private draft after its documentation-format check failed; the release gate
 was not bypassed and its immutable source tag was not changed.
 
+On 2026-11-29, the owner's installed 0.6.0 update button was found to construct a
+nonexistent `FreeAppStore-mac-x64.dmg` URL for 1.0.2. Version 1.0.2 already uses the
+published signed ZIP URL. A fresh anonymous Intel ZIP download matched GitHub's digest
+and the previously attested hash; signature, stapled ticket and Gatekeeper checks passed.
+The app was updated to 1.0.2 with a backup of the old bundle and no user-data reset.
+The owner confirmed the UI was visible after moving its window from a black ASUS
+display to the Philips display. This was a window-placement problem, not a failure
+of the signed app to render. Older clients need this one-time ZIP update; their
+hard-coded DMG URL cannot be corrected by changing updater metadata alone.
+
 ## Windows: Microsoft Store package
 
 Microsoft signs APPX/MSIX submissions after certification. This avoids purchasing a signing

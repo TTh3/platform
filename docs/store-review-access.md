@@ -5,6 +5,26 @@ and `google-review` (`review:google`). They have separate generated passwords, n
 inbox/OTP dependency, no GitHub credentials, and no automatic creator/admin privileges.
 This is a real account sign-in, not a simulation of successful contribution or location sharing.
 
+## Verified deployment — 2026-11-29
+
+Source `96f00abdf027424ee21bba469b004d6572107b5d` is deployed on `freeappstore-api`.
+[Deployment](https://github.com/freeappstore-online/platform/actions/runs/46209085945)
+and [platform CI](https://github.com/freeappstore-online/platform/actions/runs/46209085967)
+passed. All 1,323 backend tests and backend type checking passed locally.
+
+Both independently generated credentials are encrypted in ops and their verifiers are
+placed on the Worker. Live API checks completed the actual native PKCE flow, explicit
+device approval and Run browser sign-in for each account, verified `user` role only and
+location sharing off by default, and rejected wrong passwords, cross-site form posts
+and replayed sign-ins. Verification devices were revoked afterward; the two accounts
+remain available. No location was recorded or contribution work claimed by these checks.
+
+Private console placement is **pending**. The correct OpenFrontier.One Play account
+was opened and its FreeAppStore Sign-in details form inspected; no credential form was
+saved. App Store Connect redirected to owner sign-in. Passwords have not been placed in
+either console. Browser rendering/physical-device feature review and real review work
+remain separate checks; API success is not an Apple/Google review result.
+
 Apple requires working review access; Google requires reusable credentials available
 regardless of reviewer location. Keep these identities available for review and subsequent
 compliance checks. Do not expire or rotate them silently after submission. Update the private
