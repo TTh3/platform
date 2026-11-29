@@ -34,6 +34,8 @@ export interface Env {
    */
   EMAIL?: SendEmail;
   SESSION_SIGNING_KEY: string;
+  /** Ops-managed JSON of enabled, salted password verifiers for the two fixed store-review identities. */
+  REVIEWER_ACCOUNTS?: string;
   /**
    * Master key-encryption-key for the app-secret proxy. 32 random bytes,
    * base64-encoded. Set with: `wrangler secret put APP_SECRET_KEK`.

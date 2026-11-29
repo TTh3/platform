@@ -1,6 +1,8 @@
 import { Apple, decodeIdToken, Google } from 'arctic';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
   FAS_APP_ROWS,
   isAdminLogin,
@@ -17,6 +19,11 @@ import {
 import { escapeHtml, isLikelyEmail, normalizeEmail, sendEmail } from '../lib/email.js';
 import { isAllowedReturnTo, sessionAudience } from '../lib/origins.js';
 import { d1UsageStore, dayKey } from '../lib/proxy-rate-limit.js';
+import {
+  REVIEW_MODE_COOKIE,
+  reviewerCredentials,
+  verifyReviewerPassword,
+} from '../lib/reviewer.js';
 import {
   b64urlBytes,
   newAccountSessionMark,
@@ -283,14 +290,124 @@ async function finishFlow(
   });
   const delivery = await deliverSession(c.env, state, session);
   if (!delivery.ok) return c.text(delivery.error, 400);
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: delivery.url,
-      'Set-Cookie': flowCookie(c.req.url, state.nonce, '', sameSite, 0),
-    },
-  });
+  c.header('Set-Cookie', flowCookie(c.req.url, state.nonce, '', sameSite, 0), { append: true });
+  return c.redirect(delivery.url);
 }
+
+// This cookie only selects a login screen; it grants no access. It lets a reviewer
+// use existing SDK sign-in buttons in Run/settings without changing their app binaries.
+authRoutes.use('/auth/:provider/start', async (c, next) => {
+  let leaveReviewMode = false;
+  if (['github', 'google', 'apple'].includes(c.req.param('provider') ?? '')) {
+    if (c.req.query('reviewer_mode') === 'off') {
+      leaveReviewMode = true;
+    } else if (
+      getCookie(c, REVIEW_MODE_COOKIE) === '1' &&
+      Object.keys(reviewerCredentials(c.env)).length
+    ) {
+      const url = new URL(c.req.url);
+      url.pathname = '/v1/auth/reviewer/start';
+      return c.redirect(url.toString());
+    }
+  }
+  await next();
+  if (leaveReviewMode) deleteCookie(c, REVIEW_MODE_COOKIE, { secure: true, path: '/' });
+});
+
+authRoutes.use(
+  '/auth/reviewer/*',
+  bodyLimit({ maxSize: 4096, onError: (c) => c.text('Sign-in form too large.', 413) }),
+);
+authRoutes.use('/auth/reviewer/*', async (c, next) => {
+  c.header('Cache-Control', 'no-store');
+  c.header('Referrer-Policy', 'same-origin');
+  c.header(
+    'Content-Security-Policy',
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  );
+  await next();
+});
+
+interface ReviewerState extends OAuthState {
+  typ: 'reviewer-login';
+}
+
+authRoutes.get('/auth/reviewer/start', async (c) => {
+  if (!Object.keys(reviewerCredentials(c.env)).length)
+    return c.text('Review access is unavailable.', 404);
+  if (countFlowCookies(c) >= MAX_PENDING_LINK_COOKIES)
+    return c.text('Too many pending sign-ins. Close the other sign-in tabs and try again.', 429);
+  const flow = await beginFlow(c, 'Lax');
+  if (!flow.ok) return flow.res;
+  const state = await signPayload<ReviewerState>(
+    { ...flow.claims, typ: 'reviewer-login' },
+    c.env.SESSION_SIGNING_KEY,
+  );
+  c.header('Set-Cookie', flow.cookie);
+  const normal = new URL(c.req.url);
+  normal.pathname = '/v1/auth/github/start';
+  normal.searchParams.set('reviewer_mode', 'off');
+  return c.html(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviewer sign-in · FreeAppStore</title><style>body{font:17px system-ui;max-width:440px;margin:48px auto;padding:24px;color:#0f172a;background:#f8fafc}label,input,button{display:block}input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;margin:8px 0 20px;border:1px solid #64748b;border-radius:8px}button{background:#2563eb;color:#fff;border:0}a{color:#1d4ed8}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}a{color:#93c5fd}}</style><main><h1>Reviewer sign-in</h1><p>Use the review account supplied in the store review instructions. No email code is needed.</p><p>Continue to ${escapeHtml(flow.claims.appId)}.</p><form method="post" action="/v1/auth/reviewer/login"><input type="hidden" name="state" value="${escapeHtml(state)}"><label for="username">Username</label><input id="username" name="username" autocomplete="username" maxlength="32" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required><button>Sign in</button></form><p>This browser will offer reviewer sign-in for other FreeAppStore apps too.</p><a href="${escapeHtml(normal.toString())}">Use normal sign-in instead</a></main></html>`,
+  );
+});
+
+authRoutes.post('/auth/reviewer/login', async (c) => {
+  if (!Object.keys(reviewerCredentials(c.env)).length)
+    return c.text('Review access is unavailable.', 404);
+  if (c.req.header('Origin') !== new URL(c.req.url).origin)
+    return c.text('Invalid sign-in origin.', 403);
+  if (!c.req.header('Content-Type')?.startsWith('application/x-www-form-urlencoded'))
+    return c.text('Expected sign-in form.', 415);
+  // Durable per-IP window, before password hashing; no global per-account lockout that
+  // an attacker could exhaust to keep store reviewers out from other networks.
+  const ipHash = await sha256Hex(c.req.header('cf-connecting-ip') ?? 'unknown');
+  const allowed = await d1UsageStore(c.env.DB).bumpIfBelow!(
+    `reviewlogin:${ipHash}:${Math.floor(Date.now() / (15 * 60_000))}`,
+    dayKey(Date.now()),
+    1,
+    20,
+  );
+  if (!allowed) {
+    c.header('Retry-After', '900');
+    return c.text('Too many attempts. Try again in 15 minutes.', 429);
+  }
+  const form = await c.req.parseBody();
+  if (
+    typeof form.state !== 'string' ||
+    typeof form.username !== 'string' ||
+    typeof form.password !== 'string'
+  )
+    return c.text('Invalid sign-in form.', 400);
+  const state = await verifyPayload<ReviewerState>(form.state, c.env.SESSION_SIGNING_KEY);
+  if (state?.typ !== 'reviewer-login') return c.text('Invalid review sign-in.', 400);
+  const reviewer = await verifyReviewerPassword(c.env, form.username, form.password);
+  if (!reviewer) return c.text('Username or password is incorrect. Go back to try again.', 401);
+  const flow = await verifyFlow<ReviewerState>(c, form.state);
+  if (!flow.ok) return flow.res;
+  // Only these two identities can be created. No email matching, existing account
+  // impersonation, ownership backfill, creator role or admin role is involved.
+  await c.env.DB.prepare(`INSERT INTO users (id, github_id, github_login, created_at, provider, provider_id, display_name, sessions_valid_after)
+    VALUES (?, 0, ?, ?, 'reviewer', ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+    .bind(
+      reviewer.id,
+      form.username,
+      Date.now(),
+      form.username,
+      reviewer.name,
+      newAccountSessionMark(),
+    )
+    .run();
+  setCookie(c, REVIEW_MODE_COOKIE, '1', {
+    secure: true,
+    httpOnly: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: 30 * 24 * 3600,
+  });
+  console.info('reviewer_signin', { userId: reviewer.id, appId: flow.state.appId });
+  return finishFlow(c, flow.state, reviewer.id, { roles: ['user'], appRoles: {} }, 'Lax');
+});
 
 authRoutes.get('/auth/github/start', async (c) => {
   const flow = await beginFlow(c, 'Lax');

@@ -6,6 +6,7 @@
 import type { Context } from 'hono';
 import type { Env } from '../types.js';
 import { HttpError } from './auth.js';
+import { reviewerAccessAllowed } from './reviewer.js';
 
 export const NATIVE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 export const NATIVE_DEVICE_MS = 90 * 24 * 60 * 60_000;
@@ -152,6 +153,8 @@ export async function nativeDevice(c: Context<{ Bindings: Env }>): Promise<Nativ
     .bind(await nativeHash(token), now)
     .first<NativeDevice>();
   if (!row) throw new HttpError(401, 'Device connection expired or was disconnected.');
+  if (!reviewerAccessAllowed(row.user_id, c.env))
+    throw new HttpError(401, 'Review access disabled.');
   const { version, client } = nativeClient(c);
   if (
     (version && version !== row.app_version) ||
@@ -176,6 +179,7 @@ export async function createNativeDevice(
   userId: string,
   label: string,
 ): Promise<{ token: string; deviceId: string } | null> {
+  if (!reviewerAccessAllowed(userId, c.env)) return null;
   const deviceId = nativeRandom();
   const token = `ndev_${nativeRandom()}`;
   const now = Date.now();

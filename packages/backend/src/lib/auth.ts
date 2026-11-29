@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { Env } from '../types.js';
 import { FAS_APP_ROWS } from './apps.js';
+import { reviewerAccessAllowed } from './reviewer.js';
 import {
   CONSOLE_AUD,
   CROSS_STORE_AUD,
@@ -66,6 +67,8 @@ export async function requireUser<E extends { Bindings: Env }>(
   const token = auth.slice('Bearer '.length);
   const payload = await verifySession(token, c.env.SESSION_SIGNING_KEY);
   if (!payload) throw new HttpError(401, 'invalid or expired session');
+  if (!reviewerAccessAllowed(payload.uid, c.env))
+    throw new HttpError(401, 'review access disabled');
   const aud = payload.aud ?? LEGACY_AUD;
 
   const row = await c.env.DB.prepare(`${USER_COLUMNS} WHERE id = ?`)
@@ -92,7 +95,7 @@ export async function requireUser<E extends { Bindings: Env }>(
   // FAS-computed, so a token minted by another store (shared signing key) can't
   // vote itself into FAS privilege.
   if (!row) {
-    if (/^(gh|google|apple|email|em):/.test(payload.uid)) {
+    if (/^(gh|google|apple|email|em|review):/.test(payload.uid)) {
       throw new HttpError(401, 'account not found');
     }
     const crossStoreRoles = (payload.roles ?? ['user']).filter(
@@ -118,7 +121,7 @@ export async function requireUser<E extends { Bindings: Env }>(
     // Non-GitHub providers store the email local-part in github_login. It is
     // attacker-chosen, so it must never match an app owner or admin login
     // (same rule as computeRoles).
-    githubLogin: /^(google|apple|email|em):/.test(row.id) ? '' : row.github_login,
+    githubLogin: /^(google|apple|email|em|review):/.test(row.id) ? '' : row.github_login,
     avatarUrl: row.avatar_url,
     dateOfBirth: row.date_of_birth,
     roles: payload.roles ?? ['user'],

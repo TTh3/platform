@@ -22,6 +22,7 @@ import {
   normalizePairCode,
 } from '../lib/native-companion.js';
 import { d1UsageStore, dayKey } from '../lib/proxy-rate-limit.js';
+import { reviewerAccessAllowed, reviewerCredentials } from '../lib/reviewer.js';
 import { verifySession } from '../lib/session.js';
 import type { Env } from '../types.js';
 
@@ -146,9 +147,12 @@ nativeAuthRoutes.get('/native/auth/authorize', async (c) => {
     url.searchParams.set('code_challenge_method', 'S256');
     return url.toString();
   };
+  const reviewLink = Object.keys(reviewerCredentials(c.env)).length
+    ? `<a href="${escapeHtml(login('reviewer'))}">Reviewer sign-in</a>`
+    : '';
   return page(
     c,
-    `<h1>Connect your phone</h1><p>Sign in with the account you use in your FreeAppStore apps.</p><p>Device: ${escapeHtml(pairing.label)}</p><small>Check this code matches your phone: ${phoneCode(id)}</small><a href="${escapeHtml(login('github'))}">Continue with GitHub</a><a href="${escapeHtml(login('google'))}">Continue with Google</a><p>This connects your account. Location sharing stays off until you turn on an app on your phone.</p>`,
+    `<h1>Connect your phone</h1><p>Sign in with the account you use in your FreeAppStore apps.</p><p>Device: ${escapeHtml(pairing.label)}</p><small>Check this code matches your phone: ${phoneCode(id)}</small><a href="${escapeHtml(login('github'))}">Continue with GitHub</a><a href="${escapeHtml(login('google'))}">Continue with Google</a>${reviewLink}<p>This connects your account. Location sharing stays off until you turn on an app on your phone.</p>`,
   );
 });
 
@@ -174,7 +178,7 @@ nativeAuthRoutes.get('/native/auth/callback', async (c) => {
         .bind(claims.uid)
         .first<{ id: string; github_login: string; display_name: string | null }>()
     : null;
-  if (!user) {
+  if (!user || !reviewerAccessAllowed(user.id, c.env)) {
     throw new HttpError(
       401,
       'Sign-in did not finish. Start again from the FreeAppStore app on your phone.',
