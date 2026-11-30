@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+const connected = process.env.SCAFFOLD_TEMPLATE === 'connected';
+
 test('installation belongs to Profile without a promotion footer or OAuth', async ({ page }) => {
   await page.route('https://api.freeappstore.online/**', (route) =>
     route.fulfill({ json: { value: null, friends: [], requests: [] } }),
@@ -19,17 +21,19 @@ test('installation belongs to Profile without a promotion footer or OAuth', asyn
   await expect(
     page.getByRole('complementary', { name: 'App installation and updates' }),
   ).toBeHidden();
-  await page.locator('header a[aria-label="Profile"]').click();
+  // Standalone apps have no sign-in: the same route is Settings (#885).
+  await page.locator(`header a[aria-label="${connected ? 'Profile' : 'Settings'}"]`).click();
   await expect(install).toBeVisible();
   await install.click();
   await expect(page.locator('html')).toHaveAttribute('data-install-requested', 'yes');
   await expect(install).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toHaveCount(
+    connected ? 1 : 0,
+  );
   expect(new URL(page.url()).pathname).toBe('/profile');
 });
 
 test('produced artifact renders navigation and persists a real theme change', async ({ page }) => {
-  const connected = process.env.SCAFFOLD_TEMPLATE === 'connected';
   await page.route('https://api.freeappstore.online/**', (route) =>
     route.fulfill({ json: { value: null, friends: [], requests: [] } }),
   );
