@@ -402,12 +402,15 @@ export class Contribute {
       .then((discovered) => {
         if (!current()) return null;
         const apps = discovered.map((app) => {
-          const runnable = app.sets.filter((set) => !this.problem(set));
+          // Whether a package is downloaded is not a problem with the app: it can still be chosen
+          const runnable = app.sets.filter((set) => !kokoroProblem(set));
           return {
             appId: app.appId,
             oneliner: app.oneliner,
             open: runnable.reduce((count, set) => count + set.open, 0),
-            problem: runnable.length ? null : (app.sets.map((set) => this.problem(set))[0] ?? null),
+            problem: runnable.length
+              ? null
+              : (app.sets.map((set) => kokoroProblem(set))[0] ?? null),
           };
         });
         this.set({ apps, appsError: null });

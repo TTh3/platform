@@ -467,8 +467,8 @@ describe('Contribute', () => {
     expect(missing.state.apps).toEqual([
       expect.objectContaining({
         appId: 'books',
-        open: 0,
-        problem: "the Kokoro v1.1-zh voice model isn't downloaded",
+        open: 6,
+        problem: null,
       }),
     ]);
     expect(claimed).toEqual([]);
