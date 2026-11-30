@@ -89,6 +89,45 @@ export interface GenerationModel {
   modelVersion: string;
 }
 
+/** One approved catalogue model (`GET /v1/generation/models`, #886): what a set may name and what a runner downloads. */
+export interface GenerationCatalogueEntry {
+  model: string;
+  version: string;
+  name: string;
+  kinds: string[];
+  /** The sherpa-onnx configuration a runner builds for the package. */
+  engine: string;
+  /** Primary language subtag (`en`, `zh`, …) to the voices the model has for it. */
+  languages: Record<string, string[]>;
+  licence: { spdx: string; source: string; attribution: string; redistribution: string };
+  files: { url: string; bytes: number; sha256: string }[];
+  downloadBytes: number;
+  installedBytes: number;
+  runtimes: Record<
+    'android' | 'ios' | 'desktop' | 'web',
+    {
+      runtime: string;
+      version: string;
+      status: 'supported' | 'unproven' | 'unsupported';
+      languages?: string[];
+    }
+  >;
+  state: 'approved' | 'disabled' | 'revoked';
+  approvedBy: string;
+  approvedAt: string;
+  notes: string;
+}
+
+/**
+ * The voices `entry` has for `language` (matched by its primary subtag, so `zh-Hans` is `zh`), or
+ * all of them when none is given. Empty when the entry does not speak the language. Use it to
+ * choose `params.voice` for a set: `createSet` refuses a voice or language the entry doesn't list.
+ */
+export function generationVoices(entry: GenerationCatalogueEntry, language?: string): string[] {
+  if (language === undefined) return Object.values(entry.languages).flat();
+  return entry.languages[language.split('-')[0]!.toLowerCase()] ?? [];
+}
+
 /** What the app owner asks devices to generate. */
 export interface GenerationSetOptions extends GenerationModel {
   kind: 'tts';
@@ -139,6 +178,8 @@ export interface GenerationJob extends GenerationModel {
   maxBytes: number;
   /** The set's BCP 47 language tag, or null when it names none. */
   language: string | null;
+  /** The set's catalogue entry (#886): what to download for this model; null for a model not in it. */
+  catalogue: GenerationCatalogueEntry | null;
   leaseToken: string;
   /** Lease end (ms epoch). */
   leaseExpiresAt: number;
@@ -319,6 +360,8 @@ export interface GenerationOpenSet extends GenerationModel {
   maxBytes: number;
   /** The set's BCP 47 language tag, or null when it names none. */
   language: string | null;
+  /** The set's catalogue entry (#886), or null for a model not in it. */
+  catalogue: GenerationCatalogueEntry | null;
   /** Jobs this user could claim. */
   open: number;
 }
@@ -661,6 +704,16 @@ export class Generation {
   }
 
   // ── Public ──
+
+  /**
+   * The approved model catalogue (#886): the models, versions, languages and voices a set may
+   * name, with each one's licence, size and per-runtime status. No sign-in needed.
+   */
+  async models(): Promise<GenerationCatalogueEntry[]> {
+    const response = await fetch(`${this.apiBase}/v1/generation/models`);
+    if (!response.ok) throw new Error(`generation.models failed: ${response.status}`);
+    return ((await response.json()) as { models: GenerationCatalogueEntry[] }).models;
+  }
 
   /** Accepted artifacts of a set, with absolute URLs. No sign-in needed. */
   async manifest(setId: string): Promise<GenerationArtifact[]> {

@@ -638,12 +638,15 @@ contributors' devices claim, generate and upload; the server checks each upload'
 AI compute) and publishes the first good one write-once to a public manifest. People judge the audio: the contributor
 reports Good / Not good on their device and the owner reviews it in the console. Players should fall back to bundled audio when an artifact is missing.
 
-- Runners exist only for `model: 'kokoro'`, `modelVersion: 'v1.0'`, `formats: ['audio/mp4']`, `params: { voice, speed? }`:
-  the Android and iOS companions (all Kokoro v1.0 voices, Mandarin `zf_*`/`zm_*` included) and the browser runner
-  `@freeappstore/sdk/generation-kokoro` (English voices only). A set naming any other model is accepted but never claimed.
+- A set must name a model from the catalogue (`GET https://api.freeappstore.online/v1/generation/models`, or
+  `fas.generation.models()`): `model`, `modelVersion`, a `params.voice` it lists for the set's `language`. Otherwise
+  creation fails with `unknown_model`, `unsupported_voice` or `unsupported_language`. Each entry's `runtimes` says which
+  runners speak it. Runners today speak `kokoro` `v1.0`, `formats: ['audio/mp4']`, `params: { voice, speed? }`:
+  the Android and iOS companions and the desktop app (all Kokoro v1.0 voices, Mandarin `zf_*`/`zm_*` included) and the browser runner
+  `@freeappstore/sdk/generation-kokoro` (English voices only). A set whose model no runner supports is accepted but never claimed.
 - Set `language` (BCP 47: `en`, `es`, `zh`, …) on non-English sets. It picks the default characters-per-second band
   (Chinese and Japanese are slower), and audio up to 3 s is never too long, so short phrases such as `对。` pass.
-- Need another model? Open an issue on `freeappstore-online/platform`. Don't promise a model no runner supports.
+- Need another model? Open an issue on `freeappstore-online/platform` naming the model, licence and languages; it joins the catalogue by a reviewed commit. Don't promise a model no runner supports.
 
 Full contract: https://docs.freeappstore.online/community-generation/ and the `fas.generation` section of
 https://docs.freeappstore.online/sdk/.

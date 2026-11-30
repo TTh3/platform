@@ -98,7 +98,7 @@ pinned to. A repository is pinned by the app's first keyless deploy.
 
 | Call | Body | Result |
 |---|---|---|
-| `POST /apps/:appId/generation/sets` | `{ kind: 'tts', model, modelVersion, params, formats, maxBytes, replicas, requireAttestation?, language?, minCharsPerSecond?, maxCharsPerSecond? }` | `201 { set }` |
+| `POST /apps/:appId/generation/sets` | `{ kind: 'tts', model, modelVersion, params, formats, maxBytes, replicas, requireAttestation?, language?, minCharsPerSecond?, maxCharsPerSecond? }`; `model`, `modelVersion`, `params.voice` and `language` must be in the [catalogue](#model-catalogue) | `201 { set }`; `400 { error: 'unknown_model' \| 'unsupported_voice' \| 'unsupported_language' }` |
 | `POST /apps/:appId/generation/sets/:setId/jobs` | `{ jobs: [{ key, input: { text } }] }`, 1-500 | `{ jobs: [{ id, key, status }] }`; `409 { error, keys }` if a key exists with another input |
 | `DELETE /apps/:appId/generation/artifacts/:jobId` | | `{ withdrawn: 1 }`; the job reopens |
 | `PUT /apps/:appId/generation/artifacts/:jobId/review` | `{ submissionId, status: 'reviewed' \| 'needs_changes', note? }`; console session of the owner only | `{ review: { status, note, by, at } }`; `409` when `submissionId` is no longer the job's artifact |
@@ -141,7 +141,7 @@ credential (`Bearer ndev_…`). Blocked contributors get `403`.
 
 | Call | Body | Result |
 |---|---|---|
-| `POST /apps/:appId/generation/claim` | `{ setId?, models: [{ model, modelVersion }] }`; optional header `X-Runner-Id` | `{ job: { id, setId, key, input, model, modelVersion, params, formats, maxBytes, language, leaseToken, leaseExpiresAt } }` or `204` |
+| `POST /apps/:appId/generation/claim` | `{ setId?, models: [{ model, modelVersion }] }`; optional header `X-Runner-Id` | `{ job: { id, setId, key, input, model, modelVersion, params, formats, maxBytes, language, catalogue, leaseToken, leaseExpiresAt } }` or `204`; `catalogue` is the set's [catalogue](#model-catalogue) entry |
 | `POST /apps/:appId/generation/jobs/:jobId/lease` | header `X-Lease-Token` | `{ leaseExpiresAt }`; `409 { error, leaseExpiresAt }` at the cap |
 | `PUT /apps/:appId/generation/jobs/:jobId/result` | multipart `file` + optional `meta` (JSON object, at most 64 KB); header `X-Lease-Token`; optional `X-Attestation` | `202 { submissionId, status }` |
 | `POST /apps/:appId/generation/events` | `{ events: [{ jobId, runner, reason, ...numbers }] }`, 1-50 | `{ recorded }` |
@@ -173,7 +173,7 @@ credential (`Bearer ndev_…`). Blocked contributors get `403`.
   submitting.
 - A job has at most `replicas` open leases plus pending submissions at a time, each a different user.
 - Discovery: `GET /generation/open` → `{ apps: [{ appId, oneliner, sets: [{ setId, kind, model,
-  modelVersion, params, formats, maxBytes, language, open }] }] }`, the sets with jobs the caller could claim
+  modelVersion, params, formats, maxBytes, language, catalogue, open }] }] }`, the sets with jobs the caller could claim
   now, by app id. `open` counts them under the claim's own rules: not blocked by the app, no
   attestation required, never held by the caller, a free replica slot. Models are not matched: the
   device skips sets it cannot run. A console session or a native device sees every store app;
@@ -249,16 +249,18 @@ submission stays `pending` and is retried later; after 6 days it is rejected as 
 
 ## Models and runners
 
-A set may name any `model` and `modelVersion`, but a job is only claimed by a device that runs
-exactly that model: a set naming a model no runner supports is accepted and its jobs are never
-claimed. Runners today:
+A set names a model from the [catalogue](#model-catalogue) (`POST …/sets` refuses anything else), and
+a job is only claimed by a device that runs exactly that model and version. Runners today:
 
-| Runner | Model | Format | Params | Voices and languages |
+| Runner | Models | Format | Params | Voices and languages |
 |---|---|---|---|---|
 | Android companion ([#731](https://github.com/freeappstore-online/platform/issues/731)) | `kokoro` `v1.0` (sherpa-onnx `kokoro-multi-lang-v1_0`) | `audio/mp4` (AAC-LC 32 kbps, 24 kHz mono; [#798](https://github.com/freeappstore-online/platform/issues/798)) | `{ voice, speed? }` (speed 0.5-2, default 1) | All 54 Kokoro v1.0 voices: English (`af_`, `am_`, `bf_`, `bm_`), Spanish, French, Hindi, Italian, Japanese, Portuguese, Mandarin (`zf_`, `zm_`) |
 | iOS companion ([#733](https://github.com/freeappstore-online/platform/issues/733)) | same | same | same | same |
 | Browser, `@freeappstore/sdk/generation-kokoro` (Books, console Generate page) | `kokoro` `v1.0` (kokoro-js) | `audio/mp4` (WebCodecs AAC-LC 32 kbps mono, 24 kHz, else 48 kHz where the browser refuses 24 kHz) | same | English voices only |
 | FAS desktop app ([#826](https://github.com/freeappstore-online/platform/issues/826), [#837](https://github.com/freeappstore-online/platform/issues/837); `desktop/`, Electron) | same as the phones (`sherpa-onnx-node` in a utility process, CPU) | WebCodecs AAC-LC 32 kbps mono in a hidden window; 48 kHz on macOS, whose Electron build refuses 24 kHz AAC | same | same as the phones |
+
+The catalogue's per-runtime `status` says which runners run each model (see below); this table
+describes the Kokoro v1.0 path that every native runner has.
 
 Model packages each runner downloads, only after the user asks (the phones and desktop also wait for 1,751 MB of free
 storage, #792):
@@ -280,16 +282,62 @@ A runner skips any job it would not generate exactly: another model or version, 
   gets silence at the end, so a two-character phrase such as `对。` passes verification.
 - **Browser** speaks English only: `kokoroProblem` skips a set naming a language other than `en`, or
   using a non-English voice, with the reason (for example `language zh: this browser runner speaks
-  English only`). Browser Mandarin needs sherpa-onnx
-WASM (kokoro-js phonemizes English only); Kokoro v1.1-zh (more Mandarin voices) is held in reserve
-([ADR-003](https://github.com/freeappstore-online/platform/blob/main/docs/adr/003-cross-app-community-generation.md#3-approved-model-catalogue)).
+  English only`). Browser Mandarin needs sherpa-onnx WASM (kokoro-js phonemizes English only).
 
-To use a model no runner supports (for example better Mandarin TTS), open an issue on
-[freeappstore-online/platform](https://github.com/freeappstore-online/platform/issues) naming the model,
-version, licence, languages and what your app needs. Models become runnable through the reviewed
-catalogue planned in [#788](https://github.com/freeappstore-online/platform/issues/788) (ADR-003):
-model id, version, tasks, languages, runtimes, licence, download size and checksum. Devices never
-download a model a job names.
+### Model catalogue
+
+The approved models are listed in `packages/backend/config/generation-models.json` and served,
+public and read-only, at `GET https://api.freeappstore.online/v1/generation/models` (SDK:
+`fas.generation.models()`; `generationVoices(entry, language?)` lists an entry's voices).
+[ADR-003](https://github.com/freeappstore-online/platform/blob/main/docs/adr/003-cross-app-community-generation.md#3-approved-model-catalogue)
+decision 3 defines the entry. Each entry is immutable once published; a change is a new `version`.
+
+**An app picks a model** by naming it in the set: `model`, `modelVersion`, `params.voice` (a voice
+the entry lists for the set's `language`) and `language` (a language the entry lists; a tag such as
+`zh-Hans` matches its primary subtag). `POST …/sets` answers `400 { error }` with `unknown_model`,
+`unsupported_language` or `unsupported_voice` otherwise. Discovery and claim return the set's entry as
+`catalogue`, so a runner knows what to download; a job never names a URL. A set is only claimed by
+a runner that has the model installed (or whose user agrees to download it), so check the
+`runtimes` of the entry: a set for a model whose runtimes are all `unsupported` is accepted, and its jobs are
+not claimed until a runner exists.
+
+```ts
+const models = await fas.generation.models();
+const kokoro = models.find((m) => m.model === 'kokoro' && m.version === 'v1.1-zh')!;
+await fas.generation.createSet({
+  kind: 'tts', model: kokoro.model, modelVersion: kokoro.version,
+  language: 'zh-Hans', params: { voice: generationVoices(kokoro, 'zh')[0] },
+  formats: ['audio/mp4'], maxBytes: 4_000_000, replicas: 1,
+});
+```
+
+Licences were checked against primary sources on 2026-11-30. Non-commercial weights are excluded.
+
+| Model / version | Voices (language) | Licence (source) | Download / installed | SHA-256 | Android, iOS, desktop, web |
+|---|---|---|---|---|---|
+| `kokoro` `v1.0` | 54 voices: en, es, fr, hi, it, ja, pt, zh | Apache-2.0, [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | 349,886,476 B / 401,239,297 B | `60703707…f7a4` | supported, supported, supported, web: English only |
+| `kokoro` `v1.1-zh` | 103 voices: `zf_001`-`zf_099` and `zm_009`-`zm_100` (zh), `af_maple`, `af_sol`, `bf_vale` (en) | Apache-2.0, [hexgrad/Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) | 364,855,331 B / 426,584,734 B | `b78e1ac4…7aed` | see the catalogue |
+| `melotts` `zh_en` | `melo` (zh with embedded English, one female speaker) | MIT, [myshell-ai/MeloTTS](https://github.com/myshell-ai/MeloTTS/blob/main/LICENSE), model card [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) | 167,006,755 B / 191,246,256 B | `e58351ed…1514` | see the catalogue |
+| `piper` `ru_RU-denis-medium` | `denis` (ru) | CC0 voice dataset ([OHF-Voice/voice-datasets](https://github.com/OHF-Voice/voice-datasets), named by the package's MODEL_CARD); runtime Apache-2.0 | 67,190,991 B / 81,146,848 B | `efa4c18e…0300` | unsupported everywhere: sherpa-onnx 2.x has no espeak-ng frontend, so a runner has to phonemize outside it ([#878](https://github.com/freeappstore-online/platform/issues/878)) |
+
+Considered and not added: `matcha-icefall-zh-baker` (the Baker dataset is non-commercial only),
+Piper `ru_RU-irina` (dataset licence unknown), and `facebook/nllb-200-distilled-600M`
+(CC-BY-NC-4.0). Other Piper voices wait for a runner that can phonemize them.
+
+**Adding a catalogue entry** is a reviewed commit to `main` (owner approval is recorded in the entry):
+
+1. Find the licence in the primary source (model card, `LICENSE`, the dataset's README) and record
+   its SPDX id, source URL and attribution. Exclude non-commercial or unknown licences.
+2. Download the package from an immutable URL (a release asset or a Hugging Face
+   `resolve/<commit>` URL) and record `bytes` and `sha256`, and the unpacked size.
+3. List the languages with their exact voice names, the `engine` (the sherpa-onnx configuration
+   the runner builds) and each runtime's `status` (`unproven` until a runner has run it).
+4. Add the entry to `generation-models.json` with `state: 'approved'`, then add or extend the
+   runner's configuration for its `engine`. Set the runtime `status` to `supported` in the same
+   change that makes a runner run it.
+
+An entry whose `state` is `disabled` or `revoked` refuses new sets. Claim-time enforcement of the state
+(no claims for a disabled model, runners deleting a revoked package) is not built yet.
 
 Set `language` on sets whose text is not English (#810): it picks the characters-per-second band.
 

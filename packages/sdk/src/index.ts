@@ -58,6 +58,7 @@ export type {
   GenerationArtifact,
   GenerationAttempt,
   GenerationAttemptRecord,
+  GenerationCatalogueEntry,
   GenerationContributor,
   GenerationEndReason,
   GenerationFormat,
@@ -76,7 +77,12 @@ export type {
   GenerationSubmission,
   GenerationSubmissionStatus,
 } from './generation.js';
-export { Generation, GenerationError, generationRetryDelay } from './generation.js';
+export {
+  Generation,
+  GenerationError,
+  generationRetryDelay,
+  generationVoices,
+} from './generation.js';
 export type { NativeCursor, NativePoint, NativeStatus } from './native.js';
 export type { Photo } from './photos.js';
 export { PHOTO_LIMITS, Photos, preparePhoto } from './photos.js';

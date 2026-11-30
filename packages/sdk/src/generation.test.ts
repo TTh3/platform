@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Auth } from './auth.js';
 import {
   Generation,
+  type GenerationCatalogueEntry,
   GenerationError,
   type GenerationJob,
   type GenerationSubmission,
   generationRetryDelay,
+  generationVoices,
 } from './generation.js';
 
 const base = 'https://api.example/v1/apps/books/generation';
@@ -110,6 +112,20 @@ describe('generation SDK', () => {
     expect(await client().openWork()).toEqual([]);
     await expect(client().openWork()).rejects.toThrow('blocked');
     expect(fetch.mock.calls[0]![0]).toBe('https://api.example/v1/generation/open?appId=books');
+  });
+
+  it('models lists the public catalogue; generationVoices picks voices by language (#886)', async () => {
+    const entry = {
+      model: 'kokoro',
+      version: 'v1.1-zh',
+      languages: { en: ['af_maple'], zh: ['zf_001', 'zm_009'] },
+    } as unknown as GenerationCatalogueEntry;
+    const fetch = mockFetch(json({ models: [entry] }));
+    expect(await client(null).models()).toEqual([entry]);
+    expect(fetch.mock.calls[0]![0]).toBe('https://api.example/v1/generation/models');
+    expect(generationVoices(entry, 'zh-Hans')).toEqual(['zf_001', 'zm_009']);
+    expect(generationVoices(entry, 'ru')).toEqual([]);
+    expect(generationVoices(entry)).toEqual(['af_maple', 'zf_001', 'zm_009']);
   });
 
   it('surfaces a 409 for a key re-added with different input', async () => {
