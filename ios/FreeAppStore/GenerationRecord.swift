@@ -314,14 +314,14 @@ enum Diagnostics {
     static let jobs = 50
 
     /// What this phone generates with, logged at the start of each run and part of Copy diagnostics: the runner and its
-    /// version, the voice model, the accelerator (sherpa-onnx runs Kokoro on the CPU), the AAC encoder, free storage, and
+    /// version, the voice models, the accelerator (sherpa-onnx runs Kokoro on the CPU), the AAC encoder, free storage, and
     /// power, thermal state and network now.
-    static func capabilities(kokoro: KokoroModel, cpu: ContributePrefs.Cpu, now: DeviceNow) -> [String: Any] {
+    static func capabilities(models: [VoiceModel], cpu: ContributePrefs.Cpu, now: DeviceNow) -> [String: Any] {
         let cores = ProcessInfo.processInfo.activeProcessorCount
-        let free = KokoroModel.freeBytes()
+        let free = VoiceModel.freeBytes()
         var out: [String: Any] = [
             "runner": "ios", "appVersion": DeviceProbes.appVersion, "os": DeviceProbes.os, "device": DeviceProbes.device,
-            "model": "\(KokoroModel.id.model) \(KokoroModel.id.version)", "modelInstalled": kokoro.installed,
+            "models": models.map { ["model": $0.package.key, "installed": $0.installed] as [String: Any] },
             "accelerator": "cpu (sherpa-onnx, \(ContributePrefs.effort(cpu).threads) of \(cores) cores)",
             "aacEncoder": aacEncoder, "thermal": DeviceProbes.name(ProcessInfo.processInfo.thermalState),
             "lowPower": now.lowPower, "pluggedIn": now.plugged, "network": now.network,

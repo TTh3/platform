@@ -147,10 +147,13 @@ protocol Synthesizer: AnyObject {
     /// Loads the model for `language` ahead of the first sentence, so its time is measured apart (#827). Whether it
     /// loaded now; false when it was loaded already or loads lazily.
     func load(_ language: Language) throws -> Bool
+    /// Frees the loaded model.
+    func close()
 }
 
 extension Synthesizer {
     func load(_ language: Language) throws -> Bool { false }
+    func close() {}
 }
 
 /// The contributor routes, with the device credential.
@@ -226,14 +229,14 @@ final class GenerationClient: @unchecked Sendable {
         }
     }
 
-    /// Discovery (#794): open jobs this phone could claim now, by app, counting only the sets of `model`.
-    func open(model: ModelId) async throws -> [String: Int] {
+    /// Discovery (#794): open jobs this phone could claim now, by app, counting only the sets of `models`.
+    func open(models: [ModelId]) async throws -> [String: Int] {
         let result = try await api.request("GET", "/generation/open", token: try token())
         var counts: [String: Int] = [:]
         for app in result["apps"] as? [[String: Any]] ?? [] {
             // Only ids the contributor routes take, since an opt-in from this list claims through them.
             guard let id = app["appId"] as? String, FasApi.endpoint("/apps/\(id)/generation/claim") != nil else { continue }
-            for set in app["sets"] as? [[String: Any]] ?? [] where set["model"] as? String == model.model && set["modelVersion"] as? String == model.version {
+            for set in app["sets"] as? [[String: Any]] ?? [] where models.contains(where: { set["model"] as? String == $0.model && set["modelVersion"] as? String == $0.version }) {
                 counts[id, default: 0] += (set["open"] as? NSNumber)?.intValue ?? 0
             }
         }
@@ -360,9 +363,9 @@ enum GenerationPolicy {
     }
 
     /// Why this phone will not generate the job, or nil when it will.
-    static func refusal(_ job: GenerationJob, synth: Synthesizer, handled: Bool, now: Int64) -> String? {
+    static func refusal(_ job: GenerationJob, synth: Synthesizer?, handled: Bool, now: Int64) -> String? {
         if handled { return "already_handled" }
-        if job.model != synth.model { return "model" }
+        guard let synth, job.model == synth.model else { return "model" }
         if !job.formats.contains(contentType) { return "format" }
         if job.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "input" }
         if !synth.accepts(job.params) { return "params" }
@@ -462,7 +465,8 @@ struct NetworkRetry {
 final class Contributor {
     private let client: GenerationClient
     private let log: ContributionLog
-    private let synth: Synthesizer
+    /// The models this phone has installed, one engine each; a job goes to the one that matches its model.
+    private let synths: [Synthesizer]
     private let encoder: (URL, Int) throws -> AudioSink
     private let workDir: URL
     private let attestation: Attestation
@@ -490,13 +494,13 @@ final class Contributor {
     /// Each attempt is measured with `probes` (#827); its audio is kept in `audio` when given. `pause` names a condition
     /// that failed (#830), checked before each claim and between sentences: a job in hand then stops, unless nearly done.
     /// `rest` is waited after each sentence; `uploaded` hears of each upload's bytes.
-    init(client: GenerationClient, log: ContributionLog, synth: Synthesizer, encoder: @escaping (URL, Int) throws -> AudioSink, workDir: URL,
+    init(client: GenerationClient, log: ContributionLog, synths: [Synthesizer], encoder: @escaping (URL, Int) throws -> AudioSink, workDir: URL,
          attestation: Attestation = .none, now: @escaping () -> Int64 = CompanionRepository.now,
          stopReason: @escaping () -> String = { "stopped" }, hot: @escaping () -> Bool = { false }, coolDown: Duration = .seconds(10),
          retry: NetworkRetry = NetworkRetry(), sentence: @escaping (_ done: Int, _ total: Int, _ audioSeconds: Double) -> Void = { _, _, _ in },
          probes: DeviceProbes = DeviceProbes(), audio: AttemptAudio? = nil, pause: @escaping () -> String? = { nil }, rest: Duration = .zero,
          uploaded: @escaping (Int64) -> Void = { _ in }) {
-        self.client = client; self.log = log; self.synth = synth; self.encoder = encoder; self.workDir = workDir
+        self.client = client; self.log = log; self.synths = synths; self.encoder = encoder; self.workDir = workDir
         self.attestation = attestation; self.now = now; self.stopReason = stopReason; self.hot = hot; self.coolDown = coolDown
         self.retry = retry; self.sentence = sentence; self.probes = probes; self.audio = audio
         self.condition = pause; self.rest = rest; self.uploaded = uploaded
@@ -522,7 +526,7 @@ final class Contributor {
                 while hot() && go() { try await Task.sleep(for: coolDown) }
                 if go() {
                     let job: GenerationJob?
-                    do { job = try await retry.attempts(keepGoing: go) { try await self.client.claim(app, models: [self.synth.model]) } }
+                    do { job = try await retry.attempts(keepGoing: go) { try await self.client.claim(app, models: self.synths.map(\.model)) } }
                     catch is RetryStopped { job = nil }
                     if let job {
                         progress(app, job)
@@ -560,10 +564,13 @@ final class Contributor {
         func row(_ status: String, _ reason: String = "") -> Contribution {
             Contribution(jobId: job.id, appId: appId, key: job.key, at: now(), status: status, reason: reason, input: job.text, setId: job.setId)
         }
+        let synth = synths.first { $0.model == job.model }
         if let reason = GenerationPolicy.refusal(job, synth: synth, handled: handled, now: now()) {
             if handled { meter.skip = true } else { meter.reason = GenerationPolicy.endReason(reason); try log.record(row("skipped", reason)) }
             return false
         }
+        guard let synth else { return false } // refused above
+        for other in synths where other !== synth { other.close() } // one model in memory at a time
         let stopped = { optedIn() ? self.stopReason() : "opted_out" }
         let lease = Lease(client: client, appId: appId, job: job, now: now)
         var retried = false
@@ -572,7 +579,7 @@ final class Contributor {
         started.record = meter.progress(model: job.model, done: 0, total: 0, leaseExpiresAt: lease.expiry)
         try log.record(started)
         do {
-            guard let (narrated, durationMs) = try await narrate(job, file, lease, keepGoing, meter) else {
+            guard let (narrated, durationMs) = try await narrate(job, synth, file, lease, keepGoing, meter) else {
                 let reason = keepGoing() ? paused ?? "lease_expired" : stopped()
                 meter.reason = GenerationPolicy.endReason(reason, leaseRevoked: lease.revoked)
                 try log.record(row("skipped", reason))
@@ -649,7 +656,7 @@ final class Contributor {
     /// (#785), the sentences joined by its pauses, each one encoded into `file` as soon as it is synthesized. Returns
     /// `[charStart, charEnd, startSec, endSec]` for each sentence and the audio's length in ms, or nil when stopped or the
     /// lease ran out. `sentence` hears of each one done.
-    private func narrate(_ job: GenerationJob, _ file: URL, _ lease: Lease, _ keepGoing: @escaping () -> Bool,
+    private func narrate(_ job: GenerationJob, _ synth: Synthesizer, _ file: URL, _ lease: Lease, _ keepGoing: @escaping () -> Bool,
                          _ meter: AttemptMeter) async throws -> ([[Any]], Int64)? {
         var segments: [[Any]] = []
         var sink: AudioSink?

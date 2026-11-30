@@ -32,13 +32,15 @@ final class ContributeRunner: ObservableObject {
     @Published private(set) var job: String?
     @Published private(set) var sentences: (done: Int, total: Int)?
     @Published private(set) var speed: Double?
-    /// The voice model download, 0...1, while downloading.
+    /// The voice model download, 0...1, while downloading, and which package (`VoicePackage.key`) it is.
     @Published private(set) var downloaded: Double?
+    @Published private(set) var downloading: String?
     /// Why the last run stopped before it ran out of work (a `StopFlag` reason), until the next run starts. In memory only.
     @Published private(set) var lastStop: String?
     /// The run in hand is the background task, not Run now.
     @Published private(set) var background = false
-    let kokoro: KokoroModel
+    /// Every voice package this phone can run (#888), installed or not.
+    let models: [VoiceModel]
     /// The phone's power and network, for the conditions.
     let watch: DeviceWatch
     private let repository: CompanionRepository
@@ -48,17 +50,22 @@ final class ContributeRunner: ObservableObject {
 
     var running: Bool { stopFlag != nil }
 
+    func model(_ key: String) -> VoiceModel? { models.first { $0.package.key == key } }
+
+    /// Packages the user asked for that are not on the phone yet.
+    private var pending: [VoiceModel] { models.filter { !$0.installed && local.wantedModels().contains($0.package.key) } }
+
     /// Copy diagnostics (#813): the capability report, how the last run ended, the settings and the latest jobs' records.
     func diagnostics() -> String {
         let prefs = local.contributePrefs
         let rows = (try? local.contributions(limit: Diagnostics.jobs)) ?? []
-        return Diagnostics.text(Diagnostics.report(capabilities: Diagnostics.capabilities(kokoro: kokoro, cpu: prefs.cpu, now: watch.now(hot: DeviceWatch.hot)),
+        return Diagnostics.text(Diagnostics.report(capabilities: Diagnostics.capabilities(models: models, cpu: prefs.cpu, now: watch.now(hot: DeviceWatch.hot)),
                                                    lastStop: lastStop, lastError: lastError, prefs: prefs, contributions: rows, now: Date()))
     }
 
-    init(repository: CompanionRepository, kokoro: KokoroModel = KokoroModel(), api: FasApi = FasApi(resourceTimeout: 600)) {
+    init(repository: CompanionRepository, models: [VoiceModel] = VoicePackage.all.map { VoiceModel($0) }, api: FasApi = FasApi(resourceTimeout: 600)) {
         self.repository = repository
-        self.kokoro = kokoro
+        self.models = models
         watch = DeviceWatch()
         client = GenerationClient(api: api, credential: { [repository] in repository.token() })
     }
@@ -95,7 +102,7 @@ final class ContributeRunner: ObservableObject {
     /// Off (#830). `soon` (a Run now cut short by leaving the app, #819) asks for it as soon as iOS allows rather than in 15
     /// minutes; it still needs a network connection, and external power unless the conditions allow battery.
     func schedule(soon: Bool = false) {
-        let todo = !local.contributeApps().isEmpty || (local.modelWanted && !kokoro.installed)
+        let todo = !local.contributeApps().isEmpty || !pending.isEmpty
         let prefs = local.contributePrefs
         guard repository.token() != nil, todo, prefs.mode != .off else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskId)
@@ -186,7 +193,7 @@ final class ContributeRunner: ObservableObject {
     /// Discovery (#820): open jobs this phone could run now, by app.
     func backlog() async throws -> GenerationBacklog { try await client.backlog() }
 
-    func openJobs() async throws -> [String: Int] { try await client.open(model: KokoroModel.id) }
+    func openJobs() async throws -> [String: Int] { try await client.open(models: models.map(\.package.id)) }
 
     /// The server's verdicts on this phone's contributions, for every app with a job on this phone's record, opted in or
     /// not (#820). A refresh only.
@@ -227,10 +234,10 @@ final class ContributeRunner: ObservableObject {
             let reason = end()
             Self.logger.notice("Run ended: \(reason, privacy: .public) · \(submitted) submitted (\(background ? "background task" : "run now", privacy: .public), \(Int(Date().timeIntervalSince(began))) s)")
         }
-        defer { stopFlag = nil; self.background = false; status = nil; app = nil; cooling = false; job = nil; sentences = nil; speed = nil; downloaded = nil; lastStop = flag.reason ?? paused }
+        defer { stopFlag = nil; self.background = false; status = nil; app = nil; cooling = false; job = nil; sentences = nil; speed = nil; downloaded = nil; downloading = nil; lastStop = flag.reason ?? paused }
         let keepGoing: () -> Bool = { !flag.stopped }
         let prefs = local.contributePrefs
-        let capabilities = Diagnostics.text(Diagnostics.capabilities(kokoro: kokoro, cpu: prefs.cpu, now: watch.now(hot: DeviceWatch.hot)))
+        let capabilities = Diagnostics.text(Diagnostics.capabilities(models: models, cpu: prefs.cpu, now: watch.now(hot: DeviceWatch.hot)))
         Self.logger.notice("Capabilities: \(capabilities, privacy: .public)")
         // The conditions (#830), in the background only: Run now ignores them. Heat is left to `hot`, which waits.
         let store = self.local
@@ -265,24 +272,31 @@ final class ContributeRunner: ObservableObject {
             return hot
         }
         do {
-            if local.modelWanted && !kokoro.installed {
-                status = "Downloading the voice model"
+            // Only packages the user asked for are downloaded, each from its pinned upstream URL.
+            for voice in pending {
+                let total = voice.package.downloadBytes
+                status = "Downloading the \(voice.package.name) voice model"
+                downloading = voice.package.key
                 let counted = Box(Int64(0))
-                _ = try await kokoro.install(cellular: !background || prefs.cellular, progress: { bytes in
+                _ = try await voice.install(cellular: !background || prefs.cellular, progress: { bytes in
                     cellular(bytes - counted.value)
                     counted.value = bytes
                     Task { @MainActor in
-                        self.status = "Downloading the voice model · \(bytes * 100 / KokoroModel.downloadBytes)%"
-                        self.downloaded = min(Double(bytes) / Double(KokoroModel.downloadBytes), 1)
+                        self.status = "Downloading the \(voice.package.name) voice model · \(bytes * 100 / total)%"
+                        self.downloaded = min(Double(bytes) / Double(total), 1)
                     }
                 }, keepGoing: { keepGoing() && pause() == nil })
                 downloaded = nil
+                downloading = nil
+                if !keepGoing() { break }
             }
             let apps = local.contributeApps().sorted()
-            guard kokoro.installed, !apps.isEmpty else { return false }
+            // Claims only the packages that are installed.
+            let ready = models.filter(\.installed)
+            guard !ready.isEmpty, !apps.isEmpty else { return false }
             status = "Looking for jobs"
-            let synth = KokoroSynthesizer(files: kokoro, threads: effort.threads)
-            defer { synth.close() }
+            let synths = ready.map { VoiceSynthesizer(files: $0, threads: effort.threads) }
+            defer { synths.forEach { $0.close() } }
             for app in apps {
                 if !keepGoing() { break }
                 do { try await refresh(app, keepGoing: keepGoing) } catch let failure as ApiFailure where failure.status == 401 { throw failure } catch {
@@ -292,7 +306,7 @@ final class ContributeRunner: ObservableObject {
             }
             let started = Box(Date())
             let (path, appState) = (NetworkPath(), AppBackground()) // what each attempt's record says of the phone (#827)
-            let contributor = Contributor(client: client, log: store, synth: synth, encoder: { try AacEncoder(url: $0, sampleRate: $1) },
+            let contributor = Contributor(client: client, log: store, synths: synths, encoder: { try AacEncoder(url: $0, sampleRate: $1) },
                                           workDir: FileManager.default.temporaryDirectory, stopReason: { flag.reason ?? "stopped" }, hot: hot,
                                           sentence: { done, total, audio in
                 let elapsed = Date().timeIntervalSince(started.value)

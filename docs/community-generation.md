@@ -255,7 +255,7 @@ a job is only claimed by a device that runs exactly that model and version. Runn
 | Runner | Models | Format | Params | Voices and languages |
 |---|---|---|---|---|
 | Android companion ([#731](https://github.com/freeappstore-online/platform/issues/731)) | `kokoro` `v1.0` (sherpa-onnx `kokoro-multi-lang-v1_0`) | `audio/mp4` (AAC-LC 32 kbps, 24 kHz mono; [#798](https://github.com/freeappstore-online/platform/issues/798)) | `{ voice, speed? }` (speed 0.5-2, default 1) | All 54 Kokoro v1.0 voices: English (`af_`, `am_`, `bf_`, `bm_`), Spanish, French, Hindi, Italian, Japanese, Portuguese, Mandarin (`zf_`, `zm_`) |
-| iOS companion ([#733](https://github.com/freeappstore-online/platform/issues/733)) | same | same | same | same |
+| iOS companion ([#733](https://github.com/freeappstore-online/platform/issues/733), [#888](https://github.com/freeappstore-online/platform/issues/888)) | `kokoro` `v1.0`, `kokoro` `v1.1-zh`, `melotts` `zh_en` (sherpa-onnx, CPU) | same | same | the 54 Kokoro v1.0 voices; the 103 voices of `v1.1-zh`; `melo` |
 | Browser, `@freeappstore/sdk/generation-kokoro` (Books, console Generate page) | `kokoro` `v1.0` (kokoro-js) | `audio/mp4` (WebCodecs AAC-LC 32 kbps mono, 24 kHz, else 48 kHz where the browser refuses 24 kHz) | same | English voices only |
 | FAS desktop app ([#826](https://github.com/freeappstore-online/platform/issues/826), [#837](https://github.com/freeappstore-online/platform/issues/837); `desktop/`, Electron) | same as the phones (`sherpa-onnx-node` in a utility process, CPU) | WebCodecs AAC-LC 32 kbps mono in a hidden window; 48 kHz on macOS, whose Electron build refuses 24 kHz AAC | same | same as the phones |
 
@@ -263,7 +263,7 @@ The catalogue's per-runtime `status` says which runners run each model (see belo
 describes the Kokoro v1.0 path that every native runner has. The desktop app also runs Kokoro
 v1.1-zh and MeloTTS (`desktop/src/main/voices.ts` pins each package; each is a separate download,
 listed under Voice models in Contribute, and the desktop claims only the models it has installed).
-The phones run Kokoro v1.0 only until their runners learn the catalogue's other packages.
+The iOS companion runs them too (`ios/FreeAppStore/Kokoro.swift` pins each package; each has its own download and delete under Voice models in Contribute settings, and a job is only claimed for an installed package). Android runs Kokoro v1.0 only until [#887](https://github.com/freeappstore-online/platform/issues/887).
 
 Model packages each runner downloads, only after the user asks (the phones and desktop also wait for 1,751 MB of free
 storage, #792):
@@ -321,8 +321,8 @@ Licences were checked against primary sources on 2026-11-30. Non-commercial weig
 | Model / version | Voices (language) | Licence (source) | Download / installed | SHA-256 | Android, iOS, desktop, web |
 |---|---|---|---|---|---|
 | `kokoro` `v1.0` | 54 voices: en, es, fr, hi, it, ja, pt, zh | Apache-2.0, [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | 349,886,476 B / 401,239,297 B | `60703707…f7a4` | supported, supported, supported, web: English only |
-| `kokoro` `v1.1-zh` | 103 voices: `zf_001`-`zf_099` and `zm_009`-`zm_100` (zh), `af_maple`, `af_sol`, `bf_vale` (en) | Apache-2.0, [hexgrad/Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) | 364,855,331 B / 426,584,734 B | `b78e1ac4…7aed` | unproven, unproven, supported, unsupported |
-| `melotts` `zh_en` | `melo` (zh with embedded English, one female speaker) | MIT, [myshell-ai/MeloTTS](https://github.com/myshell-ai/MeloTTS/blob/main/LICENSE), model card [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) | 167,006,755 B / 191,246,256 B | `e58351ed…1514` | unproven, unproven, supported, unsupported |
+| `kokoro` `v1.1-zh` | 103 voices: `zf_001`-`zf_099` and `zm_009`-`zm_100` (zh), `af_maple`, `af_sol`, `bf_vale` (en) | Apache-2.0, [hexgrad/Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) | 364,855,331 B / 426,584,734 B | `b78e1ac4…7aed` | unproven, supported, supported, unsupported |
+| `melotts` `zh_en` | `melo` (zh with embedded English, one female speaker) | MIT, [myshell-ai/MeloTTS](https://github.com/myshell-ai/MeloTTS/blob/main/LICENSE), model card [MeloTTS-Chinese](https://huggingface.co/myshell-ai/MeloTTS-Chinese) | 167,006,755 B / 191,246,256 B | `e58351ed…1514` | unproven, supported, supported, unsupported |
 | `piper` `ru_RU-denis-medium` | `denis` (ru) | CC0 voice dataset ([OHF-Voice/voice-datasets](https://github.com/OHF-Voice/voice-datasets), named by the package's MODEL_CARD); runtime Apache-2.0 | 67,190,991 B / 81,146,848 B | `efa4c18e…0300` | unsupported everywhere: sherpa-onnx 2.x has no espeak-ng frontend, so a runner has to phonemize outside it ([#878](https://github.com/freeappstore-online/platform/issues/878)) |
 
 Considered and not added: `matcha-icefall-zh-baker` (the Baker dataset is non-commercial only),

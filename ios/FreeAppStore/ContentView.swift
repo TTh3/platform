@@ -38,6 +38,8 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
     let contribute: ContributeRunner
     @Published private(set) var contributeApps: Set<String> = []
     @Published private(set) var modelState = ModelState.none
+    /// Each voice package's state, by `VoicePackage.key` (#888).
+    @Published private(set) var modelStates: [String: ModelState] = [:]
     @Published private(set) var contributions: [Contribution] = []
     @Published private(set) var contributedToday: [String: Int] = [:]
     /// Today's jobs by status, for the Contribute tab's chips (#820).
@@ -94,7 +96,9 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
         pendingByApp = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, (try? local.pendingCount($0.id)) ?? 0) })
         lastUploadByApp = apps.reduce(into: [:]) { $0[$1.id] = try? local.lastUpload($1.id) }
         contributeApps = local.contributeApps()
-        modelState = contribute.kokoro.installed ? .installed : local.modelWanted ? .waiting : .none
+        let wanted = local.wantedModels()
+        modelStates = Dictionary(uniqueKeysWithValues: contribute.models.map { ($0.package.key, $0.installed ? .installed : wanted.contains($0.package.key) ? .waiting : .none) })
+        modelState = modelStates.values.contains(.installed) ? .installed : modelStates.values.contains(.waiting) ? .waiting : .none
         contributions = (try? local.contributions()) ?? []
         let today = SharingTimeline.today().lowerBound
         contributedToday = Dictionary(uniqueKeysWithValues: contributeApps.map { ($0, (try? local.contributedSince($0, from: today)) ?? 0) })
@@ -213,17 +217,16 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
     func setContributing(_ appId: String, _ on: Bool) {
         do {
             try local.setContributing(appId, on)
-            if on && !contribute.kokoro.installed { local.modelWanted = true }
+            if on && modelState == .none { local.setModelWanted(VoicePackage.standard.key, true) } // none yet: the standard one
             if on { contribute.askForSummaryPermission() }
         } catch { self.error = error.localizedDescription }
         contribute.schedule(); refresh()
     }
-    func downloadModel() { local.modelWanted = true; contribute.runNow(); refresh() }
-    func deleteModel() {
-        local.modelWanted = false
+    func downloadModel(_ key: String) { local.setModelWanted(key, true); contribute.runNow(); refresh() }
+    func deleteModel(_ key: String) {
+        local.setModelWanted(key, false)
         contribute.stop()
-        let kokoro = contribute.kokoro
-        Task.detached { kokoro.delete() }
+        if let voice = contribute.model(key) { Task.detached { voice.delete() } }
         contribute.schedule(); refresh()
     }
     func contributeNow() { contribute.runNow(); refresh() }

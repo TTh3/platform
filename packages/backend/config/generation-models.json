@@ -232,7 +232,7 @@
         "ios": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "desktop": {
           "runtime": "sherpa-onnx",
@@ -284,7 +284,7 @@
         "ios": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "desktop": {
           "runtime": "sherpa-onnx",

@@ -47,7 +47,7 @@ final class ContributeTests: XCTestCase {
     }
 
     final class FakeSynth: Synthesizer {
-        let model = KokoroModel.id
+        let model = VoicePackage.standard.id
         var spoken: [String] = []
         var languages: [Language] = []
         /// Replaces the default: one sample per character, nil once `keepGoing` is false.
@@ -55,8 +55,8 @@ final class ContributeTests: XCTestCase {
         /// What `load` does and answers (#827); nil answers false, as a lazily loading model.
         var loads: (() -> Bool)?
         func load(_ language: Language) -> Bool { loads?() ?? false }
-        func accepts(_ params: [String: Any]) -> Bool { KokoroModel.params(params) != nil }
-        func language(_ params: [String: Any], tag: String?) -> Language? { KokoroModel.language(params, tag: tag) }
+        func accepts(_ params: [String: Any]) -> Bool { VoiceModel(.standard).params(params) != nil }
+        func language(_ params: [String: Any], tag: String?) -> Language? { VoiceModel(.standard).language(params, tag: tag) }
         func synthesize(_ text: String, params: [String: Any], language: Language, keepGoing: @escaping () -> Bool) throws -> Audio? {
             spoken.append(text); languages.append(language)
             if let say { return try say(text, keepGoing) }
@@ -205,7 +205,7 @@ final class ContributeTests: XCTestCase {
                              sentence: @escaping (Int, Int, Double) -> Void = { _, _, _ in }, probes: DeviceProbes = DeviceProbes(),
                              audio: AttemptAudio? = nil) -> Contributor {
         let now = now
-        return Contributor(client: client, log: log, synth: synth ?? self.synth, encoder: { [unowned self] file, rate in
+        return Contributor(client: client, log: log, synths: [synth ?? self.synth], encoder: { [unowned self] file, rate in
             let sink = try FakeSink(file, rate); sink.onWrite = { [unowned self] in mono += 50 }; sinks.append(sink); return sink
         }, workDir: dir, attestation: attestation, now: clock ?? { now }, stopReason: stopReason, hot: hot, coolDown: .milliseconds(1),
            retry: NetworkRetry(sleep: { [unowned self] ms in waited += ms; t += ms; onWait() }), sentence: sentence, probes: probes, audio: audio)
@@ -663,7 +663,7 @@ final class ContributeTests: XCTestCase {
     }
 
     func testKokoroLanguageFromTheSetOrTheVoice() throws {
-        func lang(_ voice: String, _ tag: String?) -> Language? { KokoroModel.language(["voice": voice], tag: tag) }
+        func lang(_ voice: String, _ tag: String?) -> Language? { VoiceModel(.standard).language(["voice": voice], tag: tag) }
         XCTAssertEqual(lang("zf_xiaobei", "zh"), .mandarin)
         XCTAssertEqual(lang("zm_yunxi", "zh-Hans"), .mandarin)
         XCTAssertEqual(lang("zm_yunxi", "ZH-cn"), .mandarin)
@@ -677,7 +677,7 @@ final class ContributeTests: XCTestCase {
                              ("ff_siwis", "en"), ("ef_dora", "en"), ("af_heart", "es")] {
             XCTAssertNil(lang(voice, tag), "\(voice) \(tag)")
         }
-        XCTAssertNil(KokoroModel.language([:], tag: nil))
+        XCTAssertNil(VoiceModel(.standard).language([:], tag: nil))
         XCTAssertEqual(try GenerationClient.parseJob(job("j1", language: "zh-Hans")).language, "zh-Hans")
         XCTAssertNil(try GenerationClient.parseJob(job("j1")).language)
         var absent = job("j1")
@@ -880,7 +880,7 @@ final class ContributeTests: XCTestCase {
                 ["appId": "Bad/..", "sets": [set("kokoro", "v1.0", 1)]],
             ]])
         }
-        let counts = try await client.open(model: KokoroModel.id)
+        let counts = try await client.open(models: [VoicePackage.standard.id])
         XCTAssertEqual(counts, ["books": 5])
     }
 
@@ -1013,7 +1013,7 @@ final class ContributeTests: XCTestCase {
         server.jobs = [job("j1", text: "One. Two. Three. Four. Five."), job("j2")]
         var condition: String?
         synth.say = { text, _ in if text == "Two." { condition = "mobile_data" }; return Audio(samples: [0], sampleRate: 24_000) }
-        let submitted = try await Contributor(client: client, log: log, synth: synth, encoder: { try FakeSink($0, $1) }, workDir: dir,
+        let submitted = try await Contributor(client: client, log: log, synths: [synth], encoder: { try FakeSink($0, $1) }, workDir: dir,
                                               now: { [now] in now }, pause: { condition }).run(["books"], keepGoing: { true })
         XCTAssertEqual(submitted, 0)
         XCTAssertTrue(server.uploads.isEmpty)
@@ -1025,7 +1025,7 @@ final class ContributeTests: XCTestCase {
         log = FakeLog(); synth = FakeSynth(); condition = nil
         server.jobs = [job("j3", text: "One. Two. Three. Four. Five."), job("j4")]
         synth.say = { text, _ in if text == "Four." { condition = "unplugged" }; return Audio(samples: [0], sampleRate: 24_000) }
-        let finisher = Contributor(client: client, log: log, synth: synth, encoder: { try FakeSink($0, $1) }, workDir: dir,
+        let finisher = Contributor(client: client, log: log, synths: [synth], encoder: { try FakeSink($0, $1) }, workDir: dir,
                                    now: { [now] in now }, pause: { condition })
         let finished = try await finisher.run(["books"], keepGoing: { true })
         XCTAssertEqual(finished, 1)
@@ -1108,14 +1108,74 @@ final class ContributeTests: XCTestCase {
     }
 
     func testKokoroParams() {
-        XCTAssertEqual(KokoroModel.params(["voice": "af_heart"]).map { [Float($0.sid), $0.speed] }, [3, 1])
-        XCTAssertEqual(KokoroModel.params(["voice": "em_santa", "speed": 1.25]).map { [Float($0.sid), $0.speed] }, [53, 1.25])
-        XCTAssertNil(KokoroModel.params([:]))
-        XCTAssertNil(KokoroModel.params(["voice": "af_heart", "speed": 3]))
-        XCTAssertNil(KokoroModel.params(["voice": "af_heart", "speed": "fast"]))
-        XCTAssertNil(KokoroModel.params(["voice": "af_heart", "speed": true]))
-        XCTAssertNil(KokoroModel.params(["voice": 3]))
-        XCTAssertEqual(KokoroModel.voices.count, 54)
+        let kokoro = VoiceModel(.standard)
+        XCTAssertEqual(kokoro.params(["voice": "af_heart"]).map { [Float($0.sid), $0.speed] }, [3, 1])
+        XCTAssertEqual(kokoro.params(["voice": "em_santa", "speed": 1.25]).map { [Float($0.sid), $0.speed] }, [53, 1.25])
+        XCTAssertNil(kokoro.params([:]))
+        XCTAssertNil(kokoro.params(["voice": "af_heart", "speed": 3]))
+        XCTAssertNil(kokoro.params(["voice": "af_heart", "speed": "fast"]))
+        XCTAssertNil(kokoro.params(["voice": "af_heart", "speed": true]))
+        XCTAssertNil(kokoro.params(["voice": 3]))
+        XCTAssertEqual(VoicePackage.standard.voices.count, 54)
+    }
+
+    /// #888: each package takes its own voices, and its own speaker order.
+    func testPackagesTakeTheirOwnVoices() throws {
+        let zh = VoiceModel(try XCTUnwrap(VoicePackage.find(ModelId(model: "kokoro", version: "v1.1-zh"))))
+        XCTAssertEqual(zh.package.voices.count, 103)
+        XCTAssertEqual(zh.params(["voice": "zf_001"]).map { [Float($0.sid), $0.speed] }, [3, 1])
+        XCTAssertEqual(zh.params(["voice": "zm_100", "speed": 0.8]).map { $0.sid }, 102)
+        XCTAssertNil(zh.params(["voice": "af_heart"]), "a v1.0 voice is not in v1.1-zh")
+        XCTAssertNil(VoiceModel(.standard).params(["voice": "zf_001"]))
+        XCTAssertEqual(zh.language(["voice": "zf_001"], tag: "zh-Hans"), .mandarin)
+        XCTAssertEqual(zh.language(["voice": "af_maple"], tag: "en"), .english)
+        XCTAssertNil(zh.language(["voice": "zf_001"], tag: "en"))
+
+        let melo = VoiceModel(try XCTUnwrap(VoicePackage.find(ModelId(model: "melotts", version: "zh_en"))))
+        XCTAssertEqual(melo.package.engine, .melo)
+        XCTAssertEqual(melo.params(["voice": "melo"]).map { [Float($0.sid), $0.speed] }, [0, 1])
+        XCTAssertNil(melo.params(["voice": "zf_001"]))
+        XCTAssertNil(melo.params(["voice": "melo", "pitch": 1]))
+        XCTAssertEqual(melo.language(["voice": "melo"], tag: nil), .mandarin)
+        XCTAssertEqual(melo.language(["voice": "melo"], tag: "zh-Hans"), .mandarin)
+        XCTAssertEqual(melo.language(["voice": "melo"], tag: "en"), .english)
+        XCTAssertNil(melo.language(["voice": "melo"], tag: "es"))
+        XCTAssertNil(VoicePackage.find(ModelId(model: "piper", version: "ru_RU-denis-medium")), "no runner for Piper yet (#878)")
+    }
+
+    /// #888: the packages are the catalogue's, and only from upstream: the URL, size and checksum are pinned here.
+    func testPackagesMatchTheCatalogue() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("packages/backend/config/generation-models.json")
+        guard FileManager.default.fileExists(atPath: file.path) else { throw XCTSkip("the catalogue file is not beside this checkout") }
+        let entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])["models"] as? [[String: Any]]
+        for package in VoicePackage.all {
+            let entry = try XCTUnwrap(entries?.first { $0["model"] as? String == package.id.model && $0["version"] as? String == package.id.version }, package.key)
+            let files = try XCTUnwrap(entry["files"] as? [[String: Any]])
+            XCTAssertEqual(files.count, 1, package.key)
+            XCTAssertEqual(files[0]["url"] as? String, package.url.absoluteString, package.key)
+            XCTAssertEqual(files[0]["sha256"] as? String, package.sha256, package.key)
+            XCTAssertEqual((files[0]["bytes"] as? NSNumber)?.int64Value, package.downloadBytes, package.key)
+            XCTAssertEqual((entry["installedBytes"] as? NSNumber)?.int64Value, package.installedBytes, package.key)
+            let ios = (entry["runtimes"] as? [String: Any])?["ios"] as? [String: Any]
+            XCTAssertEqual(ios?["status"] as? String, "supported", package.key)
+        }
+        // Every catalogue entry an iOS runner supports has a package here.
+        for entry in entries ?? [] where ((entry["runtimes"] as? [String: Any])?["ios"] as? [String: Any])?["status"] as? String == "supported" {
+            XCTAssertNotNil(VoicePackage.find(ModelId(model: entry["model"] as! String, version: entry["version"] as! String)), "\(entry["model"] ?? "")")
+        }
+    }
+
+    /// #888: what the user asked to download is kept per package; a phone from before there were several wanted Kokoro v1.0.
+    func testWantedModels() throws {
+        let local = try LocalStore(directory: dir.appendingPathComponent("wanted", isDirectory: true))
+        XCTAssertEqual(local.wantedModels(), [])
+        try local.setSetting("modelWanted", "1")
+        XCTAssertEqual(local.wantedModels(), ["kokoro@v1.0"])
+        local.setModelWanted("melotts@zh_en", true)
+        XCTAssertEqual(local.wantedModels(), ["kokoro@v1.0", "melotts@zh_en"])
+        local.setModelWanted("kokoro@v1.0", false)
+        XCTAssertEqual(local.wantedModels(), ["melotts@zh_en"])
     }
 
     // MARK: Model install
@@ -1146,14 +1206,14 @@ final class ContributeTests: XCTestCase {
 
     func testModelInstallsOnlyWhenTheChecksumMatches() async throws {
         let source = try archive([("kokoro-multi-lang-v1_0/model.onnx", "weights"), ("kokoro-multi-lang-v1_0/tokens.txt", "a 1")])
-        let model = KokoroModel(dir: dir.appendingPathComponent("kokoro"))
+        let model = VoiceModel(.standard, dir: dir.appendingPathComponent("kokoro"))
         do {
             _ = try await model.install(source: source, sha256: String(repeating: "0", count: 64))
             XCTFail("a wrong checksum must refuse the model")
         } catch {}
         XCTAssertFalse(model.installed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("kokoro").path))
-        let installed = try await model.install(source: source, sha256: try KokoroModel.sha256(of: source))
+        let installed = try await model.install(source: source, sha256: try VoiceModel.sha256(of: source))
         XCTAssertTrue(installed)
         XCTAssertTrue(model.installed)
         XCTAssertEqual(try String(contentsOf: model.root.appendingPathComponent("model.onnx"), encoding: .utf8), "weights")
@@ -1164,9 +1224,9 @@ final class ContributeTests: XCTestCase {
 
     func testModelInstallRefusesPathsOutsideItsFolder() async throws {
         let source = try archive([("../escape.txt", "x")])
-        let model = KokoroModel(dir: dir.appendingPathComponent("kokoro"))
+        let model = VoiceModel(.standard, dir: dir.appendingPathComponent("kokoro"))
         do {
-            _ = try await model.install(source: source, sha256: try KokoroModel.sha256(of: source))
+            _ = try await model.install(source: source, sha256: try VoiceModel.sha256(of: source))
             XCTFail("a path outside the folder must refuse the model")
         } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("escape.txt").path))
@@ -1175,30 +1235,33 @@ final class ContributeTests: XCTestCase {
 
     func testModelInstallWaitsForFreeStorage() async throws {
         let source = try archive([("kokoro-multi-lang-v1_0/model.onnx", "weights")])
-        let model = KokoroModel(dir: dir.appendingPathComponent("kokoro"))
+        let model = VoiceModel(.standard, dir: dir.appendingPathComponent("kokoro"))
         do {
-            _ = try await model.install(source: source, sha256: try KokoroModel.sha256(of: source), free: KokoroModel.spaceNeeded - 1)
+            _ = try await model.install(source: source, sha256: try VoiceModel.sha256(of: source), free: VoicePackage.standard.spaceNeeded - 1)
             XCTFail("too little free storage must refuse the download")
         } catch {
             XCTAssertEqual(error.localizedDescription, "Not enough free storage for the voice model. It needs 1751 MB free, so 1 GB is left after it installs.")
         }
         XCTAssertFalse(model.installed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("kokoro").path))
-        let installed = try await model.install(source: source, sha256: try KokoroModel.sha256(of: source), free: KokoroModel.spaceNeeded)
+        let installed = try await model.install(source: source, sha256: try VoiceModel.sha256(of: source), free: VoicePackage.standard.spaceNeeded)
         XCTAssertTrue(installed)
     }
 
     func testModelInstallCanBeStopped() async throws {
         let source = try archive([("kokoro-multi-lang-v1_0/model.onnx", "weights")])
-        let model = KokoroModel(dir: dir.appendingPathComponent("kokoro"))
-        let installed = try await model.install(source: source, sha256: try KokoroModel.sha256(of: source), keepGoing: { false })
+        let model = VoiceModel(.standard, dir: dir.appendingPathComponent("kokoro"))
+        let installed = try await model.install(source: source, sha256: try VoiceModel.sha256(of: source), keepGoing: { false })
         XCTAssertFalse(installed)
         XCTAssertFalse(model.installed)
     }
 
     func testPinnedModel() {
-        XCTAssertTrue(KokoroModel.url.absoluteString.hasPrefix("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
-        XCTAssertNotNil(KokoroModel.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression))
+        for package in VoicePackage.all {
+            XCTAssertTrue(package.url.absoluteString.hasPrefix("https://github.com/k2-fsa/sherpa-onnx/releases/download/"), package.key)
+            XCTAssertNotNil(package.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression), package.key)
+        }
+        XCTAssertEqual(VoicePackage.all.map(\.dir), ["kokoro", "voices-kokoro-v1.1-zh", "voices-melotts-zh_en"], "v1.0 keeps the folder it was first installed in")
     }
 
     // MARK: Encoder and the real model
@@ -1232,10 +1295,10 @@ final class ContributeTests: XCTestCase {
     /// `kokoro-multi-lang-v1_0.tar.bz2`: install, narrate a sentence, encode it.
     func testRealKokoroNarratesAndEncodes() async throws {
         guard let path = ProcessInfo.processInfo.environment["FAS_KOKORO_ARCHIVE"] else { throw XCTSkip("FAS_KOKORO_ARCHIVE not set") }
-        let model = KokoroModel(dir: FileManager.default.temporaryDirectory.appendingPathComponent("kokoro-test"))
+        let model = VoiceModel(.standard, dir: FileManager.default.temporaryDirectory.appendingPathComponent("kokoro-test"))
         let installed = try await model.install(source: URL(fileURLWithPath: path))
         XCTAssertTrue(installed)
-        let synth = KokoroSynthesizer(files: model)
+        let synth = VoiceSynthesizer(files: model)
         defer { synth.close(); model.delete() }
         let text = "It was a bright cold day in April, and the clocks were striking thirteen."
         let audio = try XCTUnwrap(try synth.synthesize(text, params: ["voice": "af_heart"], language: .english, keepGoing: { true }))
@@ -1291,7 +1354,7 @@ final class ContributionStoreTests: XCTestCase {
         XCTAssertEqual(try local.contributions().last?.status, "accepted")
         XCTAssertEqual(try local.contributedSince("books", from: 50), 1, "skipped and failed jobs do not count")
         try local.setContributing("books", true)
-        local.modelWanted = true
+        local.setModelWanted(VoicePackage.standard.key, true)
         XCTAssertEqual(local.contributeApps(), ["books"])
         // #820: Activity's fields, today's counts by status and the apps on the record.
         try local.record(Contribution(jobId: "j3", appId: "dialogue", key: "d/1", at: 300, status: "pending", input: "Hola.", setId: "s1",
@@ -1330,7 +1393,7 @@ final class ContributionStoreTests: XCTestCase {
         try local.clear() // Disconnect
         XCTAssertFalse(local.handled("j1"))
         XCTAssertEqual(local.contributeApps(), [])
-        XCTAssertFalse(local.modelWanted)
+        XCTAssertEqual(local.wantedModels(), [])
     }
 
     /// #830: "Only while charging" turned off before the conditions existed carries over; the rest take their defaults.

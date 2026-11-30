@@ -10,7 +10,7 @@ enum ContributeText {
         "This phone will take \(name)'s open jobs, such as narrating a chapter, generate each one with an on-device voice model "
             + "and upload the result to FreeAppStore under your account. It only ever generates exactly what \(name)'s publisher "
             + "asked for, never anything you type, and FreeAppStore checks every upload before anyone hears it. It needs a "
-            + "\(KokoroModel.downloadBytes / 1_000_000) MB voice model, and it runs in the background only while this phone is "
+            + "\(VoicePackage.standard.downloadBytes / 1_000_000) MB voice model, and it runs in the background only while this phone is "
             + "charging and online (you can change that in Contribute settings), or while FreeAppStore is open on screen after you tap Run now."
     }
 

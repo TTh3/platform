@@ -7,8 +7,9 @@ struct ContributeSettingsView: View {
     @ObservedObject var model: CompanionModel
     @ObservedObject var runner: ContributeRunner
     @ObservedObject var catalogue: CatalogueStore
-    @State private var deletePrompt = false
-    /// Bytes on this phone: the voice model's folder, and the database holding the contribution record.
+    /// The voice package whose delete is being confirmed.
+    @State private var deleting: VoiceModel?
+    /// Bytes on this phone: the voice models' folders, and the database holding the contribution record.
     @State private var storage: (model: Int64, record: Int64)?
     @State private var notifications = UNAuthorizationStatus.notDetermined
     @State private var copied = false
@@ -23,7 +24,7 @@ struct ContributeSettingsView: View {
                 summary
                 if let storage {
                     Text("Storage").font(.title3.bold())
-                    Text("Voice model: \(Self.size(storage.model))")
+                    Text("Voice models: \(Self.size(storage.model))")
                     Text("Contribution record and other data on this phone: \(Self.size(storage.record))")
                 }
                 troubleshooting
@@ -35,12 +36,12 @@ struct ContributeSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.loadOpenJobs() }
         .task { await model.loadOpenJobs() }
-        .task(id: model.modelState) { storage = await Self.measure(model: runner.kokoro.dir, record: model.repository.local.fileURL) }
-        .alert("Delete the voice model?", isPresented: $deletePrompt) {
-            Button("Delete", role: .destructive) { model.deleteModel() }
+        .task(id: model.modelStates) { storage = await Self.measure(models: runner.models.map(\.dir), record: model.repository.local.fileURL) }
+        .alert("Delete the \(deleting?.package.name ?? "voice") model?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) { if let deleting { model.deleteModel(deleting.package.key) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Frees \(KokoroModel.installedBytes / 1_000_000) MB. Contributing stops until you download it again.")
+            Text("Frees \((deleting?.package.installedBytes ?? 0) / 1_000_000) MB. Jobs for it are not taken until you download it again.")
         }
     }
 
@@ -134,8 +135,6 @@ struct ContributeSettingsView: View {
         .task(id: model.prefs.summary) { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
     }
 
-    private var downloadMB: Int64 { KokoroModel.downloadBytes / 1_000_000 }
-
     /// Copy diagnostics (#813), for a bug report.
     private var troubleshooting: some View {
         GroupBox {
@@ -151,40 +150,48 @@ struct ContributeSettingsView: View {
         }
     }
 
-    private var voiceModel: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Voice model").font(.title3.bold())
-                Text("Kokoro \(KokoroModel.id.version)").font(.headline)
-                switch model.modelState {
-                case .installed:
-                    Text("Installed · \(KokoroModel.installedBytes / 1_000_000) MB").foregroundStyle(.secondary)
-                    Button("Delete model", role: .destructive) { deletePrompt = true }
-                case .waiting:
-                    if let downloaded = runner.downloaded {
-                        ProgressView(value: downloaded) { Text("Downloading · \(Int(downloaded * 100))% of \(downloadMB) MB") }
-                    } else {
-                        Text("Downloads while charging on Wi-Fi, or tap Download now.").foregroundStyle(.secondary)
-                        if !runner.running { Button("Download now (\(downloadMB) MB)") { model.downloadModel() } }
+    /// Each voice package (#888) has its own download and delete; a job is only taken for a package that is installed.
+    @ViewBuilder private var voiceModel: some View {
+        Text("Voice models").font(.title3.bold())
+        ForEach(runner.models, id: \.package.key) { voice in
+            let package = voice.package
+            let downloadMB = package.downloadBytes / 1_000_000
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(package.name).font(.headline)
+                    Text(package.languages).font(.footnote).foregroundStyle(.secondary)
+                    switch model.modelStates[package.key] ?? .none {
+                    case .installed:
+                        Text("Installed · \(package.installedBytes / 1_000_000) MB").foregroundStyle(.secondary)
+                        Button("Delete model", role: .destructive) { deleting = voice }
+                    case .waiting:
+                        if let downloaded = runner.downloaded, runner.downloading == package.key {
+                            ProgressView(value: downloaded) { Text("Downloading · \(Int(downloaded * 100))% of \(downloadMB) MB") }
+                        } else {
+                            Text("Downloads while charging on Wi-Fi, or tap Download now.").foregroundStyle(.secondary)
+                            if !runner.running { Button("Download now (\(downloadMB) MB)") { model.downloadModel(package.key) } }
+                        }
+                        Button("Cancel download", role: .destructive) { model.deleteModel(package.key) }
+                    case .none:
+                        Text("\(downloadMB) MB download, kept on this phone and never backed up.").foregroundStyle(.secondary)
+                        Button("Download (\(downloadMB) MB)") { model.downloadModel(package.key) }.buttonStyle(.borderedProminent)
                     }
-                    Button("Cancel download", role: .destructive) { model.deleteModel() }
-                case .none:
-                    Text("\(downloadMB) MB download, kept on this phone and never backed up.").foregroundStyle(.secondary)
-                    Button("Download (\(downloadMB) MB)") { model.downloadModel() }.buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
     /// Sizes on disk, off the main thread: the model folder's files, and the database with its -wal and -shm files.
-    static func measure(model: URL, record: URL) async -> (model: Int64, record: Int64) {
+    static func measure(models: [URL], record: URL) async -> (model: Int64, record: Int64) {
         await Task.detached {
             let files = FileManager.default
             func size(_ url: URL) -> Int64 { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 }.map(Int64.init) ?? 0 }
-            let modelBytes = (files.enumerator(at: model, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? []).reduce(0) { $0 + size($1) }
+            let modelBytes = models.reduce(Int64(0)) { total, model in
+                total + (files.enumerator(at: model, includingPropertiesForKeys: [.fileSizeKey])?.allObjects as? [URL] ?? []).reduce(0) { $0 + size($1) }
+            }
             let recordBytes = ["", "-wal", "-shm"].reduce(Int64(0)) { $0 + size(URL(fileURLWithPath: record.path + $1)) }
             return (modelBytes, recordBytes)
         }.value

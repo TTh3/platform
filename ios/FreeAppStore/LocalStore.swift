@@ -436,10 +436,17 @@ final class LocalStore: @unchecked Sendable {
         try saveIds("contributeApps", on ? contributeApps().union([appId]) : contributeApps().subtracting([appId]))
     }
 
-    /// The user asked for the voice model; a contribute run downloads it.
-    var modelWanted: Bool {
-        get { setting("modelWanted") == "1" }
-        set { try? setSetting("modelWanted", newValue ? "1" : "0") }
+    /// The voice packages (`VoicePackage.key`) the user asked for; a contribute run downloads them. Before there were
+    /// several, the only one was Kokoro v1.0, a `modelWanted` of "1".
+    func wantedModels() -> Set<String> {
+        if setting("wantedModels") == nil, setting("modelWanted") == "1" { return [VoicePackage.standard.key] }
+        return ids("wantedModels")
+    }
+
+    func setModelWanted(_ key: String, _ on: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let wanted = wantedModels()
+        try? saveIds("wantedModels", on ? wanted.union([key]) : wanted.subtracting([key]))
     }
 
     /// The mode and conditions (#830). Before they existed the only one was `chargingOnly` (#820), which carries over.
@@ -527,7 +534,7 @@ final class LocalStore: @unchecked Sendable {
     private func setting(_ key: String) -> String? {
         (try? query("SELECT value FROM settings WHERE key = ?", [key]) { String(cString: sqlite3_column_text($0, 0)) })?.first
     }
-    private func setSetting(_ key: String, _ value: String) throws {
+    func setSetting(_ key: String, _ value: String) throws {
         try exec("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, value])
     }
     /// A set of app ids, stored as a sorted JSON array.
