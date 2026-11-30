@@ -314,6 +314,8 @@ await fas.generation.createSet({
 });
 ```
 
+**The platform does not host, mirror or proxy model weights** (owner decision, #886; as ADR-003 says, it does not redistribute weights). Every `files` URL is an upstream pinned location: a sherpa-onnx GitHub release asset (`https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/…`) or a Hugging Face `resolve/<commit>` URL. There is no R2 mirror and no download route on `api.freeappstore.online`; runners download straight from upstream, and a backend test refuses any other URL.
+
 Licences were checked against primary sources on 2026-11-30. Non-commercial weights are excluded.
 
 | Model / version | Voices (language) | Licence (source) | Download / installed | SHA-256 | Android, iOS, desktop, web |
@@ -331,8 +333,8 @@ Piper `ru_RU-irina` (dataset licence unknown), and `facebook/nllb-200-distilled-
 
 1. Find the licence in the primary source (model card, `LICENSE`, the dataset's README) and record
    its SPDX id, source URL and attribution. Exclude non-commercial or unknown licences.
-2. Download the package from an immutable URL (a release asset or a Hugging Face
-   `resolve/<commit>` URL) and record `bytes` and `sha256`, and the unpacked size.
+2. Download the package from an immutable upstream URL (a sherpa-onnx release asset or a Hugging Face
+   `resolve/<commit>` URL, never a FAS mirror) and record `bytes` and `sha256`, and the unpacked size.
 3. List the languages with their exact voice names, the `engine` (the sherpa-onnx configuration
    the runner builds) and each runtime's `status` (`unproven` until a runner has run it).
 4. Add the entry to `generation-models.json` with `state: 'approved'`, then add or extend the

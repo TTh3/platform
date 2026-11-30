@@ -252,6 +252,16 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     ).toEqual([201, null]);
   });
 
+  it('catalogue files are upstream pinned URLs, never hosted by FAS (#886)', async () => {
+    const { GENERATION_MODELS } = await import('../lib/generation-models.js');
+    const upstream = [
+      /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/tts-models\/[\w.-]+$/,
+      /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\/\S+$/,
+    ];
+    for (const m of GENERATION_MODELS)
+      for (const f of m.files) expect(upstream.some((re) => re.test(f.url))).toBe(true);
+  });
+
   it('GET /v1/generation/models serves the catalogue publicly (#886)', async () => {
     const r = await app.request('/v1/generation/models');
     expect(r.status).toBe(200);
