@@ -386,6 +386,21 @@ footer .container {
   color: white;
 }
 
+/* Personal filters (Favourites, Recently used) are tinted and set apart from categories (#883). */
+.filter-btn.personal:not(.active) {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.filter-btn.personal:not(.active):hover { border-color: var(--accent); }
+.filter-sep {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 1px;
+  margin-inline: 0.25rem;
+  background: var(--line);
+}
+
 /* Apps grid */
 .apps-section {
   padding: 2rem 0 4rem;
