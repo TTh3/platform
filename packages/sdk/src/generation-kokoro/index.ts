@@ -420,12 +420,13 @@ async function kokoroTurn(
   signal: AbortSignal,
   setId: string | undefined,
   onEvent?: (event: KokoroEvent) => void,
+  models: GenerationModel[] = [KOKORO_MODEL],
 ): Promise<Turn> {
   let claimed: GenerationJob | null = null;
   try {
     const { submitted, stopped } = await generation.contribute({
       ...(setId !== undefined && { setId }),
-      models: [KOKORO_MODEL],
+      models,
       signal,
       limit: 1,
       generate: async (job, lease) => {
@@ -508,8 +509,10 @@ export async function contributeKokoroApps(opts: {
   signal: AbortSignal;
   apps: () => KokoroApp[];
   onEvent?: (event: KokoroEvent, appId: string) => void;
+  /** The models the runner claims (default: Kokoro v1.0, the browser runner's). The desktop claims the catalogue models it has installed. */
+  models?: GenerationModel[];
 }): Promise<{ submitted: number; stopped: 'no-work' | 'aborted' }> {
-  const { runner, signal, apps, onEvent } = opts;
+  const { runner, signal, apps, onEvent, models } = opts;
   const done = new Set<string>(); // app ids, and `appId setId` for sets with no work
   let submitted = 0;
   while (!signal.aborted) {
@@ -524,7 +527,7 @@ export async function contributeKokoroApps(opts: {
       for (const setId of app.setIds) {
         if (done.has(`${appId} ${setId}`)) continue;
         try {
-          turn = await kokoroTurn(app.generation, runner, signal, setId, emit);
+          turn = await kokoroTurn(app.generation, runner, signal, setId, emit, models);
         } catch (err) {
           const job = (err as { failedJob?: GenerationJob | null }).failedJob;
           if (!job || (err as Error).message === 'Not signed in.') throw err;

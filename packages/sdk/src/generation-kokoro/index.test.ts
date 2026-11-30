@@ -447,6 +447,26 @@ describe('contributeKokoro', () => {
       expect(events).toEqual(['books:b1', 'radio:r1', 'books:b2', 'books:b3']);
     });
 
+    it('claims the models it is given instead of Kokoro v1.0 (#886)', async () => {
+      const { worker } = narrates();
+      const runner = new KokoroRunner({ createWorker: () => worker, encoder, device: 'wasm' });
+      const models = [{ model: 'melotts', modelVersion: 'zh_en' }];
+      const claimed: unknown[] = [];
+      const gen = {
+        contribute: vi.fn(async (opts: ContributeOptions) => {
+          claimed.push(opts.models);
+          return { submitted: 0, stopped: 'no-work' as const };
+        }),
+      } as unknown as Generation;
+      await contributeKokoroApps({
+        runner,
+        signal: new AbortController().signal,
+        apps: () => appsOf({ books: gen }),
+        models,
+      });
+      expect(claimed).toEqual([models]);
+    });
+
     it('tries an app’s sets in order and leaves out an app turned off mid-run', async () => {
       const { worker } = narrates();
       const runner = new KokoroRunner({ createWorker: () => worker, encoder, device: 'wasm' });
