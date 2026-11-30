@@ -71,8 +71,8 @@ What you get, with nothing to enable:
 
 | Part | What it does |
 |------|--------------|
-| **Topbar** | `<header>` with your app name, text-size toggle, theme toggle, and a 44px avatar link to Profile in both auth states. On the built-in Profile page, the avatar position becomes a 24px X close link. |
-| **Main navigation** | From `nav`: a `<nav aria-label="Main">` in the topbar, the current screen marked `aria-current="page"` (`/tags/42` marks `/tags`), a menu button below 640px (Escape or a click outside closes it), 44px targets and visible focus. |
+| **Topbar** | `<header>` for navigation only: the main navigation and a 44px avatar link to Profile in both auth states (a settings icon linking to Settings with `signIn={false}`). The app's name is not shown here; it lives in the status bar. On the built-in Profile page, the avatar position becomes a 24px X close link. |
+| **Main navigation** | From `nav`: a `<nav aria-label="Main">` in the topbar, the current screen marked `aria-current="page"` (`/tags/42` marks `/tags`), 44px targets and visible focus. Up to four items that all have an `icon` stay in the bar on phones as compact icon-over-word buttons; otherwise below 640px they fold into a menu button (Escape or a click outside closes it). Give every item an icon. |
 | **`<main id="main">`** | Your screens render here. |
 | **Error boundary** | A screen that throws while rendering shows **Try again** instead of a white page; the topbar stays. The error is recorded in `fas.log` (category `react.error-boundary`). Moving to another screen clears it. |
 | **Loading** | A `<Suspense>` spinner while a `React.lazy` screen loads. |
@@ -81,7 +81,7 @@ What you get, with nothing to enable:
 | **Tab titles** | A `title` on a nav item becomes the tab title on its route; `useDocumentTitle()` in a screen overrides it. |
 | **Skip link** | "Skip to content", the first focusable element, hidden until focused. |
 | **Route changes** | With `onNavigate`: forward navigation follows a fragment target or scrolls to the top; back/forward restores the position. Without a fragment, focus moves to the screen's `PageHeader` (else `<main>`). |
-| **Status bar** | A narrow strip at the very bottom. In a browser tab it says **Save to home screen** and opens the browser's install prompt, or the steps for that device. Installed to the home screen, it shows the app's address (`timer.freeappstore.online`), which opens the app in a browser tab. It pads for the home indicator. `statusBar={false}` removes it. |
+| **Status bar** | A 16px strip at the very bottom, and the only place the app's name shows. In a browser tab it reads **{appName} · Save to home screen** and opens the browser's install prompt, or the steps for that device. Installed to the home screen, it reads **{appName} · timer.freeappstore.online**; the address, which opens the app in a browser tab. It pads for the home indicator. `statusBar={false}` removes it. |
 | **About** | The built-in Profile page ends with **About {appName}**: your `about` text, then a link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`), always present. An app's About never gets its own screen or nav item. |
 | **Bottom safe area** | Padding for the home indicator: the status bar's, or the frame's own with `statusBar={false}`. No platform attribution bar in browser or installed mode. |
 
@@ -93,16 +93,17 @@ gate is the optional sign-in gate.
 | Prop | Description |
 |------|-------------|
 | `app` | The `initApp()` instance. Required. |
-| `appName` | Shown in the topbar. |
+| `appName` | Shown in the bottom status bar, the tab title and Profile's About. Not in the topbar. |
 | `nav` | The app's screens: `{ label, href, icon?, title? }[]`. No `nav` (or an empty list): no navbar. |
 | `onNavigate(href)` | Client-side navigation for nav clicks, e.g. `history.pushState` + your route state, or a router's `navigate`. Without it, nav items are ordinary links (the host serves your app for any path). |
 | `renderNav({ items, currentPath, onNavigate })` | Replace the built-in navbar; the result still goes in the topbar. Render a `<nav aria-label="Main">`. |
 | `headerActions` | Header control slot, rendered beside the profile control inside `[data-fas-header-actions]`. App buttons go here. The avatar links to Profile in both auth states; on the built-in Profile page, that slot shows a 24px X close link in the same 44px target, with accessible name `Close profile`. App-owned `profileHref` pages keep their own header and navigation behavior. |
 | `profileHref` | Optional app-owned profile route, e.g. `/account`, accessible in both auth states. Omit to use the built-in `/profile` page with GitHub/Google sign-in choices and account management. Avatar clicks navigate using `onNavigate` when supplied; modified clicks retain native behavior. A custom profile route must render its own signed-out and signed-in UI. |
+| `signIn` | Default `true`. Set `false` for apps that need no account (most device-local apps): the profile route becomes **Settings** with appearance, install, About and your app settings, no sign-in or account sections, and the topbar shows a settings icon. The standalone starter ships with `signIn={false}`. |
 | `requireAuth` | Protect app content until sign-in; the topbar and profile route remain accessible. Default `false`. |
 | `showThemeToggle` | Default `true`. The topbar shows it while signed out. `ProfilePage` shows it while signed in. |
 | `about` | What the app is, shown at the very bottom of the built-in Profile page above the always-present link to the app's FreeAppStore listing. Put About here; never as a screen or nav item. |
-| `statusBar` | Default `true`. The bottom strip: **Save to home screen** in a browser tab, the app's address once installed. Set `false` for a full-bleed canvas or an app with its own bottom bar. |
+| `statusBar` | Default `true`. The 16px bottom strip: the app's name with **Save to home screen** in a browser tab, or with the app's address once installed. Set `false` for a full-bleed canvas or an app with its own bottom bar. |
 | `headerAppearance` | Default `true`. With an app-owned `profileHref`, the topbar shows the text-size and theme buttons. Set `false` when that profile page offers them itself, for example by rendering `ProfilePage`. |
 | `renderError({ error, reset })` | Replace the error fallback. |
 | `renderLoading()` | Replace the loading spinner. |
@@ -301,7 +302,7 @@ or `maximum-scale` on the document.
 | `PageHeader` | `title`, `description?`, `actions?` | A screen's single `<h1>` |
 | `AccountSection` | `app`, `profileHref?`, `onNavigate?`, `location?`, `children?` | Embeddable account block. GitHub and Google when signed out. Avatar and name link to the profile in both auth states. `children` is app-specific settings. |
 | `ProfileMenu` | `app`, `showThemeToggle?`, `children?` | Legacy dropdown with profile, settings, sign out, and deletion feedback; Shell uses the separate Profile page |
-| `ProfilePage` | `app`, `showThemeToggle?`, `children?`, `appName?`, `about?` | Full profile page. `children` render after the built-in account sections. It ends with the About section: `about`, then a link to the app's FreeAppStore listing. |
+| `ProfilePage` | `app`, `showThemeToggle?`, `children?`, `appName?`, `about?`, `signIn?` | Full profile page; with `signIn={false}` a Settings page without sign-in or account sections. `children` render after the built-in account sections. It ends with the About section: `about`, then a link to the app's FreeAppStore listing. |
 | `ToastProvider` | `children` | Toast queue for a custom frame. `Shell` already includes one. |
 | `ShellErrorBoundary` | `app`, `resetKey`, `renderError?` | Render-error boundary `Shell` uses around the screen. |
 | `SkipLink` | `mainRef` | Skip link targeting `<main id="main">`. |
@@ -363,7 +364,7 @@ or `maximum-scale` on the document.
 | Component | Props | Description |
 |-----------|-------|-------------|
 | `BuildInfo` | -- | Shows SDK version and build metadata |
-| `StatusBar` | -- | Bottom strip: "Save to home screen" in a browser tab, the app's address once installed. `Shell` renders it unless `statusBar={false}` |
+| `StatusBar` | `appName?` | 16px bottom strip: the app's name with "Save to home screen" in a browser tab, or with the app's address once installed. `Shell` renders it unless `statusBar={false}` |
 | `Footer` | `text` | Optional store attribution footer for installed apps; never added by `Shell` |
 
 ## Hooks (from `@freeappstore/sdk/ui`)

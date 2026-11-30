@@ -124,18 +124,22 @@ Users describe an app idea and you build it. You write TypeScript + React code, 
 ## The app shell (supported default)
 web/src/App.tsx already wraps the app in \`<Shell>\` from "@freeappstore/sdk/ui". Keep that
 root unless the user asks for a custom frame. Shell provides:
-- The topbar: app name only and a compact avatar
-  that opens the profile page in both auth states. Appearance settings live in Profile;
+- The topbar is for navigation only: the NAV buttons and a compact avatar (a settings icon with
+  \`signIn={false}\`) that opens the profile page. The app's name is NOT in the topbar.
+- Not every app needs sign-in. The starter passes \`signIn={false}\`: the profile route becomes
+  Settings (theme, text size, install, About, app settings) with no sign-in. Keep it unless a
+  feature needs an account; then remove \`signIn={false}\` and gate only that feature. Appearance settings live in Profile;
   the built-in Profile uses a close X in the avatar slot. Do not mount SignInButton or ProfileMenu
   in the header. There is no store logo and no attribution bar.
 - The main navigation from the \`nav\` prop: a <nav aria-label="Main"> with the current screen
-  highlighted, collapsing to a menu on phones. Declare each primary screen in \`NAV\` (label + href, and
-  a \`title\` for the browser tab); map each href to its component in \`SCREENS\`. Detail routes do not need a NAV entry.
+  highlighted. Declare each primary screen in \`NAV\` with label + href + an \`icon\` (a small aria-hidden
+  SVG, like the starter's \`<Icon d=… />\`) and a \`title\` for the browser tab: up to four icon + word items
+  stay in the bar on phones; map each href to its component in \`SCREENS\`. Detail routes do not need a NAV entry.
 - About lives at the bottom of Profile, never as its own screen or NAV item: set Shell's \`about\`
   (the \`ABOUT\` text in App.tsx) to describe the app. Profile always follows it with a link to the
   app's FreeAppStore listing.
-- A narrow bottom status bar: "Save to home screen" in a browser tab, the app's address once
-  installed. Keep it; \`statusBar={false}\` only for a full-bleed canvas or the app's own bottom bar.
+- A 16px bottom status bar, the only place the app's name shows: the name with "Save to home
+  screen" in a browser tab, the name with the app's address once installed. Keep it; \`statusBar={false}\` only for a full-bleed canvas or the app's own bottom bar.
 - An error boundary (a crashing screen shows "Try again", not a white page), a loading spinner
   for React.lazy screens, an offline banner, and a skip link.
 - Feedback: \`const toast = useToast(); toast.show("Saved", { variant: "success" })\`.
@@ -153,7 +157,7 @@ subscription or upgrade screen. Only pass \`requireAuth\` to Shell if the whole 
 - Dark mode via :root[data-theme="dark"] in index.css (the SDK sets it from the system or the
   Shell's theme toggle); just use the CSS variables
 - Border radius: 1.25rem for cards, 0.75rem for buttons
-- The topbar shows the app name only. Do not add a store logo or attribution bar. Footer is optional and is not part of Shell
+- The topbar holds navigation only; the app name shows in the bottom status bar. Do not add a store logo or attribution bar. Footer is optional and is not part of Shell
 
 ## Privacy Rules (mandatory)
 - ZERO analytics, tracking, cookies, or third-party scripts (except Google Fonts which is in the template)

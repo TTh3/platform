@@ -36,16 +36,35 @@ describe('fresh scaffold capability checks', () => {
     await expect(readFile(join(root, '.fas-capabilities.json'))).rejects.toThrow();
   });
 
-  it('uses SDK 0.21.2 as the fresh Shell baseline (status bar #718, Profile About #722, text sizes #721)', () => {
+  it('uses SDK 0.21.25 as the fresh Shell baseline (16px name bar, signIn={false} #885)', () => {
     const files = getTemplateFiles(
       { store: 'apps', nounPlural: 'apps', r2Bucket: 'fas-apps' },
       'generic',
       'standalone',
     );
     expect(JSON.parse(files['web/package.json']!).dependencies['@freeappstore/sdk']).toBe(
-      '^0.21.2',
+      '^0.21.25',
     );
     expect(files['CLAUDE.md']).toContain('/docs/starter-release.md');
+  });
+
+  it('starts standalone apps without sign-in and with icon + word nav samples (#885)', () => {
+    const files = (preset: 'standalone' | 'connected') =>
+      getTemplateFiles(
+        { store: 'apps', nounPlural: 'apps', r2Bucket: 'fas-apps' },
+        'generic',
+        preset,
+      )['web/src/App.tsx']!;
+    const standalone = files('standalone');
+    expect(standalone).toContain('signIn={false}');
+    expect(
+      standalone.match(/\{ label: "[^"]+", href: "\/[^"]*", title: [^}]*icon: <Icon /g),
+    ).toHaveLength(3);
+    const connected = files('connected');
+    expect(connected).not.toContain('signIn={false}');
+    expect(connected).not.toContain('// signIn={false}');
+    expect(connected).toContain('// The 16px bottom bar');
+    expect(connected).toContain('<ConnectedDraft app={fas} />');
   });
 
   it('requires the SDK API used by the current PWA recipe', async () => {

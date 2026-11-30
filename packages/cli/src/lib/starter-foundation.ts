@@ -67,7 +67,7 @@ const SHARED_FILES: Record<string, string> = {
   "dependencies": {
     "react": "^19",
     "react-dom": "^19",
-    "@freeappstore/sdk": "^0.21.2"
+    "@freeappstore/sdk": "^0.21.25"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1",
@@ -178,7 +178,11 @@ it('uses this scaffold id for synthetic authenticated SDK requests', async () =>
 
 This source is app-owned after scaffolding. Keep existing screens, layouts and data.
 The SDK Shell is the supported default; a custom accessible frame is supported.
-Keep a reachable Profile in both auth states, shared theme/text preferences,
+Navigate with the Shell topbar: one icon + word NavItem per primary screen.
+The app's name shows only in the 16px bottom bar, never in the topbar.
+Not every app needs sign-in: keep Shell signIn={false} (a Settings page with
+preferences only) unless a feature needs an account.
+Keep a reachable Profile or Settings page, shared theme/text preferences,
 keyboard navigation, visible focus, loading/error feedback and page zoom.
 Public screens stay public; gate private features at their data boundary.
 Share the existing SDK/Auth instance with Shell, Profile and connected features.
@@ -394,14 +398,20 @@ import { type NavItem, PageHeader, Shell } from "@freeappstore/sdk/ui";
 // "APPID" is replaced by the CLI scaffold or deployment flow with this app's id.
 export const fas = initApp({ appId: "APPID" });
 
-// The app's screens. Shell renders them as the navbar: a <nav> in its topbar
-// with the current screen highlighted, collapsing to a menu on phones.
+// The app's screens. Shell renders them as the topbar navigation: icon + word
+// buttons with the current screen highlighted, collapsing to a menu on phones.
+// The topbar is for navigation only; the app's name shows in the bottom bar.
 // Add one entry per primary screen; \`title\` becomes the browser tab title.
-// About is not a screen: it goes in Shell's \`about\` (bottom of Profile).
-const NAV: NavItem[] = [{ label: "Home", href: "/", title: "APPNAME_JS" }];
+// Settings and About are not screens: they live behind the topbar's settings
+// button (Shell's built-in Profile/Settings page, \`about\` at its bottom).
+const NAV: NavItem[] = [
+  { label: "Home", href: "/", title: "APPNAME_JS", icon: <Icon d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" /> },
+  { label: "List", href: "/list", title: "List — APPNAME_JS", icon: <Icon d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /> },
+  { label: "Stats", href: "/stats", title: "Stats — APPNAME_JS", icon: <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
+];
 
 // The component for each NAV href. Unknown paths show Home.
-const SCREENS: Record<string, () => ReactNode> = { "/": Home };
+const SCREENS: Record<string, () => ReactNode> = { "/": Home, "/list": List, "/stats": Stats };
 
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -422,11 +432,13 @@ export default function App() {
 
   const Screen = SCREENS[path] ?? Home;
 
-  // \`about\` shows at the bottom of Profile with a link to this app's
-  // FreeAppStore listing. Shell's bottom status bar says "Save to home screen"
-  // in a browser tab and shows this app's address once installed.
+  // signIn={false}: this app keeps its data on the device and needs no account,
+  // so the topbar's settings button opens Settings (theme, text size, install,
+  // About) with no sign-in. Remove it only when a feature needs an account.
+  // The 16px bottom bar shows the app's name with "Save to home screen" in a
+  // browser tab, and with the app's address once installed.
   return (
-    <Shell app={fas} appName={"APPNAME_JS"} nav={NAV} onNavigate={navigate} about={ABOUT}>
+    <Shell app={fas} appName={"APPNAME_JS"} nav={NAV} onNavigate={navigate} about={ABOUT} signIn={false}>
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
         <Screen />
       </div>
@@ -436,8 +448,25 @@ export default function App() {
 
 const ABOUT = "APPNAME_JS is a free app on FreeAppStore.";
 
+// A 20px stroke icon for a nav item. Decorative: the label names the screen.
+function Icon({ d }: { d: string }) {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
 function Home() {
   return <PageHeader title={"Welcome to APPNAME_JS"} description="Edit web/src/App.tsx to get started." />;
+}
+
+function List() {
+  return <PageHeader title="List" description="A sample screen. Replace it with one of your app's screens, or remove it from NAV." />;
+}
+
+function Stats() {
+  return <PageHeader title="Stats" description="A sample screen. Replace it with one of your app's screens, or remove it from NAV." />;
 }
 `,
 
@@ -1220,13 +1249,16 @@ img, video, canvas { max-width: 100%; }
   files['web/tsconfig.node.json'] = JSON.stringify(nodeConfig, null, 2);
 
   if (preset === 'connected') {
-    files['web/src/App.tsx'] = files['web/src/App.tsx']!.replace(
-      'import { initApp }',
-      'import { ConnectedDraft } from "./components/ConnectedDraft";\nimport { initApp }',
-    ).replace(
-      '  return <PageHeader title={"Welcome to APPNAME_JS"} description="Edit web/src/App.tsx to get started." />;',
-      '  return <><PageHeader title={"Welcome to APPNAME_JS"} description="Editable app-owned starter screen." /><ConnectedDraft app={fas} /></>;',
-    );
+    files['web/src/App.tsx'] = files['web/src/App.tsx']!.replace(' signIn={false}>', '>')
+      .replace(/  \/\/ signIn=\{false\}:[^\n]*\n(?:  \/\/ [^\n]*\n){2}/, '')
+      .replace(
+        'import { initApp }',
+        'import { ConnectedDraft } from "./components/ConnectedDraft";\nimport { initApp }',
+      )
+      .replace(
+        '  return <PageHeader title={"Welcome to APPNAME_JS"} description="Edit web/src/App.tsx to get started." />;',
+        '  return <><PageHeader title={"Welcome to APPNAME_JS"} description="Editable app-owned starter screen." /><ConnectedDraft app={fas} /></>;',
+      );
     files['web/src/components/ConnectedDraft.tsx'] = CONNECTED_DRAFT;
   }
 

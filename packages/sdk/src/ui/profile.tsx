@@ -275,6 +275,11 @@ export interface ProfilePageProps {
    * on its own page or nav item.
    */
   about?: ReactNode;
+  /**
+   * `false` for apps without accounts: the page is titled Settings and leaves
+   * out sign-in and every account section. Default `true`.
+   */
+  signIn?: boolean;
 }
 
 function InstallAppSection() {
@@ -315,6 +320,7 @@ export function ProfilePage({
   children,
   appName,
   about,
+  signIn = true,
 }: ProfilePageProps) {
   const { user, loading, signOut, deleteAccount } = useAuth(app);
   const { preference, setPreference } = useTheme();
@@ -338,8 +344,8 @@ export function ProfilePage({
 
   return (
     <div className="w-full max-w-120 m-[0_auto] p-[2rem_1rem]">
-      <PageHeader title="Profile" />
-      {!user ? (
+      <PageHeader title={signIn ? 'Profile' : 'Settings'} />
+      {!signIn ? null : !user ? (
         <div className="mb-8">
           <p className="text-muted mb-6">Sign in to manage your profile and account.</p>
           <div className="flex flex-col gap-3">
@@ -395,7 +401,7 @@ export function ProfilePage({
 
       <InstallAppSection />
 
-      {user && (
+      {signIn && user && (
         <>
           {/* Friends */}
           <ProfileSection title="Friends">

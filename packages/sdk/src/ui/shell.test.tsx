@@ -86,14 +86,14 @@ describe('Shell', () => {
     expect(hasChild(nodes(main[0]))).toBe(true);
   });
 
-  it('shows only the supplied app name in the topbar without a storefront link', async () => {
+  it('keeps the app name and storefront links out of the topbar (#885)', async () => {
     auth.user = { id: 'gh:1', login: 'alice' };
     const tree = await renderShell();
     const header = nodes(tree.find((n) => n.type === 'header'));
     const hrefs = header.map((n) => n.props.href).filter(Boolean);
     expect(hrefs).not.toContain('https://freeappstore.online');
     expect(hrefs.join(' ')).not.toMatch(/proappstore/);
-    expect(text(header)).toContain('Notes');
+    expect(text(header)).not.toContain('Notes');
     expect(text(header)).not.toMatch(/\bFree\b/);
   });
 

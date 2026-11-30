@@ -678,7 +678,7 @@ pnpm add @freeappstore/sdk
 
 ### Shell -- the app wrapper (every app starts here)
 
-**`Shell` is the supported default, with one `nav` entry per primary screen.** Detail routes do not each need a nav item. It provides: a topbar with the app name only, text size, theme (while signed out), and a compact avatar to the profile page in both auth states. It does not mount `ProfileMenu` or `SignInButton`. Primary navigation comes from `nav` (`<nav aria-label="Main">`, current screen highlighted, a menu button on phones). Around your screens: an error boundary, loading fallback, toast region, offline banner and skip link. Optional auth gate. Needs `@freeappstore/sdk` 0.14.30+. `FasShell` is the same component under its older name. A custom frame, sidebar, or bottom nav is allowed under the composable starter contract.
+**`Shell` is the supported default, with one `nav` entry per primary screen.** Detail routes do not each need a nav item. It provides: a topbar for navigation only (icon + word `nav` buttons and a compact avatar to the profile page, or a settings icon with `signIn={false}`), and a 16px bottom bar, the only place the app's name shows. It does not mount `ProfileMenu` or `SignInButton`. Primary navigation comes from `nav` (`<nav aria-label="Main">`, current screen highlighted; up to four items with icons stay in the bar on phones, more fold into a menu button). Around your screens: an error boundary, loading fallback, toast region, offline banner and skip link. Optional auth gate. Needs `@freeappstore/sdk` 0.14.30+. `FasShell` is the same component under its older name. A custom frame, sidebar, or bottom nav is allowed under the composable starter contract.
 
 ```tsx
 import { useEffect, useState } from 'react'
@@ -721,7 +721,8 @@ function Settings() {
 
 Props:
 - `app` -- the `FreeAppStore` instance from `initApp()`
-- `appName` -- displayed in the topbar next to the brand logo
+- `appName` -- shown in the 16px bottom status bar (with "Save to home screen" in a browser tab, or the app's address once installed), never in the topbar
+- `signIn` -- default `true`. `false` for apps that need no account: the profile route becomes Settings (appearance, install, About) with no sign-in. The standalone starter uses it
 - `nav` -- the app's screens: `{ label, href, icon?, title? }[]`
 - `onNavigate` -- client-side navigation for nav clicks (without it, nav items are ordinary links; the host serves the app for any path)
 - `renderNav` -- replace the built-in navbar (still placed in the topbar)

@@ -8,6 +8,8 @@ import {
   useCurrentLocation,
 } from './navigation.js';
 
+const MAX_INLINE_ITEMS = 4;
+
 /** One screen in the app's main navigation. */
 export interface NavItem {
   label: string;
@@ -75,9 +77,11 @@ export function activeHref(items: NavItem[], path: string): string | null {
  * `nav` prop; it also works on its own in a custom layout.
  *
  * `<nav aria-label="Main">` landmark, `aria-current="page"` on the current item,
- * 44px targets, visible focus, and below 640px a menu button (`aria-expanded` /
- * `aria-controls`; Escape or a click outside closes it, Escape returns focus).
- * Renders nothing when there are no items.
+ * 44px targets, visible focus. Up to four items that all have an icon stay in
+ * the bar on phones as compact icon-over-word buttons. Otherwise, below 640px
+ * the items fold into a menu button (`aria-expanded` / `aria-controls`; Escape
+ * or a click outside closes it, Escape returns focus). Renders nothing when
+ * there are no items.
  */
 export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
   const [location, setLocation] = useCurrentLocation(currentPath);
@@ -115,6 +119,8 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
 
   if (items.length === 0) return null;
   const current = activeHref(items, location);
+  // A few icon + word items fit a phone's topbar, so they skip the menu (#885).
+  const inline = items.length <= MAX_INLINE_ITEMS && items.every((item) => item.icon);
 
   const follow = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
     setOpen(false);
@@ -125,7 +131,28 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
     if (currentPath === undefined) setLocation(routeHref(destination));
   };
 
-  return (
+  return inline ? (
+    <nav
+      aria-label="Main"
+      className="fas-nav fas-nav--inline mx-0 flex min-w-0 flex-auto items-center sm:mx-2"
+    >
+      <ul className="fas-nav__list m-0 flex min-w-0 flex-auto list-none items-center gap-1 p-0">
+        {items.map((item) => (
+          <li key={item.href} className="min-w-0 flex-1 sm:flex-none">
+            <a
+              href={item.href}
+              aria-current={item.href === current ? 'page' : undefined}
+              className="fas-nav__link flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-sm px-2 text-[0.7rem] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:flex-row sm:gap-[0.4rem] sm:whitespace-nowrap sm:px-3 sm:text-[0.9rem]"
+              onClick={(e) => follow(e, item.href)}
+            >
+              {item.icon}
+              <span className="max-w-full truncate">{item.label}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  ) : (
     <nav
       ref={navRef}
       aria-label="Main"

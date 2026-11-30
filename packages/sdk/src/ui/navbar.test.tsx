@@ -48,6 +48,26 @@ describe('NavBar markup', () => {
     expect(html).toContain('data-open="false"');
   });
 
+  it('keeps up to four icon + word items in the bar on phones, with no menu button (#885)', () => {
+    const icon = <svg aria-hidden="true" />;
+    const withIcons = ITEMS.map((item) => ({ ...item, icon }));
+    const html = renderToStaticMarkup(<NavBar items={withIcons} currentPath="/notes" />);
+    expect(html).not.toContain('aria-label="Menu"');
+    expect(html).toContain('fas-nav--inline');
+    expect(html.match(/<a /g)).toHaveLength(3);
+    expect(currentHrefs(html)).toEqual(['/notes']);
+    // A fifth item, or one without an icon, folds back into the menu.
+    const five = [
+      ...withIcons,
+      { label: 'More', href: '/more', icon },
+      { label: 'Help', href: '/help', icon },
+    ];
+    expect(renderToStaticMarkup(<NavBar items={five} />)).toContain('aria-label="Menu"');
+    expect(
+      renderToStaticMarkup(<NavBar items={[...withIcons, { label: 'Plain', href: '/p' }]} />),
+    ).toContain('aria-label="Menu"');
+  });
+
   it('renders nothing when there are no items', () => {
     expect(renderToStaticMarkup(<NavBar items={[]} />)).toBe('');
   });

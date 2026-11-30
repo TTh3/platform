@@ -82,6 +82,14 @@ export interface ShellProps {
   /** Replace the spinner shown while a lazy-loaded screen loads. */
   renderLoading?: () => ReactNode;
   requireAuth?: boolean;
+  /**
+   * Whether the app offers sign-in. Default `true`. Apps that keep everything on
+   * the device and only need preferences pass `false`: the Profile route becomes
+   * Settings (appearance, install, About, your `ProfilePage` children) with no
+   * sign-in or account sections, and the topbar shows a settings icon instead
+   * of the avatar.
+   */
+  signIn?: boolean;
   showThemeToggle?: boolean;
   /**
    * With an app-owned `profileHref`, show the text-size and theme buttons in
@@ -96,8 +104,9 @@ export interface ShellProps {
    */
   about?: ReactNode;
   /**
-   * The narrow strip at the bottom of the app: "Save to home screen" in a
-   * browser tab, the app's address once installed. Default `true`.
+   * The 16px strip at the bottom of the app, and the only place the app's name
+   * shows: the name plus "Save to home screen" in a browser tab, the name plus
+   * the app's address once installed. Default `true`.
    */
   statusBar?: boolean;
 }
@@ -124,6 +133,7 @@ export function Shell({
   renderError,
   renderLoading,
   requireAuth = false,
+  signIn = true,
   showThemeToggle = true,
   headerAppearance = true,
   statusBar = true,
@@ -156,7 +166,7 @@ export function Shell({
   // runs before every passive effect, so a screen's own useDocumentTitle wins.
   const navItems = nav ?? [];
   const navTitle = builtInProfile
-    ? `Profile${displayAppName ? ` — ${displayAppName}` : ''}`
+    ? `${signIn ? 'Profile' : 'Settings'}${displayAppName ? ` — ${displayAppName}` : ''}`
     : (navItems.find((item) => item.href === activeHref(navItems, currentLocation))?.title ??
       (!profileHref ? displayAppName || initialTitle.current : undefined));
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-apply on every route change, even when two routes share a title.
@@ -227,15 +237,8 @@ export function Shell({
       >
         <SkipLink mainRef={mainRef} />
         <header className="flex flex-wrap items-center justify-between gap-2 p-[0.5rem_1rem] border-b border-line bg-panel sticky top-0 z-[50]">
-          <div className="min-w-0 flex-[1_1_auto]">
-            {appName && (
-              <span className="block [overflow-wrap:anywhere] text-[1rem] font-semibold text-ink">
-                {appName}
-              </span>
-            )}
-          </div>
           {navNode}
-          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
+          <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
             {/* Built-in Profile owns appearance settings. Custom profile routes retain header access. */}
             {profileHref && headerAppearance && <TextSizeToggle />}
             {profileHref && headerAppearance && showThemeToggle && <ThemeToggle />}
@@ -250,7 +253,7 @@ export function Shell({
             {builtInProfile ? (
               <a
                 href={returnHref}
-                aria-label="Close profile"
+                aria-label={signIn ? 'Close profile' : 'Close settings'}
                 className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 onClick={closeProfile}
               >
@@ -266,17 +269,34 @@ export function Shell({
                 >
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
-                <span className="sr-only">Close profile</span>
+                <span className="sr-only">{signIn ? 'Close profile' : 'Close settings'}</span>
               </a>
             ) : (
               <a
                 href={profileLink}
-                aria-label="Profile"
+                aria-label={signIn ? 'Profile' : 'Settings'}
                 aria-current={isProfile ? 'page' : undefined}
                 className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 onClick={openProfile}
               >
-                <Avatar user={user} size={user ? 32 : 24} />
+                {signIn ? (
+                  <Avatar user={user} size={user ? 32 : 24} />
+                ) : (
+                  <svg
+                    aria-hidden="true"
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                )}
               </a>
             )}
           </div>
@@ -291,6 +311,7 @@ export function Shell({
                   showThemeToggle={showThemeToggle}
                   appName={displayAppName}
                   about={about}
+                  signIn={signIn}
                 />
               ) : requireAuth && !user && !isProfile ? (
                 <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
@@ -308,7 +329,7 @@ export function Shell({
             </Suspense>
           </ShellErrorBoundary>
         </main>
-        {statusBar && <StatusBar />}
+        {statusBar && <StatusBar appName={displayAppName} />}
       </div>
     </ToastProvider>
   );

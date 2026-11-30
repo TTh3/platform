@@ -462,11 +462,15 @@ describe('status bar (#718) and optional store footer (#331)', () => {
       });
       const { app } = fakeApp();
       await mount(
-        <Shell app={app}>
+        <Shell app={app} appName="Notes">
           <p>App content</p>
         </Shell>,
       );
       expect($('main')?.textContent).toContain('App content');
+      // The app's name shows only in the 16px bottom bar (#885).
+      expect($('header')?.textContent).not.toContain('Notes');
+      expect($('footer[data-fas-status-bar] span')?.textContent).toBe('Notes');
+      expect($('footer[data-fas-status-bar]')?.classList.contains('h-[15px]')).toBe(true);
       expect($('a[href="https://freeappstore.online"]')).toBeNull();
       expect(container.textContent).not.toContain('Part of FreeAppStore');
       const bar = $('footer[data-fas-status-bar]');
@@ -1455,3 +1459,32 @@ for (const signedIn of [false, true]) {
     },
   );
 }
+
+describe('apps without sign-in (#885)', () => {
+  it('signIn={false} turns Profile into Settings with no sign-in or account sections', async () => {
+    history.replaceState(null, '', '/');
+    const { app } = fakeApp(false);
+    await mount(
+      <Shell app={app} appName="Notes" signIn={false}>
+        <p>Notes</p>
+      </Shell>,
+    );
+    expect($('a[aria-label="Profile"]')).toBeNull();
+    const settings = $('a[aria-label="Settings"]');
+    expect(settings?.querySelector('svg')).not.toBeNull();
+    history.replaceState(null, '', settings?.getAttribute('href') ?? '/profile');
+    await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
+    expect($('main h1')?.textContent).toBe('Settings');
+    expect(document.title).toBe('Settings — Notes');
+    expect($('main')?.textContent).toContain('Appearance');
+    expect($('main')?.textContent).not.toMatch(/Sign in|Sign out|Delete account/);
+    expect($('a[aria-label="Close settings"]')).not.toBeNull();
+  });
+
+  it('a signed-in session still shows no account sections when the app has no sign-in', async () => {
+    history.replaceState(null, '', '/profile');
+    const { app } = fakeApp(true);
+    await mount(<ProfilePage app={app} signIn={false} />);
+    expect($('main, div')?.textContent).not.toMatch(/alice|Sign out|Manage API Keys/);
+  });
+});

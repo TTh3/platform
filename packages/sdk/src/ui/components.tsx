@@ -814,13 +814,14 @@ function installSteps(): string {
 }
 
 /**
- * A narrow strip at the very bottom of the app. In a browser tab it offers
- * "Save to home screen" (the browser's install prompt where one exists, else
- * the steps for this device). Installed to the home screen, it shows the app's
- * address as a link that opens it in a browser tab. It pads for the bottom
- * safe area itself. `Shell` renders it by default (`statusBar={false}` opts out).
+ * A 16px strip (15px + its top border) at the very bottom of the app, and the one place the app's name
+ * shows. In a browser tab it reads "Name · Save to home screen" (the browser's
+ * install prompt where one exists, else the steps for this device). Installed
+ * to the home screen it reads "Name · address", the address a link that opens
+ * the app in a browser tab. It pads for the bottom safe area itself. `Shell`
+ * renders it by default (`statusBar={false}` opts out).
  */
-export function StatusBar() {
+export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
   const standalone = useStandalone();
   const installState = useSyncExternalStore(
     subscribePwaInstall,
@@ -831,22 +832,33 @@ export function StatusBar() {
   if (typeof window === 'undefined') return null;
   const { host, origin } = window.location;
   const className =
-    'text-[0.7rem] leading-none text-muted no-underline bg-transparent border-0 p-[0.4rem_0.75rem] rounded cursor-pointer font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+    'min-w-0 truncate text-[10px] leading-4 no-underline bg-transparent border-0 p-0 rounded-sm cursor-pointer font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
   return (
     <>
       <footer
         data-fas-status-bar=""
-        className="sticky bottom-0 z-[40] flex justify-center border-t border-line bg-panel pb-[env(safe-area-inset-bottom,0px)]"
+        className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-1 overflow-hidden border-t border-line bg-panel px-2 pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
       >
+        {appName && (
+          <>
+            <span className="min-w-0 truncate font-semibold text-ink">{appName}</span>
+            <span aria-hidden="true">·</span>
+          </>
+        )}
         {standalone ? (
-          <a href={`${origin}/`} target="_blank" rel="noopener noreferrer" className={className}>
+          <a
+            href={`${origin}/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${className} text-muted`}
+          >
             {host}
           </a>
         ) : (
           <button
             type="button"
-            className={className}
+            className={`${className} font-semibold text-accent`}
             disabled={installState === 'prompting'}
             onClick={() => {
               if (installState !== 'available') {

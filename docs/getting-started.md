@@ -29,8 +29,8 @@ Your app runs at `http://localhost:5173`. Edit `web/src/App.tsx` to build your a
 ## Build your app on the Shell
 
 Every FreeAppStore app has the same outer frame: `Shell` from `@freeappstore/sdk/ui`.
-It renders the topbar (app name, avatar link to the profile page, theme and
-text size) and your app's navigation, and wraps your screens in an error boundary,
+It renders the topbar (icon + word navigation and the profile or settings button),
+a 16px bottom bar with the app's name, and wraps your screens in an error boundary,
 loading fallback, toast region and offline banner. You write the screens.
 
 1. **Wrap the app in `Shell`, with one `nav` entry per primary screen.** Detail
