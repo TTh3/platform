@@ -53,6 +53,14 @@
       btn.classList.add('active');
       btn.setAttribute('aria-pressed', 'true');
       activeCategory = btn.dataset.category || 'all';
+      applyFilter();
+    });
+
+    var EMPTY_TEXT = {
+      favourites: 'No favourites match. Tap ☆ on any app to add it here.',
+      recent: 'No recently used apps match. Apps you open or preview show up here.',
+    };
+    function applyFilter() {
       var cards = document.querySelectorAll('#apps-grid .app-card');
       var shown = 0;
       cards.forEach(function (card) {
@@ -62,9 +70,16 @@
         if (!card.hidden) shown++;
       });
       var empty = document.getElementById('search-empty');
-      if (empty) empty.hidden = shown > 0;
+      if (empty) {
+        empty.textContent = EMPTY_TEXT[activeCategory] || 'No apps match your search here.';
+        empty.hidden = shown > 0;
+      }
       updateAppsCount(shown);
-    });
+    }
+    // quick-access.js calls this when the favourites or recent lists change (#884).
+    window.__fasApplyFilter = function () {
+      if (activeCategory === 'favourites' || activeCategory === 'recent') applyFilter();
+    };
 
     window.__fasActiveCategory = function () { return activeCategory; };
     updateAppsCount(document.querySelectorAll('#apps-grid .app-card:not([hidden])').length);
@@ -496,6 +511,8 @@
       setTitle(meta.name, meta.url);
       activate(card);
       setUrlParam(meta.id);
+      // Previewing an app counts as opening it for Recently used (#884).
+      if (window.FasShortcuts && window.FasShortcuts.opened) window.FasShortcuts.opened(meta.id);
 
       if (meta.requiresAuth) {
         showAuthRequired(meta);

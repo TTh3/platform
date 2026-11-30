@@ -77,6 +77,10 @@
     var state = store.snapshot();
     return (list === 'favourites' ? state.favourites : state.recent).includes(id);
   };
+  function refilter() { if (root.__fasApplyFilter) root.__fasApplyFilter(); }
+  root.FasShortcuts.opened = function (id) {
+    if (apps.has(id)) { store.opened(id); refilter(); }
+  };
   function render() {
     var state = store.snapshot();
     controls.forEach(function (control) {
@@ -96,15 +100,22 @@
       e.preventDefault(); e.stopPropagation();
       var id = target.dataset.favouriteId;
       if (apps.has(id)) {
-        store.toggle(id); render();
+        store.toggle(id); render(); refilter();
+        // Unstarring under the Favourites filter hides the card; keep focus on the toolbar.
+        var card = target.closest('.app-card');
+        if (card && card.hidden) {
+          var active = document.querySelector('#categoryFilter .filter-btn.active');
+          if (active) active.focus({ preventScroll: true });
+        }
       }
       return;
     }
     var link = e.target.closest && e.target.closest('a');
     if (!link) return;
     var app = Array.from(apps.values()).find(function (a) { return a.url === link.href; });
-    if (app) store.opened(app.id);
+    // Refilter after navigation has started so the clicked link stays in the document.
+    if (app) { store.opened(app.id); root.setTimeout(refilter, 0); }
   }, true);
-  root.addEventListener('storage', function (e) { if (e.key === KEY || e.key === null) { store.reload(); render(); } });
+  root.addEventListener('storage', function (e) { if (e.key === KEY || e.key === null) { store.reload(); render(); refilter(); } });
   render();
 })(typeof window === 'object' ? window : globalThis);
