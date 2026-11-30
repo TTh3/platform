@@ -15,7 +15,7 @@ async function setup(page: Page) {
     return route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><main class="container">
-      <section id="quick-access" aria-label="Quick access"></section><div class="apps-grid compact" id="apps-grid">
+      <div class="apps-grid compact" id="apps-grid">
       ${['books', 'notes'].map((id) => `<div class="app-card compact" role="button" tabindex="0" data-id="${id}" data-name="${id}"><div class="app-icon"><span class="app-emoji">📚</span></div><div class="app-body"><span class="app-name">${id}</span></div><button class="vote-btn">Vote</button><a class="app-cta" href="https://${id}.freeappstore.online/" target="_blank" rel="noopener">Open</a></div>`).join('')}
       </div></main><script>window.cardClicks=0;document.querySelectorAll('.app-card').forEach(c=>c.addEventListener('click',()=>window.cardClicks++));</script><script src="/quick-access.js"></script></body></html>`,
     });
@@ -23,7 +23,18 @@ async function setup(page: Page) {
   await page.goto('https://shortcuts.test/');
 }
 
-test('website stars persist, keyboard controls do not activate cards, and clearing recent keeps favourites', async ({
+// Favourites / Recently used are storefront filter chips since #882; quick-access.js keeps the lists.
+const has = (page: Page, list: 'favourites' | 'recent', id: string) =>
+  page.evaluate(
+    ([l, i]) =>
+      (Reflect.get(window, 'FasShortcuts') as { has: (list: string, id: string) => boolean }).has(
+        l,
+        i,
+      ),
+    [list, id],
+  );
+
+test('website stars persist, keyboard controls do not activate cards, and opening an app keeps favourites', async ({
   page,
 }) => {
   await setup(page);
@@ -37,24 +48,27 @@ test('website stars persist, keyboard controls do not activate cards, and cleari
   await expect(card.getByRole('button', { name: 'Unfavourite books' })).toBeFocused();
   expect(await page.evaluate(() => Reflect.get(window, 'cardClicks'))).toBe(0);
   await page.reload();
-  await expect(
-    page.getByRole('region', { name: 'Quick access' }).getByRole('link', { name: 'Open books' }),
-  ).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Unfavourite books' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(await has(page, 'favourites', 'books')).toBe(true);
   const popup = page.waitForEvent('popup');
   await page.locator('.app-card[data-id="notes"] .app-cta').click();
   await (await popup).close();
-  const quick = page.getByRole('region', { name: 'Quick access' });
-  await expect(quick.getByRole('heading', { name: 'Recently used' })).toBeVisible();
-  await expect(quick.getByRole('link', { name: 'Open notes' })).toBeVisible();
-  await quick.getByRole('button', { name: 'Clear recently used' }).click();
-  await expect(quick.getByRole('link', { name: 'Open notes' })).toHaveCount(0);
-  await expect(quick.getByRole('link', { name: 'Open books' })).toBeVisible();
-  await quick.getByRole('button', { name: 'Unfavourite books' }).click();
-  await expect(quick.getByRole('link', { name: 'Open books' })).toHaveCount(0);
+  expect(await has(page, 'recent', 'notes')).toBe(true);
+  expect(await has(page, 'favourites', 'books')).toBe(true);
+  await card.getByRole('button', { name: 'Unfavourite books' }).click();
+  await expect(card.getByRole('button', { name: 'Favourite books' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(await has(page, 'favourites', 'books')).toBe(false);
+  expect(await has(page, 'recent', 'notes')).toBe(true);
 });
 
 for (const width of [360, 420, 1100]) {
-  test(`website quick access wraps at ${width}px with enlarged text`, async ({ page }) => {
+  test(`website favourite stars fit at ${width}px with enlarged text`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await setup(page);
     await page.getByRole('button', { name: 'Favourite books', exact: true }).click();
@@ -65,7 +79,7 @@ for (const width of [360, 420, 1100]) {
       ),
     ).toBe(true);
     await expect(
-      page.getByRole('region', { name: 'Quick access' }).getByRole('link', { name: 'Open books' }),
+      page.getByRole('button', { name: 'Unfavourite books', exact: true }),
     ).toBeVisible();
   });
 }

@@ -256,13 +256,16 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
   await expect(home.getByTestId('contribute-why')).toHaveText(OFF);
   await expect(mode('Off')).toHaveAttribute('aria-pressed', 'true');
   await home.waitForTimeout(1500);
-  expect(seen.filter((r) => r.includes('/generation/')).sort()).toEqual([
+  // The backlog may be read again when app state settles after start; only reads are allowed
+  expect([...new Set(seen.filter((r) => r.includes('/generation/')))].sort()).toEqual([
     'GET /v1/generation/backlog',
     'GET /v1/generation/open',
   ]);
   await expect(home.getByText('Showing 1 matching jobs.')).toBeVisible();
+  const backlogReads = () => seen.filter((r) => r === 'GET /v1/generation/backlog').length;
+  const before = backlogReads();
   await home.getByRole('button', { name: 'Refresh backlog', exact: true }).click();
-  await expect.poll(() => seen.filter((r) => r === 'GET /v1/generation/backlog').length).toBe(2);
+  await expect.poll(backlogReads).toBeGreaterThan(before);
   expect(seen.some((r) => r.includes('/claim'))).toBe(false);
   await expect(home.getByRole('button', { name: 'Look again', exact: true })).toBeEnabled();
   await home.getByRole('button', { name: 'Look again', exact: true }).click();
