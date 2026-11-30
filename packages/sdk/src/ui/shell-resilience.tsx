@@ -271,13 +271,16 @@ export function OfflineBanner() {
 
 // ── Skip link ───────────────────────────────────────────────────
 
-/** The first focusable element: hidden until focused, moves focus to the shell's `<main id="main">`. */
+/**
+ * The first focusable element: hidden until focused, moves focus to the shell's `<main id="main">`.
+ * It appears just below the topbar so it never covers the topbar's nav or profile buttons (#885).
+ */
 export function SkipLink({ mainRef }: { mainRef: RefObject<HTMLElement | null> }) {
   return (
     // biome-ignore lint/a11y/useValidAnchor: a real link to #main (works without JS); the click handler only avoids a hash change.
     <a
       href="#main"
-      className="fas-skip-link fixed left-2 top-2 z-[1200] -translate-y-[calc(100%+1rem)] whitespace-nowrap rounded-sm border-2 border-accent bg-popover px-4 py-[0.7rem] font-semibold text-ink no-underline focus:translate-y-0 focus:outline-2 focus:outline-accent focus:outline-offset-2"
+      className="fas-skip-link fixed left-2 top-16 z-[1200] -translate-y-[calc(100%+5rem)] whitespace-nowrap rounded-sm border-2 border-accent bg-popover px-4 py-[0.7rem] font-semibold text-ink no-underline focus:translate-y-0 focus:outline-2 focus:outline-accent focus:outline-offset-2"
       onClick={(e) => {
         // Focus directly rather than following the fragment: a hash change is a
         // history navigation, which a router would see as a route change.

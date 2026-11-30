@@ -36,14 +36,14 @@ describe('fresh scaffold capability checks', () => {
     await expect(readFile(join(root, '.fas-capabilities.json'))).rejects.toThrow();
   });
 
-  it('uses SDK 0.21.25 as the fresh Shell baseline (16px name bar, signIn={false} #885)', () => {
+  it('uses SDK 0.21.26 as the fresh Shell baseline (16px name bar, signIn={false} #885)', () => {
     const files = getTemplateFiles(
       { store: 'apps', nounPlural: 'apps', r2Bucket: 'fas-apps' },
       'generic',
       'standalone',
     );
     expect(JSON.parse(files['web/package.json']!).dependencies['@freeappstore/sdk']).toBe(
-      '^0.21.25',
+      '^0.21.26',
     );
     expect(files['CLAUDE.md']).toContain('/docs/starter-release.md');
   });

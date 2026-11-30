@@ -859,7 +859,9 @@ describe('skip link', () => {
 
     // Utilities are compiled by the app; computed layout is covered in Chromium.
     expect(link.classList.contains('fixed')).toBe(true);
-    expect(link.classList.contains('-translate-y-[calc(100%+1rem)]')).toBe(true);
+    expect(link.classList.contains('-translate-y-[calc(100%+5rem)]')).toBe(true);
+    // Below the topbar, never over its nav or profile buttons (#885).
+    expect(link.classList.contains('top-16')).toBe(true);
     expect(link.classList.contains('focus:translate-y-0')).toBe(true);
     expect(link.className).not.toMatch(/overflow-(hidden|clip)|(?:^| )sr-only(?: |$)/);
   });
@@ -1479,6 +1481,18 @@ describe('apps without sign-in (#885)', () => {
     expect($('main')?.textContent).toContain('Appearance');
     expect($('main')?.textContent).not.toMatch(/Sign in|Sign out|Delete account/);
     expect($('a[aria-label="Close settings"]')).not.toBeNull();
+  });
+
+  it('requireAuth cannot lock an app without sign-in behind a sign-in gate', async () => {
+    history.replaceState(null, '', '/');
+    const { app } = fakeApp(false);
+    await mount(
+      <Shell app={app} appName="Notes" signIn={false} requireAuth>
+        <p>App content</p>
+      </Shell>,
+    );
+    expect($('main')?.textContent).toContain('App content');
+    expect($('main')?.textContent).not.toContain('Sign in to continue');
   });
 
   it('a signed-in session still shows no account sections when the app has no sign-in', async () => {

@@ -81,6 +81,7 @@ export interface ShellProps {
   renderError?: (ctx: ShellErrorContext) => ReactNode;
   /** Replace the spinner shown while a lazy-loaded screen loads. */
   renderLoading?: () => ReactNode;
+  /** Ignored with `signIn={false}`: an app without accounts cannot require one. */
   requireAuth?: boolean;
   /**
    * Whether the app offers sign-in. Default `true`. Apps that keep everything on
@@ -162,11 +163,13 @@ export function Shell({
         : `/profile?returnTo=${encodeURIComponent(currentLocation)}`);
   const returnHref = profileReturnHref(currentLocation);
   const displayAppName = normalizeShellAppName(appName);
+  // Without sign-in the profile route is a Settings page (#885).
+  const accountLabel = signIn ? 'Profile' : 'Settings';
   // A nav item's `title` becomes the tab title on its route. A layout effect
   // runs before every passive effect, so a screen's own useDocumentTitle wins.
   const navItems = nav ?? [];
   const navTitle = builtInProfile
-    ? `${signIn ? 'Profile' : 'Settings'}${displayAppName ? ` — ${displayAppName}` : ''}`
+    ? `${accountLabel}${displayAppName ? ` — ${displayAppName}` : ''}`
     : (navItems.find((item) => item.href === activeHref(navItems, currentLocation))?.title ??
       (!profileHref ? displayAppName || initialTitle.current : undefined));
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-apply on every route change, even when two routes share a title.
@@ -253,7 +256,7 @@ export function Shell({
             {builtInProfile ? (
               <a
                 href={returnHref}
-                aria-label={signIn ? 'Close profile' : 'Close settings'}
+                aria-label={`Close ${accountLabel.toLowerCase()}`}
                 className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 onClick={closeProfile}
               >
@@ -269,12 +272,12 @@ export function Shell({
                 >
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
-                <span className="sr-only">{signIn ? 'Close profile' : 'Close settings'}</span>
+                <span className="sr-only">Close {accountLabel.toLowerCase()}</span>
               </a>
             ) : (
               <a
                 href={profileLink}
-                aria-label={signIn ? 'Profile' : 'Settings'}
+                aria-label={accountLabel}
                 aria-current={isProfile ? 'page' : undefined}
                 className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 onClick={openProfile}
@@ -313,7 +316,7 @@ export function Shell({
                   about={about}
                   signIn={signIn}
                 />
-              ) : requireAuth && !user && !isProfile ? (
+              ) : requireAuth && signIn && !user && !isProfile ? (
                 <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
                   <h1 className="text-2xl font-bold text-ink mb-2">
                     {displayAppName || 'Welcome'}

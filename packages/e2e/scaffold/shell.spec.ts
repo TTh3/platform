@@ -21,6 +21,76 @@ test('fresh scaffold resolves a published SDK with preference/auth lifecycle fix
   ).toBe(true);
 });
 
+// The starter's defaults (#885): standalone apps have no sign-in (Settings
+// instead of Profile), and up to four icon + word nav items stay in the bar on
+// phones. Most of this suite exercises Shell's account and phone-menu behaviour,
+// which apps still get when they turn sign-in on or have more screens. Run it on
+// that shape, and check the real starter defaults in their own tests below.
+let starter = '';
+async function served(marker: (source: string) => boolean) {
+  await expect
+    .poll(async () => marker(await (await fetch('http://127.0.0.1:5194/src/App.tsx')).text()))
+    .toBe(true);
+}
+test.beforeAll(async () => {
+  starter = await readFile(appFile, 'utf8');
+  const accountShape = starter
+    .replace(' signIn={false}>', '>')
+    .replace(/, icon: <Icon d="[^"]*" \/>/g, '');
+  await writeFile(appFile, accountShape);
+  await served((source) => !source.includes('signIn: false') && !source.includes('icon: /'));
+});
+test.afterAll(async () => {
+  if (starter) await writeFile(appFile, starter);
+});
+
+test.describe('starter defaults (#885)', () => {
+  let accountShape = '';
+  test.beforeEach(async () => {
+    accountShape = await readFile(appFile, 'utf8');
+    await writeFile(appFile, starter);
+    await served((source) => source.includes('icon:'));
+  });
+  test.afterEach(async () => {
+    await writeFile(appFile, accountShape);
+  });
+
+  test('topbar holds icon + word navigation; the name lives in the 16px bottom bar', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
+    for (const label of ['Home', 'List', 'Stats']) {
+      const link = nav.getByRole('link', { name: label, exact: true });
+      await expect(link).toBeVisible();
+      await expect(link.locator('svg')).toHaveCount(1);
+    }
+    await nav.getByRole('link', { name: 'Stats', exact: true }).click();
+    await expect(page).toHaveURL(/\/stats$/);
+    await expect(page.getByRole('heading', { name: 'Stats', exact: true })).toBeVisible();
+    const bar = page.locator('footer[data-fas-status-bar]');
+    expect((await bar.boundingBox())?.height).toBe(16);
+    const name = (await bar.locator('span').first().textContent())?.trim() ?? '';
+    expect(name).not.toBe('');
+    await expect(page.locator('header')).not.toContainText(name);
+    await expect(bar.getByRole('button', { name: 'Save to home screen' })).toBeVisible();
+  });
+
+  test(`${connected ? 'connected apps keep Profile sign-in' : 'standalone apps get Settings without sign-in'}`, async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const label = connected ? 'Profile' : 'Settings';
+    await page.locator(`header a[aria-label="${label}"]`).click();
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Dark', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toHaveCount(
+      connected ? 1 : 0,
+    );
+  });
+});
+
 async function openMenu(page: Page) {
   const menu = page.getByRole('button', { name: 'Menu', exact: true });
   if (await menu.isVisible()) await menu.click();
@@ -555,7 +625,7 @@ test('query and hash navigation keeps the current screen after Profile return (#
       'const NAV: NavItem[] = [',
       'const NAV: NavItem[] = [{ label: "Notes", href: "/notes?sort=recent#saved", title: "Notes" }, ',
     )
-    .replace('{ "/": Home }', '{ "/": Home, "/notes": () => <PageHeader title="Notes" /> }');
+    .replace('{ "/": Home, ', '{ "/": Home, "/notes": () => <PageHeader title="Notes" />, ');
   try {
     await writeFile(appFile, instrumented);
     await expect

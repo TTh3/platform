@@ -69,15 +69,21 @@ test('produced artifact renders navigation and persists a real theme change', as
   await expect(page.getByRole('status', { name: 'Task count' })).toHaveText('0');
   await page.getByRole('button', { name: 'Add task', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Task count' })).toHaveText('1');
-  await page.locator('header a[aria-label="Profile"]').click();
-  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+  // Standalone apps have no sign-in: the same route is Settings (#885).
+  const account = connected ? 'Profile' : 'Settings';
+  await page.locator(`header a[aria-label="${account}"]`).click();
+  await expect(page.getByRole('heading', { name: account, exact: true })).toBeVisible();
   // About lives at the bottom of Profile with the store listing link (#722).
   await expect(page.getByRole('link', { name: /on FreeAppStore$/ })).toHaveAttribute(
     'href',
     /^https:\/\/freeappstore\.online\/apps\//,
   );
-  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toHaveCount(
+    connected ? 1 : 0,
+  );
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(
+    connected ? 1 : 0,
+  );
   if (connected) {
     await page.getByRole('link', { name: 'Close profile', exact: true }).click();
     const homeMenu = page.getByRole('button', { name: 'Menu', exact: true });
