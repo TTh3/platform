@@ -1,4 +1,4 @@
-/* Local shortcuts (#862). Store IDs only; URLs always come from the published catalogue. */
+/* Local shortcuts (#862, #882). Store IDs only; URLs always come from the published catalogue. */
 (function (root) {
   'use strict';
   var KEY = 'fas:quick-access:v1';
@@ -42,7 +42,6 @@
   var document = root.document;
   var storage = { getItem: function (key) { return root.localStorage.getItem(key); }, setItem: function (key, value) { root.localStorage.setItem(key, value); } };
   var store = createStore(storage), apps = new Map(), controls = [];
-  var section = document.getElementById('quick-access');
   function appData(element) {
     var id = element.dataset.id, name = element.dataset.name;
     var link = element.querySelector('a.app-cta');
@@ -73,39 +72,13 @@
     var host = el.querySelector('.app-body') || el.querySelector('.preview-actions');
     if (host) host.appendChild(star(app));
   });
-  var staticControls = controls.slice();
+  // The storefront's Favourites / Recently used filters (#882) ask which apps are in each list.
+  root.FasShortcuts.has = function (list, id) {
+    var state = store.snapshot();
+    return (list === 'favourites' ? state.favourites : state.recent).includes(id);
+  };
   function render() {
     var state = store.snapshot();
-    controls = staticControls.slice();
-    if (section) {
-      section.replaceChildren();
-      section.appendChild(make('h2', 'Quick access'));
-      var note = make('p', state.persistent ? 'Your favourites and recently opened apps stay in this browser.' : 'Browser storage is unavailable. Shortcuts are kept only until this page closes.', 'meta');
-      note.setAttribute('role', 'status'); section.appendChild(note);
-      var favourites = state.favourites.map(function (id) { return apps.get(id); }).filter(Boolean);
-      var recent = state.recent.filter(function (id) { return !state.favourites.includes(id); }).map(function (id) { return apps.get(id); }).filter(Boolean).slice(0, 6);
-      function group(title, items) {
-        if (!items.length) return;
-        section.appendChild(make('h3', title));
-        var list = make('ul', '', 'shortcut-grid');
-        items.forEach(function (app) {
-          var item = make('li', '', 'shortcut-item');
-          var link = make('a', '', 'shortcut-open');
-          link.href = app.url; link.target = '_blank'; link.rel = 'noopener'; link.dataset.openApp = app.id;
-          link.setAttribute('aria-label', 'Open ' + app.name);
-          var icon = make('span', app.icon, 'shortcut-icon'); icon.setAttribute('aria-hidden', 'true');
-          link.appendChild(icon); link.appendChild(make('span', app.name));
-          item.appendChild(link); item.appendChild(star(app)); list.appendChild(item);
-        });
-        section.appendChild(list);
-      }
-      group('Favourites', favourites); group('Recently used', recent);
-      if (!favourites.length && !recent.length) section.appendChild(make('p', 'Star an app to keep it here. Apps you open appear here automatically.'));
-      if (state.recent.length) {
-        var clear = make('button', 'Clear recently used', 'app-btn-secondary'); clear.type = 'button';
-        clear.addEventListener('click', function () { store.clearRecent(); render(); }); section.appendChild(clear);
-      }
-    }
     controls.forEach(function (control) {
       var on = state.favourites.includes(control.app.id);
       control.button.textContent = on ? '★' : '☆';
@@ -124,23 +97,13 @@
       var id = target.dataset.favouriteId;
       if (apps.has(id)) {
         store.toggle(id); render();
-        // A shortcut may move between lists after toggling. Keep keyboard focus on its control.
-        if (target.isConnected) target.focus({ preventScroll: true });
-        else {
-          var next = controls.find(function (c) { return c.app.id === id && section && section.contains(c.button); }) || controls.find(function (c) { return c.app.id === id; });
-          if (next) next.button.focus({ preventScroll: true });
-        }
       }
       return;
     }
     var link = e.target.closest && e.target.closest('a');
     if (!link) return;
     var app = Array.from(apps.values()).find(function (a) { return a.url === link.href; });
-    if (app) {
-      store.opened(app.id);
-      // Keep the clicked link in the document until its default navigation has happened.
-      root.setTimeout(render, 0);
-    }
+    if (app) store.opened(app.id);
   }, true);
   root.addEventListener('storage', function (e) { if (e.key === KEY || e.key === null) { store.reload(); render(); } });
   render();

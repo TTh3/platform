@@ -27,6 +27,16 @@
   }
   window.__fasUpdateAppsCount = updateAppsCount;
 
+  // "favourites" / "recent" are browser-local lists kept by quick-access.js (#882).
+  function categoryMatch(card, active) {
+    if (active === 'all') return true;
+    if (active === 'favourites' || active === 'recent') {
+      return !!window.FasShortcuts && window.FasShortcuts.has(active, card.dataset.id);
+    }
+    return (card.getAttribute('data-category') || '').toLowerCase() === active.toLowerCase();
+  }
+  window.__fasCategoryMatch = categoryMatch;
+
   // ---------- Category filter ----------
   (function () {
     var filterBar = document.getElementById('categoryFilter');
@@ -46,8 +56,7 @@
       var cards = document.querySelectorAll('#apps-grid .app-card');
       var shown = 0;
       cards.forEach(function (card) {
-        var cat = (card.getAttribute('data-category') || '').toLowerCase();
-        var match = activeCategory === 'all' || cat === activeCategory.toLowerCase();
+        var match = categoryMatch(card, activeCategory);
         var searchHidden = card.dataset.searchHidden === '1';
         card.hidden = !match || searchHidden;
         if (!card.hidden) shown++;

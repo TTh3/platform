@@ -93,6 +93,11 @@
     return a;
   }
 
+  function categoryMatch(el, activeCat) {
+    if (typeof window.__fasCategoryMatch === 'function') return window.__fasCategoryMatch(el, activeCat);
+    return activeCat === 'all';
+  }
+
   function applyQuery(q) {
     const needle = q.trim().toLowerCase();
     const activeCat = (typeof window.__fasActiveCategory === 'function')
@@ -101,8 +106,7 @@
 
     if (needle === '') {
       for (const { el } of localHaystacks) {
-        const cat = (el.getAttribute('data-category') || '').toLowerCase();
-        const catMatch = activeCat === 'all' || cat === activeCat.toLowerCase();
+        const catMatch = categoryMatch(el, activeCat);
         el.hidden = !catMatch;
         el.dataset.searchHidden = '0';
         if (!el.hidden) localShown++;
@@ -116,8 +120,7 @@
 
     for (const { el, hay } of localHaystacks) {
       const textMatch = hay.includes(needle);
-      const cat = (el.getAttribute('data-category') || '').toLowerCase();
-      const catMatch = activeCat === 'all' || cat === activeCat.toLowerCase();
+      const catMatch = categoryMatch(el, activeCat);
       const match = textMatch && catMatch;
       el.hidden = !match;
       el.dataset.searchHidden = textMatch ? '0' : '1';

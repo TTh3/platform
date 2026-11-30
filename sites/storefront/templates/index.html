@@ -72,7 +72,6 @@
 
   <main class="container">
     <h1 class="sr-only">FreeAppStore: free everyday web apps</h1>
-    <section id="quick-access" class="quick-access" aria-label="Quick access"></section>
     <section class="apps-section" id="apps">
       <div class="apps-toolbar">
         <div class="input-wrap" id="searchInputWrap">
@@ -88,6 +87,8 @@
         </div>
         <div class="filter-bar" id="categoryFilter" role="toolbar" aria-label="Filter by category">
           <button class="filter-btn active" type="button" data-category="all" aria-pressed="true">All</button>
+          <button class="filter-btn" type="button" data-category="favourites" aria-pressed="false">★ Favourites</button>
+          <button class="filter-btn" type="button" data-category="recent" aria-pressed="false">Recently used</button>
           {{CATEGORY_FILTERS}}
         </div>
         <div class="filter-bar" id="sortBar" role="toolbar" aria-label="Sort apps">
