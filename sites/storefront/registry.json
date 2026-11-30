@@ -3510,7 +3510,12 @@
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-11-26T01:49:27.815Z",
       "creatorGithub": "serge-ivo",
-      "permissions": []
+      "permissions": [
+        {
+          "name": "microphone",
+          "reason": "Optional hands-free mode: listens for a spoken command word (Next, Again, Back, Stop) after each practice pause. Off by default; nothing is stored."
+        }
+      ]
     },
     {
       "id": "dialogue",
