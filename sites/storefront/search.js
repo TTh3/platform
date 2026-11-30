@@ -93,41 +93,14 @@
     return a;
   }
 
-  function categoryMatch(el, activeCat) {
-    if (typeof window.__fasCategoryMatch === 'function') return window.__fasCategoryMatch(el, activeCat);
-    return activeCat === 'all';
-  }
-
+  // Search marks which cards match the text; storefront.js combines that with
+  // the active category and owns hiding, the empty message and the count.
   function applyQuery(q) {
     const needle = q.trim().toLowerCase();
-    const activeCat = (typeof window.__fasActiveCategory === 'function')
-      ? window.__fasActiveCategory() : 'all';
-    let localShown = 0;
-
-    if (needle === '') {
-      for (const { el } of localHaystacks) {
-        const catMatch = categoryMatch(el, activeCat);
-        el.hidden = !catMatch;
-        el.dataset.searchHidden = '0';
-        if (!el.hidden) localShown++;
-      }
-      emptyMsg.hidden = localShown > 0;
-      if (typeof window.__fasUpdateAppsCount === 'function') window.__fasUpdateAppsCount(localShown);
-      crossSection.hidden = true;
-      crossGrid.innerHTML = '';
-      return;
-    }
-
     for (const { el, hay } of localHaystacks) {
-      const textMatch = hay.includes(needle);
-      const catMatch = categoryMatch(el, activeCat);
-      const match = textMatch && catMatch;
-      el.hidden = !match;
-      el.dataset.searchHidden = textMatch ? '0' : '1';
-      if (match) localShown++;
+      el.dataset.searchHidden = needle && !hay.includes(needle) ? '1' : '0';
     }
-    emptyMsg.hidden = localShown > 0;
-    if (typeof window.__fasUpdateAppsCount === 'function') window.__fasUpdateAppsCount(localShown);
+    if (typeof window.__fasApplyFilter === 'function') window.__fasApplyFilter();
 
     crossGrid.innerHTML = '';
     let crossShown = 0;

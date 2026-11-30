@@ -83,7 +83,9 @@ test("quality dashboard disposes the prior message listener and timeout before a
 });
 
 test("search and category filtering update the visible result count", () => {
-  assert.match(searchSource, /__fasUpdateAppsCount\(localShown\)/, "search should publish its filtered count");
+  // Search re-applies the shared filter, which publishes the count (#885 refactor).
+  assert.match(searchSource, /window\.__fasApplyFilter\(\)/, "search should re-apply the filter that publishes its count");
+  assert.match(storefrontSource, /window\.__fasApplyFilter = applyFilter/, "storefront should expose the counting filter");
   assert.match(storefrontSource, /function updateAppsCount\(shown\)/, "storefront should own count rendering");
   assert.match(storefrontSource, /updateAppsCount\(shown\)/, "category filtering should publish its filtered count");
 });

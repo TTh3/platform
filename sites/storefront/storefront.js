@@ -25,7 +25,6 @@
     var total = grid.querySelectorAll('.app-card').length;
     count.textContent = shown === total ? total + ' apps' : shown + ' of ' + total + ' apps';
   }
-  window.__fasUpdateAppsCount = updateAppsCount;
 
   // "favourites" / "recent" are browser-local lists kept by quick-access.js (#882).
   function categoryMatch(card, active) {
@@ -35,7 +34,6 @@
     }
     return (card.getAttribute('data-category') || '').toLowerCase() === active.toLowerCase();
   }
-  window.__fasCategoryMatch = categoryMatch;
 
   // ---------- Category filter ----------
   (function () {
@@ -76,13 +74,10 @@
       }
       updateAppsCount(shown);
     }
-    // quick-access.js calls this when the favourites or recent lists change (#884).
-    window.__fasApplyFilter = function () {
-      if (activeCategory === 'favourites' || activeCategory === 'recent') applyFilter();
-    };
-
-    window.__fasActiveCategory = function () { return activeCategory; };
-    updateAppsCount(document.querySelectorAll('#apps-grid .app-card:not([hidden])').length);
+    // search.js (after typing) and quick-access.js (when favourites or recent
+    // change) re-apply the filter. The first run picks up a ?q= search.js already marked.
+    window.__fasApplyFilter = applyFilter;
+    applyFilter();
   })();
 
   // ---------- Sort ----------
