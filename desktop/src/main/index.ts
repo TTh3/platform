@@ -63,6 +63,7 @@ import { loadToken, regenerateToken } from './token.js';
 import { type TrayContributeMode, trayMenu, trayStatus } from './tray.js';
 import { Updates } from './updates.js';
 import { loadBuildInfo, releaseNotesUrl, versionLabel } from './version.js';
+import { packageById } from './voices.js';
 
 // Tests and side-by-side dev runs use their own profile and port.
 const userDataOverride = process.env.FAS_DESKTOP_USER_DATA;
@@ -637,15 +638,20 @@ let pairError: string | null = null;
 /** The hidden window that hosts the model worker; created when Contribute first needs it. */
 let engineWindow: BrowserWindow | null = null;
 let engineReady: Promise<Engine> | null = null;
-const modelDir = () => join(app.getPath('userData'), 'kokoro');
+/** Where voice package `id` installs (`voices.ts`); Kokoro v1.0 keeps `kokoro`, where it was first installed. */
+const modelDir = (id: string) => join(app.getPath('userData'), packageById(id).dir);
 // Dev builds can download the model from elsewhere (the e2e test's stand-in)
 const modelSource = (dev && process.env.FAS_DEV_MODEL_URL) || undefined;
 /** The TTS utility process (`tts.ts`): sherpa-onnx and the model's install, off the main thread. */
 const tts = new TtsProcess(
   () =>
-    utilityProcess.fork(fileURLToPath(new URL('./tts.js', import.meta.url)), [modelDir()], {
-      serviceName: 'FreeAppStore Contribute',
-    }) as unknown as TtsPort,
+    utilityProcess.fork(
+      fileURLToPath(new URL('./tts.js', import.meta.url)),
+      [app.getPath('userData')],
+      {
+        serviceName: 'FreeAppStore Contribute',
+      },
+    ) as unknown as TtsPort,
 );
 const encoders = new EncoderRelay((message) => {
   const contents = engineWindowContents();
@@ -671,24 +677,24 @@ const contribute = new Contribute(
       speedLimit,
       inUse: powerMonitor.getSystemIdleState(IDLE_SECONDS) === 'active',
     }),
-    modelReady: () => modelInstalled(modelDir()),
-    installModel: (progress) => tts.install(progress, modelSource),
+    modelReady: (id) => modelInstalled(modelDir(id)),
+    installModel: (id, progress) => tts.install(id, progress, modelSource),
     engine: () => {
       engineWindowContents();
       return engineReady!;
     },
     createRunner: (encoder, rest) =>
       new NativeRunner({
-        say: (text, sid, speed, mandarin) =>
-          tts.say(text, sid, speed, mandarin, cpuThreads(settings.contributeWhen.cpu)),
+        say: (pkg, text, sid, speed, mandarin) =>
+          tts.say(pkg, text, sid, speed, mandarin, cpuThreads(settings.contributeWhen.cpu)),
         encode: (rate) => encoders.start(rate),
         bitrate: encoder.bitrate ?? 32_000,
         dispose: () => tts.close(),
         rest,
       }),
-    deleteModel: async () => {
+    deleteModel: async (id) => {
       tts.close();
-      await rm(modelDir(), { recursive: true, force: true });
+      await rm(modelDir(id), { recursive: true, force: true });
     },
     signedOut,
     changed: () => pushState(),
@@ -999,11 +1005,11 @@ ipcMain.handle('home:contribute-when', (event, changes: unknown) => {
   saveContribute({ contributeWhen: contributeWhen({ ...settings.contributeWhen, ...changes }) });
   contribute.wake();
 });
-ipcMain.handle('home:contribute-download', (event) => {
-  if (fromHome(event) && deviceToken) void contribute.downloadModel();
+ipcMain.handle('home:contribute-download', (event, id: string) => {
+  if (fromHome(event) && deviceToken) void contribute.downloadModel(packageById(id).id);
 });
-ipcMain.handle('home:contribute-delete-model', async (event) => {
-  if (fromHome(event) && deviceToken) await contribute.deleteModel();
+ipcMain.handle('home:contribute-delete-model', async (event, id: string) => {
+  if (fromHome(event) && deviceToken) await contribute.deleteModel(packageById(id).id);
 });
 ipcMain.handle('home:contribute-backlog', async (event, filters: BacklogFilters = {}) => {
   if (!fromHome(event) || !accountVerified || !deviceToken)

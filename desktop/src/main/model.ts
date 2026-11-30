@@ -6,23 +6,13 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import * as tar from 'tar';
 import bz2 from 'unbzip2-stream';
+import { spaceNeeded, type VoicePackage } from './voices.js';
 
 /**
- * Kokoro v1.0 (82M, multi-language) as packaged for sherpa-onnx, the phones' package (android
- * `KokoroModel`, #731): downloaded on request from the pinned sherpa-onnx release asset, checked
- * against its pinned SHA-256 before anything is unpacked, and kept in userData until deleted.
+ * A voice package (`voices.ts`, a catalogue model) as packaged for sherpa-onnx, the phones' package
+ * (android `KokoroModel`, #731): downloaded on request from its pinned sherpa-onnx release asset,
+ * checked against its pinned SHA-256 before anything is unpacked, and kept in userData until deleted.
  */
-export const MODEL_URL =
-  'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2';
-export const MODEL_SHA256 = '60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4';
-export const MODEL_DOWNLOAD_BYTES = 349_886_476;
-export const MODEL_INSTALLED_BYTES = 401_239_297;
-/** Free storage a download waits for (#792): the archive and the unpacked model side by side, and 1 GB left over. */
-export const MODEL_SPACE_NEEDED = MODEL_DOWNLOAD_BYTES + MODEL_INSTALLED_BYTES + 1_000_000_000;
-/** The folder the archive unpacks into, under the model's directory. */
-export const MODEL_ROOT = 'kokoro-multi-lang-v1_0';
-/** Mandarin text normalisers in the package: dates, phone numbers, then other numbers read as Chinese. */
-export const MANDARIN_RULES = ['date-zh.fst', 'phone-zh.fst', 'number-zh.fst'];
 
 const MARKER = 'installed';
 
@@ -56,22 +46,24 @@ function counter(total: number, stage: 'download' | 'unpack', report: InstallPro
 }
 
 /**
- * Downloads, verifies and unpacks the model into `dir` unless it is there. Only regular files and
+ * Downloads, verifies and unpacks `pkg` into `dir` unless it is there. Only regular files and
  * directories are unpacked, each inside `dir` (node-tar refuses paths that leave it). Anything
  * that fails leaves nothing behind. Refused, with nothing downloaded, while `free` storage (of
- * `dir`'s parent) is under MODEL_SPACE_NEEDED.
+ * `dir`'s parent) is under `spaceNeeded(pkg)`.
  */
 export async function installModel(
   dir: string,
+  pkg: VoicePackage,
   progress: InstallProgress,
-  source = MODEL_URL,
-  sha256 = MODEL_SHA256,
+  source = pkg.url,
+  sha256 = pkg.sha256,
   free = freeBytes(dirname(dir)),
 ): Promise<void> {
   if (modelInstalled(dir)) return;
-  if (free !== null && free < MODEL_SPACE_NEEDED)
+  const needed = spaceNeeded(pkg);
+  if (free !== null && free < needed)
     throw new Error(
-      `Not enough free storage for the voice model. It needs ${Math.floor(MODEL_SPACE_NEEDED / 1e6)} MB free, so 1 GB is left after it installs.`,
+      `Not enough free storage for the voice model. It needs ${Math.floor(needed / 1e6)} MB free, so 1 GB is left after it installs.`,
     );
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -81,7 +73,7 @@ export async function installModel(
     if (!response.ok || !response.body)
       throw new Error(`The voice model didn't download (HTTP ${response.status}).`);
     const hash = createHash('sha256');
-    const downloaded = counter(MODEL_DOWNLOAD_BYTES, 'download', progress);
+    const downloaded = counter(pkg.downloadBytes, 'download', progress);
     let size = 0;
     await pipeline(
       Readable.fromWeb(response.body as import('node:stream/web').ReadableStream),

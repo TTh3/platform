@@ -65,15 +65,16 @@ export class TtsProcess {
     else request?.reject(new Error(m.message));
   }
 
-  /** Downloads, verifies and unpacks the model (`model.ts`) in the process. */
-  install(progress: InstallProgress, source?: string): Promise<void> {
+  /** Downloads, verifies and unpacks voice package `pkg` (`model.ts`) in the process. */
+  install(pkg: string, progress: InstallProgress, source?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       this.installing = { progress, resolve, reject };
-      this.started().postMessage({ type: 'install', ...(source && { source }) });
+      this.started().postMessage({ type: 'install', pkg, ...(source && { source }) });
     });
   }
 
   say(
+    pkg: string,
     text: string,
     sid: number,
     speed: number,
@@ -83,7 +84,7 @@ export class TtsProcess {
     const id = ++this.ids;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.started().postMessage({ type: 'say', id, text, sid, speed, mandarin, threads });
+      this.started().postMessage({ type: 'say', id, pkg, text, sid, speed, mandarin, threads });
     });
   }
 

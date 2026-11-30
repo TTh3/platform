@@ -1,6 +1,5 @@
 import type { GenerationJob } from '@freeappstore/sdk';
 import {
-  KOKORO_MODEL,
   KokoroError,
   type KokoroProgress,
   type KokoroResult,
@@ -9,31 +8,21 @@ import {
   type KokoroStage,
   type KokoroWork,
 } from '@freeappstore/sdk/generation-kokoro';
+import { type VoicePackage, voicePackage } from './voices.js';
 
 /**
- * Kokoro v1.0 on the desktop as the phones run it (#837): sherpa-onnx's offline TTS with the
- * multi-language package (`model.ts`), in a utility process (`tts.ts`), CPU only. The same voices,
+ * Kokoro v1.0 (and the other catalogue voice packages, #886) on the desktop as the phones run it
+ * (#837): sherpa-onnx's offline TTS with the package (`model.ts`), in a utility process (`tts.ts`), CPU only. The same voices,
  * language rule (#812) and sentence splitting as android `Kokoro.kt` / `Generation.kt`, so a set
  * the phones take (Mandarin, Spanish) is taken here too. AAC encoding is the hidden window's
  * (WebCodecs); this module only drives both, a sentence at a time.
  */
 
-/** Speaker ids of the package's `voices.bin`, from the sherpa-onnx model docs (android `KokoroModel.VOICES`). */
-// biome-ignore format: ten speaker ids a row
-export const VOICES = [
-  'af_alloy', 'af_aoede', 'af_bella', 'af_heart', 'af_jessica', 'af_kore', 'af_nicole', 'af_nova', 'af_river', 'af_sarah',
-  'af_sky', 'am_adam', 'am_echo', 'am_eric', 'am_fenrir', 'am_liam', 'am_michael', 'am_onyx', 'am_puck', 'am_santa',
-  'bf_alice', 'bf_emma', 'bf_isabella', 'bf_lily', 'bm_daniel', 'bm_fable', 'bm_george', 'bm_lewis', 'ef_dora', 'em_alex',
-  'ff_siwis', 'hf_alpha', 'hf_beta', 'hm_omega', 'hm_psi', 'if_sara', 'im_nicola', 'jf_alpha', 'jf_gongitsune', 'jf_nezumi',
-  'jf_tebukuro', 'jm_kumo', 'pf_dora', 'pm_alex', 'pm_santa', 'zf_xiaobei', 'zf_xiaoni', 'zf_xiaoxiao', 'zf_xiaoyi', 'zm_yunjian',
-  'zm_yunxi', 'zm_yunxia', 'zm_yunyang', 'em_santa',
-];
-
 /** How a job is spoken: English, Spanish or Mandarin (#812). */
 export type Language = 'en' | 'es' | 'zh';
 export const LANGUAGES: Record<Language, string> = { en: 'English', es: 'Spanish', zh: 'Mandarin' };
-/** What this engine is, for Contribute and the In progress detail. */
-export const ENGINE = 'Kokoro v1.0 (sherpa-onnx, CPU)';
+/** What the engines are, for Contribute and the In progress detail. */
+export const ENGINE = 'sherpa-onnx, CPU';
 
 /**
  * How a job with `voice` from a set naming `tag` is spoken, or null (android `KokoroModel.language`).
@@ -54,6 +43,22 @@ export function kokoroLanguage(voice: string, tag: string | null | undefined): L
         ? primary
         : null;
   return named === byVoice ? named : null;
+}
+
+/**
+ * How a job with `voice` from a set naming `tag` is spoken by `pkg`, or null. Kokoro packages go
+ * by `kokoroLanguage` (`z…` voices are Mandarin, `a…`/`b…` English). MeloTTS has one voice that
+ * speaks Mandarin with English inside it: `zh` (also the default) or `en`.
+ */
+export function speechLanguage(
+  pkg: VoicePackage,
+  voice: string,
+  tag: string | null | undefined,
+): Language | null {
+  if (pkg.engine === 'kokoro') return kokoroLanguage(voice, tag);
+  if (tag === null || tag === undefined) return 'zh';
+  const primary = tag.split('-')[0]!.toLowerCase();
+  return primary === 'zh' || primary === 'en' ? primary : null;
 }
 
 const PARAGRAPH = /\S[\s\S]*?(?=\s*\n\s*\n|\s*$)/g;
@@ -113,22 +118,23 @@ const PARAGRAPH_PAUSE = 0.8;
 const MIN_SECONDS = 1;
 
 /**
- * Why this engine can't generate `work` exactly, or null when it can (the phones' rules): Kokoro
- * v1.0, `audio/mp4`, params `{ voice, speed? }` with a voice of the package and speed 0.5-2, and a
- * language it speaks with that voice. A claimed job (with `input`, and the encoder's `bitrate`) is
+ * Why this engine can't generate `work` exactly, or null when it can (the phones' rules): a model
+ * of the catalogue that has a voice package here (`voices.ts`), `audio/mp4`, params `{ voice,
+ * speed? }` with a voice of the package and speed 0.5-2, and a language it speaks with that voice.
+ * Whether the package is installed is the caller's to check. A claimed job (with `input`, and the encoder's `bitrate`) is
  * also checked for the likely size of its audio and of its sentence timings.
  */
 export function kokoroProblem(work: KokoroWork, bitrate?: number): string | null {
-  if (work.model !== KOKORO_MODEL.model || work.modelVersion !== KOKORO_MODEL.modelVersion)
-    return `model ${work.model} ${work.modelVersion}`;
+  const pkg = voicePackage(work.model, work.modelVersion);
+  if (!pkg) return `model ${work.model} ${work.modelVersion}`;
   if (!work.formats.includes(FORMAT)) return 'no audio/mp4 format';
   const unknown = Object.keys(work.params).filter((k) => k !== 'voice' && k !== 'speed');
   if (unknown.length) return `unknown params ${unknown.join(', ')}`;
   const { voice, speed = 1 } = work.params;
   if (typeof voice !== 'string' || !voice) return 'no voice';
-  if (!VOICES.includes(voice)) return `unknown voice ${voice}`;
+  if (!pkg.voices.includes(voice)) return `unknown voice ${voice}`;
   if (typeof speed !== 'number' || !(speed >= 0.5 && speed <= 2)) return 'speed must be 0.5-2';
-  const language = kokoroLanguage(voice, work.language);
+  const language = speechLanguage(pkg, voice, work.language);
   if (!language) return `language ${work.language} with voice ${voice}`;
   if (!work.input || !bitrate) return null;
   const { text } = work.input;
@@ -147,8 +153,8 @@ export interface Speech {
 }
 
 export interface NativeRunnerOptions {
-  /** Speaks one sentence (`tts.ts`); Mandarin gets its own engine with the number and date rules. */
-  say(text: string, sid: number, speed: number, mandarin: boolean): Promise<Speech>;
+  /** Speaks one sentence with voice package `pkg` (`tts.ts`); Mandarin gets its own engine with the number and date rules. */
+  say(pkg: string, text: string, sid: number, speed: number, mandarin: boolean): Promise<Speech>;
   /** Starts an AAC encoding of mono samples at `sampleRate` (the hidden window). */
   encode(sampleRate: number): Encoding;
   /** The encoder's bitrate, for the size estimate. */
@@ -196,7 +202,8 @@ export class NativeRunner {
     if (problem) throw new KokoroSkip(job, problem);
     if (signal?.aborted) throw signal.reason;
     const { voice, speed = 1 } = job.params as { voice: string; speed?: number };
-    const language = kokoroLanguage(voice, job.language)!;
+    const pkg = voicePackage(job.model, job.modelVersion)!;
+    const language = speechLanguage(pkg, voice, job.language)!;
     const text = job.input.text;
     const parts = sentences(text, language);
     // Before `contribute` extends the lease, its expiry is 15 minutes after the claim
@@ -216,7 +223,13 @@ export class NativeRunner {
         let t = Date.now();
         stage = 'synth';
         const speech = await unlessAborted(
-          this.opts.say(text.slice(start, end), VOICES.indexOf(voice), speed, language === 'zh'),
+          this.opts.say(
+            pkg.id,
+            text.slice(start, end),
+            pkg.voices.indexOf(voice),
+            speed,
+            language === 'zh',
+          ),
           signal,
         );
         const sentenceMs = Date.now() - t - speech.loadMs;

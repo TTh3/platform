@@ -137,8 +137,9 @@ declare global {
         setMode(mode: ContributeMode): Promise<void>;
         /** Changes some of the conditions; the rest stay. */
         setWhen(changes: Partial<ContributeWhen>): Promise<void>;
-        downloadModel(): Promise<void>;
-        deleteModel(): Promise<void>;
+        /** Downloads a voice package by its `model@version` id (`ContributeModel.id`). */
+        downloadModel(id: string): Promise<void>;
+        deleteModel(id: string): Promise<void>;
         refresh(): Promise<void>;
         /** This computer's attempts, newest first (#827). */
         history(): Promise<HistoryItem[]>;

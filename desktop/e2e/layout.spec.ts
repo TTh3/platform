@@ -125,14 +125,18 @@ async function prepare(page: Page) {
         skipped: 0,
         failed: 0,
         historyVersion: 0,
-        model: {
-          engine: 'Kokoro',
-          languages: 'English, Spanish and Mandarin',
-          bytes: 350000000,
-          ready: true,
-          loading: null,
-          stage: 'download',
-        },
+        engine: 'sherpa-onnx, CPU',
+        models: [
+          {
+            id: 'kokoro@v1.0',
+            name: 'Kokoro v1.0',
+            languages: 'English, Spanish and Mandarin',
+            bytes: 350000000,
+            ready: true,
+            loading: null,
+            stage: 'download',
+          },
+        ],
         when: {
           onBattery: false,
           minBattery: 40,

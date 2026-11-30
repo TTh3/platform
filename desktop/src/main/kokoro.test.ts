@@ -1,6 +1,15 @@
 import { KokoroError, KokoroSkip, kokoroEndReason } from '@freeappstore/sdk/generation-kokoro';
 import { describe, expect, it } from 'vitest';
-import { kokoroLanguage, kokoroProblem, NativeRunner, sentences, VOICES } from './kokoro.js';
+import {
+  kokoroLanguage,
+  kokoroProblem,
+  NativeRunner,
+  sentences,
+  speechLanguage,
+} from './kokoro.js';
+import { voicePackage } from './voices.js';
+
+const VOICES = voicePackage('kokoro', 'v1.0')!.voices;
 
 const work = (params: Record<string, unknown>, language: string | null = null) => ({
   model: 'kokoro',
@@ -16,6 +25,7 @@ const job = (text: string, voice: string, language: string | null = null) => ({
   setId: 's1',
   key: 'k',
   input: { text },
+  catalogue: null,
   leaseToken: 'l',
   leaseExpiresAt: Date.now() + 15 * 60_000,
 });
@@ -54,8 +64,8 @@ describe('the phones’ rules (#812, #837)', () => {
     expect(kokoroProblem({ ...work({ voice: 'af_heart' }), formats: ['audio/ogg' as const] })).toBe(
       'no audio/mp4 format',
     );
-    expect(kokoroProblem({ ...work({ voice: 'af_heart' }), modelVersion: 'v1.1' })).toBe(
-      'model kokoro v1.1',
+    expect(kokoroProblem({ ...work({ voice: 'af_heart' }), modelVersion: 'v9' })).toBe(
+      'model kokoro v9',
     );
     const long = { ...job('字'.repeat(10_000), 'zf_xiaobei', 'zh'), maxBytes: 1_000_000 };
     expect(kokoroProblem(long, 32_000)).toBe('audio would exceed maxBytes');
@@ -83,6 +93,70 @@ describe('the phones’ rules (#812, #837)', () => {
   });
 });
 
+describe('the catalogue’s other voice packages (#886)', () => {
+  const melo = { ...work({ voice: 'melo' }), model: 'melotts', modelVersion: 'zh_en' };
+  const v11 = { ...work({ voice: 'zf_001' }), modelVersion: 'v1.1-zh' };
+
+  it('runs Kokoro v1.1-zh with its own voices, speaker ids and languages', () => {
+    const pkg = voicePackage('kokoro', 'v1.1-zh')!;
+    expect(pkg.voices).toHaveLength(103);
+    expect([
+      pkg.voices.indexOf('af_maple'),
+      pkg.voices.indexOf('zf_001'),
+      pkg.voices.at(-1),
+    ]).toEqual([0, 3, 'zm_100']);
+    expect(kokoroProblem({ ...v11, language: 'zh-Hans' })).toBeNull();
+    expect(kokoroProblem({ ...v11, params: { voice: 'af_maple' }, language: 'en' })).toBeNull();
+    // A v1.0 voice is not in v1.1-zh, nor is Spanish
+    expect(kokoroProblem({ ...v11, params: { voice: 'af_heart' } })).toBe('unknown voice af_heart');
+    expect(kokoroProblem({ ...v11, params: { voice: 'ef_dora' } })).toBe('unknown voice ef_dora');
+  });
+
+  it('runs MeloTTS with its one voice, in Mandarin (the default) or English', () => {
+    expect(kokoroProblem(melo)).toBeNull();
+    expect(kokoroProblem({ ...melo, language: 'zh-Hans' })).toBeNull();
+    expect(kokoroProblem({ ...melo, language: 'en' })).toBeNull();
+    expect(kokoroProblem({ ...melo, language: 'es' })).toBe('language es with voice melo');
+    expect(kokoroProblem({ ...melo, params: { voice: 'af_heart' } })).toBe(
+      'unknown voice af_heart',
+    );
+    expect(speechLanguage(voicePackage('melotts', 'zh_en')!, 'melo', null)).toBe('zh');
+  });
+
+  it('has no runner for Piper, which sherpa-onnx 2.x cannot phonemize (#878)', () => {
+    expect(
+      kokoroProblem({
+        ...work({ voice: 'denis' }, 'ru'),
+        model: 'piper',
+        modelVersion: 'ru_RU-denis-medium',
+      }),
+    ).toBe('model piper ru_RU-denis-medium');
+  });
+
+  it('speaks a job with the package it names and that package’s speaker id', async () => {
+    const calls: unknown[] = [];
+    const native = new NativeRunner({
+      say: async (pkg, text, sid, _speed, mandarin) => {
+        calls.push([pkg, text, sid, mandarin]);
+        return { samples: new Float32Array(44_100), sampleRate: 44_100, loadMs: 0 };
+      },
+      encode: () => ({ write: () => {}, finish: async () => new Uint8Array(4), cancel: () => {} }),
+      bitrate: 32_000,
+      dispose: () => {},
+    });
+    await native.generate({
+      ...job('你好。', 'melo', 'zh'),
+      model: 'melotts',
+      modelVersion: 'zh_en',
+    });
+    await native.generate({ ...job('你好。', 'zm_100', 'zh'), modelVersion: 'v1.1-zh' });
+    expect(calls).toEqual([
+      ['melotts@zh_en', '你好。', 0, true],
+      ['kokoro@v1.1-zh', '你好。', 102, true],
+    ]);
+  });
+});
+
 describe('NativeRunner', () => {
   /** Speaks `seconds` of samples a sentence; records what the encoder got. */
   function runner(seconds = 1, rest?: (ms: number) => number) {
@@ -90,7 +164,7 @@ describe('NativeRunner', () => {
     const written: number[] = [];
     const events: string[] = [];
     const native = new NativeRunner({
-      say: async (text, _sid, _speed, mandarin) => {
+      say: async (_pkg, text, _sid, _speed, mandarin) => {
         said.push({ text, mandarin });
         return { samples: new Float32Array(24_000 * seconds), sampleRate: 24_000, loadMs: 0 };
       },

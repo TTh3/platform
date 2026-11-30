@@ -16,8 +16,8 @@ importers:
         specifier: 0.4.123
         version: 0.4.123
       '@freeappstore/sdk':
-        specifier: ^0.21.22
-        version: 0.21.22(kokoro-js@1.2.1(@types/node@22.20.7))(mp4-muxer@5.2.2)(react@19.3.1)
+        specifier: ^0.21.27
+        version: 0.21.27(kokoro-js@1.2.1(@types/node@22.20.7))(mp4-muxer@5.2.2)(react@19.3.1)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -244,8 +244,8 @@ packages:
     resolution: {integrity: sha512-tRCpcHd0ExNzKwZ4mIVLJtDcRsOD8tBaEEZZ26ZOkuey6Y6mDQHWDV1cd1/bg++KjayeO4Mou/48Qdh1oF+JXg==}
     engines: {node: '>=22'}
 
-  '@freeappstore/sdk@0.21.22':
-    resolution: {integrity: sha512-SFI5SOdBuRzSua2I4wo+KDZUx+fD35Ed2qhQyE3dTMkekCMF0e1mkXFYeJxnMEcGxgQ8WeiONYmrZGgcoHf4sw==}
+  '@freeappstore/sdk@0.21.27':
+    resolution: {integrity: sha512-1ShIy8+z0amU2EtULmmsn7bxyGoOCnX5xwI5NqTBuTuswPI7EVkQPH/5rg8AH8JfiANnUqKTThwdwcVhfFUj0w==}
     peerDependencies:
       kokoro-js: ^1.2.1
       mp4-muxer: ^5.2.2
@@ -2593,7 +2593,7 @@ snapshots:
 
   '@freeappstore/quality@0.1.7': {}
 
-  '@freeappstore/sdk@0.21.22(kokoro-js@1.2.1(@types/node@22.20.7))(mp4-muxer@5.2.2)(react@19.3.1)':
+  '@freeappstore/sdk@0.21.27(kokoro-js@1.2.1(@types/node@22.20.7))(mp4-muxer@5.2.2)(react@19.3.1)':
     dependencies:
       idb: 8.0.4
     optionalDependencies:

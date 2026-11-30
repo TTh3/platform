@@ -5,6 +5,7 @@ import {
   type GenerationEndReason,
   type GenerationJob,
   type GenerationOpenApp,
+  type GenerationOpenSet,
   type GenerationReport,
 } from '@freeappstore/sdk';
 import {
@@ -28,8 +29,9 @@ import {
 } from './conditions.js';
 import { API_ORIGIN, clientHeaders } from './device.js';
 import { type HistoryItem, TEXT_CHARS } from './history.js';
-import { ENGINE, kokoroProblem, LANGUAGES, type NativeRunner } from './kokoro.js';
-import { freeBytes, type InstallProgress, MODEL_DOWNLOAD_BYTES } from './model.js';
+import { ENGINE, kokoroProblem, type NativeRunner } from './kokoro.js';
+import { freeBytes, type InstallProgress } from './model.js';
+import { VOICE_PACKAGES, type VoicePackage, voicePackage } from './voices.js';
 
 /**
  * Contribute on the desktop (#826): this computer generates community jobs (narration) for the
@@ -73,15 +75,15 @@ export interface ContributeHost {
   when(): ContributeWhen;
   /** Power, heat and use of this computer now. */
   machine(): Omit<Machine, 'minuteOfDay' | 'jobsToday' | 'msToday'>;
-  /** The model package is downloaded and unpacked (`model.ts`). */
-  modelReady(): boolean;
+  /** Voice package `pkg` (`voices.ts`) is downloaded and unpacked (`model.ts`). */
+  modelReady(pkg: string): boolean;
   /** Downloads, verifies and unpacks it, off the main thread. */
-  installModel(progress: InstallProgress): Promise<void>;
+  installModel(pkg: string, progress: InstallProgress): Promise<void>;
   /** The hidden window's encoder, waiting for it to load. */
   engine(): Promise<Engine>;
   /** A runner with the TTS process and the hidden window's encoder, resting `rest(ms)` after each sentence. */
   createRunner(encoder: EncoderConfig, rest: (ms: number) => number): NativeRunner;
-  deleteModel(): Promise<void>;
+  deleteModel(pkg: string): Promise<void>;
   /** The device credential was refused (expired or revoked). */
   signedOut(): void;
   changed(): void;
@@ -99,8 +101,31 @@ export interface ContributeHost {
 /** How many of the latest jobs Copy diagnostics includes (#813). */
 export const DIAGNOSTIC_JOBS = 50;
 
-/** The engine Contribute shows (#837). */
-export const MODEL_INFO = { engine: ENGINE, languages: Object.values(LANGUAGES).join(', ') };
+/** One voice package as Contribute shows it (#837, #886): what it is, its size, and whether it is installed. */
+export interface ContributeModel {
+  /** `model@version` (`VoicePackage.id`). */
+  id: string;
+  name: string;
+  languages: string;
+  bytes: number;
+  ready: boolean;
+  /** Downloading or unpacking, 0-1; null when neither. */
+  loading: number | null;
+  stage: 'download' | 'unpack';
+}
+
+const modelInfo = (
+  pkg: VoicePackage,
+  host: Pick<ContributeHost, 'modelReady'>,
+): ContributeModel => ({
+  id: pkg.id,
+  name: pkg.name,
+  languages: pkg.languages,
+  bytes: pkg.downloadBytes,
+  ready: host.modelReady(pkg.id),
+  loading: null,
+  stage: 'download',
+});
 
 /** What the host reads of this computer at an attempt's start, each sentence and its end. */
 export interface Reading {
@@ -150,15 +175,10 @@ export interface ContributeState {
   apps: ContributeApp[] | null;
   appsLoading: boolean;
   appsError: string | null;
-  model: {
-    engine: string;
-    languages: string;
-    bytes: number;
-    ready: boolean;
-    /** Downloading or unpacking, 0-1; null when neither. */
-    loading: number | null;
-    stage: 'download' | 'unpack';
-  } | null;
+  /** What it generates with (the same for every voice package). */
+  engine: string;
+  /** The voice packages, each downloaded on request; null until the first look (`refreshApps`). */
+  models: ContributeModel[] | null;
   /** The job in hand (#838): its history item is `in_progress`, this is what changes as it runs. */
   current: {
     appId: string;
@@ -194,7 +214,8 @@ export class Contribute {
     apps: null,
     appsLoading: false,
     appsError: null,
-    model: null,
+    engine: ENGINE,
+    models: null,
     current: null,
     submitted: 0,
     skipped: 0,
@@ -375,26 +396,18 @@ export class Contribute {
     this.set({
       appsLoading: true,
       appsError: null,
-      model: this.state.model ?? {
-        ...MODEL_INFO,
-        bytes: MODEL_DOWNLOAD_BYTES,
-        ready: this.host.modelReady(),
-        loading: null,
-        stage: 'download',
-      },
+      models: this.models(),
     });
     const promise = this.fetchApps(token, controller.signal)
       .then((discovered) => {
         if (!current()) return null;
         const apps = discovered.map((app) => {
-          const runnable = app.sets.filter((set) => !kokoroProblem(set));
+          const runnable = app.sets.filter((set) => !this.problem(set));
           return {
             appId: app.appId,
             oneliner: app.oneliner,
             open: runnable.reduce((count, set) => count + set.open, 0),
-            problem: runnable.length
-              ? null
-              : (app.sets.map((set) => kokoroProblem(set))[0] ?? null),
+            problem: runnable.length ? null : (app.sets.map((set) => this.problem(set))[0] ?? null),
           };
         });
         this.set({ apps, appsError: null });
@@ -423,16 +436,28 @@ export class Contribute {
   private async engine(): Promise<Engine> {
     const engine = await this.host.engine();
     this.loadedEngine = engine;
-    this.set({
-      model: {
-        ...MODEL_INFO,
-        bytes: MODEL_DOWNLOAD_BYTES,
-        ready: this.host.modelReady(),
-        loading: this.state.model?.loading ?? null,
-        stage: this.state.model?.stage ?? 'download',
-      },
-    });
+    this.set({ models: this.models() });
     return engine;
+  }
+
+  /** The voice packages with whether each is installed now, keeping the progress of one being downloaded. */
+  private models(): ContributeModel[] {
+    return VOICE_PACKAGES.map((pkg) => {
+      const shown = this.state.models?.find((m) => m.id === pkg.id);
+      return {
+        ...modelInfo(pkg, this.host),
+        loading: shown?.loading ?? null,
+        stage: shown?.stage ?? 'download',
+      };
+    });
+  }
+
+  /** Why this computer can't run `set` now: what `kokoroProblem` says, or that its voice package isn't installed. */
+  private problem(set: GenerationOpenSet): string | null {
+    const problem = kokoroProblem(set);
+    if (problem) return problem;
+    const pkg = voicePackage(set.model, set.modelVersion)!;
+    return this.host.modelReady(pkg.id) ? null : `the ${pkg.name} voice model isn't downloaded`;
   }
 
   /**
@@ -451,9 +476,8 @@ export class Contribute {
       platform: `${platform()} ${arch()}`,
       cores: cpus().length,
       memoryGb: Math.round(totalmem() / 1e9),
-      model: 'kokoro v1.0',
+      models: VOICE_PACKAGES.map((pkg) => ({ id: pkg.id, ready: this.host.modelReady(pkg.id) })),
       engine: ENGINE,
-      modelReady: this.host.modelReady(),
       accelerator: 'cpu (sherpa-onnx)',
       aacEncoder: encoder
         ? { codec: encoder.codec, sampleRate: encoder.sampleRate, bitrate: encoder.bitrate ?? null }
@@ -509,14 +533,14 @@ export class Contribute {
     const requestEpoch = this.epoch;
     const discovered = await this.refreshApps();
     if (!discovered || requestEpoch !== this.epoch || token !== this.host.token()) return;
-    const runnable = (app: GenerationOpenApp) => app.sets.filter((s) => !kokoroProblem(s));
+    const runnable = (app: GenerationOpenApp) => app.sets.filter((s) => !this.problem(s));
     let engine: Engine;
     try {
       engine = await this.engine();
     } catch (err) {
       return this.set({ status: 'idle', message: `Couldn't start generating: ${errorText(err)}` });
     }
-    if (!this.state.model?.ready)
+    if (!VOICE_PACKAGES.some((pkg) => this.host.modelReady(pkg.id)))
       return this.set({ status: 'idle', message: 'Download the voice model to start.' });
     const apps = discovered
       .filter((app) => runnable(app).length)
@@ -530,9 +554,19 @@ export class Contribute {
       }));
     const chosen = () => apps.filter((app) => this.host.optedIn().includes(app.appId));
     if (!chosen().length) {
-      const message = this.host.optedIn().length
-        ? 'No work for the apps you chose right now. FreeAppStore looks again every 15 minutes.'
-        : 'Choose the apps to generate for.';
+      // Sets this computer could run, if their voice package were downloaded
+      const missing = new Set(
+        discovered
+          .filter((app) => this.host.optedIn().includes(app.appId))
+          .flatMap((app) => app.sets)
+          .filter((s) => !kokoroProblem(s) && this.problem(s))
+          .map((s) => voicePackage(s.model, s.modelVersion)!.name),
+      );
+      const message = missing.size
+        ? `Download the ${[...missing].join(' and ')} voice model${missing.size > 1 ? 's' : ''} to run the apps you chose.`
+        : this.host.optedIn().length
+          ? 'No work for the apps you chose right now. FreeAppStore looks again every 15 minutes.'
+          : 'Choose the apps to generate for.';
       return this.set({ status: 'idle', message });
     }
     // Held or disconnected while looking for work: there was no run to stop yet
@@ -817,6 +851,11 @@ export class Contribute {
         signal: controller.signal,
         apps: claimable,
         onEvent,
+        // Only the voice packages that are installed
+        models: VOICE_PACKAGES.filter((pkg) => this.host.modelReady(pkg.id)).map((pkg) => ({
+          model: pkg.model,
+          modelVersion: pkg.version,
+        })),
       });
       // A job still in hand when the run ends by itself ran out of lease (no event says so)
       if (controller.signal.aborted) stopped();
@@ -839,24 +878,23 @@ export class Contribute {
     }
   }
 
-  /** Download, verify and unpack the model once the user agreed to its size. */
-  async downloadModel(): Promise<void> {
+  /** Download, verify and unpack voice package `id` once the user agreed to its size. */
+  async downloadModel(id: string): Promise<void> {
     if (this.loading) return;
     this.loading = true;
     try {
       await this.engine();
-      const model = this.state.model!;
-      this.set({ model: { ...model, loading: 0, stage: 'download' }, message: null });
-      try {
-        await this.host.installModel((stage, loading) =>
-          this.set({ model: { ...model, loading, stage } }),
-        );
-        this.set({ model: { ...model, ready: true, loading: null } });
-      } catch (err) {
+      const show = (changes: Partial<ContributeModel>, message?: string | null) =>
         this.set({
-          model: { ...model, loading: null },
-          message: `The model didn't download: ${errorText(err)}`,
+          models: this.models().map((m) => (m.id === id ? { ...m, ...changes } : m)),
+          ...(message !== undefined && { message }),
         });
+      show({ loading: 0, stage: 'download' }, null);
+      try {
+        await this.host.installModel(id, (stage, loading) => show({ loading, stage }));
+        show({ ready: true, loading: null });
+      } catch (err) {
+        show({ loading: null }, `The model didn't download: ${errorText(err)}`);
       }
     } finally {
       this.loading = false;
@@ -864,12 +902,12 @@ export class Contribute {
     this.wake();
   }
 
-  /** Stop and delete the model's files. */
-  async deleteModel(): Promise<void> {
+  /** Stop and delete voice package `id`'s files. */
+  async deleteModel(id: string): Promise<void> {
     this.controller?.abort(new Error('Stopped'));
     this.discovery?.controller.abort();
-    await this.host.deleteModel();
-    if (this.state.model) this.set({ model: { ...this.state.model, ready: false } });
+    await this.host.deleteModel(id);
+    this.set({ models: this.models() });
   }
 }
 

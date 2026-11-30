@@ -178,7 +178,7 @@ export function App() {
               <div id="generation-preferences">
                 <Section title="Generation preferences">
                   <ContributeConditions when={state.contribute.when} />
-                  <ContributeModel state={state.contribute} />
+                  <VoiceModels state={state.contribute} />
                 </Section>
               </div>
             )}
@@ -1245,16 +1245,34 @@ function ContributeTroubleshooting() {
   );
 }
 
-function ContributeModel({ state }: { state: DesktopContribute }) {
+function VoiceModels({ state }: { state: DesktopContribute }) {
+  if (!state.models) return null;
+  return (
+    <section className={`${card} mb-6 p-5`} aria-label="Voice models">
+      <h3 className="mt-0 mb-2 text-base font-bold">Voice models</h3>
+      <p className="mt-0 mb-3 text-sm text-muted">
+        Each runs on this computer with {state.engine}. An app picks the model its narration needs;
+        this computer only takes jobs for the models you download.
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-5 p-0">
+        {state.models.map((model) => (
+          <li key={model.id}>
+            <VoiceModel model={model} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function VoiceModel({ model }: { model: NonNullable<DesktopContribute['models']>[number] }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const { model } = state;
-  if (!model) return null;
   const size = megabytes(model.bytes);
   return (
-    <section className={`${card} mb-6 p-5`} aria-label="Voice model">
-      <h3 className="mt-0 mb-2 text-base font-bold">Voice model</h3>
+    <div>
+      <h4 className="mt-0 mb-1 text-sm font-bold">{model.name}</h4>
       <p className="mt-0 mb-3 text-sm">
-        {model.engine} · speaks {model.languages} · {size}
+        speaks {model.languages} · {size}
       </p>
       {model.ready ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -1267,7 +1285,7 @@ function ContributeModel({ state }: { state: DesktopContribute }) {
         <ProgressBar
           value={Math.round(model.loading * 100)}
           max={100}
-          label={`${model.stage === 'download' ? 'Downloading' : 'Unpacking'} the model: ${Math.round(model.loading * 100)}%`}
+          label={`${model.stage === 'download' ? 'Downloading' : 'Unpacking'} ${model.name}: ${Math.round(model.loading * 100)}%`}
         />
       ) : (
         <>
@@ -1278,25 +1296,25 @@ function ContributeModel({ state }: { state: DesktopContribute }) {
           <button
             type="button"
             className={primary}
-            onClick={() => desktop.contribute.downloadModel()}
+            onClick={() => desktop.contribute.downloadModel(model.id)}
           >
-            Download the model ({size})
+            Download {model.name} ({size})
           </button>
         </>
       )}
       <ConfirmDialog
         open={confirmDelete}
         variant="danger"
-        title="Delete the model?"
+        title={`Delete ${model.name}?`}
         message="Stops generating and frees the model's storage. You can download it again later."
         confirmLabel="Delete"
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => {
           setConfirmDelete(false);
-          void desktop.contribute.deleteModel();
+          void desktop.contribute.deleteModel(model.id);
         }}
       />
-    </section>
+    </div>
   );
 }
 
@@ -1681,7 +1699,7 @@ function ContributeHistory({ state }: { state: DesktopContribute }) {
                         ? state.current
                         : null
                     }
-                    engine={state.model?.engine ?? ''}
+                    engine={state.engine}
                   />
                 )}
               </li>

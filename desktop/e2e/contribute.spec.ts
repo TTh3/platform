@@ -351,7 +351,7 @@ test('downloads the model on request, then generates English and Mandarin with t
   expect(claims).toEqual({ books: 0, dialogue: 0 }); // nothing is claimed before the model is there
   await home.screenshot({ path: join(SHOTS, 'contribute.png') });
   await home.getByRole('button', { name: 'Generation settings' }).click();
-  await home.getByRole('button', { name: /^Download the model/ }).click();
+  await home.getByRole('button', { name: /^Download Kokoro v1.0/ }).click();
   // Close the window as soon as the download starts: the rest happens in the background
   await expect(home.getByText(/^(Downloading|Unpacking) the model/)).toBeVisible();
   await electron!.evaluate(({ BrowserWindow }) =>

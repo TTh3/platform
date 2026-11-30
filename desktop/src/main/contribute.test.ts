@@ -84,7 +84,7 @@ describe('Contribute', () => {
     const createRunner = (_encoder: unknown, rest: (ms: number) => number) =>
       new NativeRunner({
         rest,
-        say: async (text, sid, speed, mandarin) => {
+        say: async (_pkg, text, sid, speed, mandarin) => {
           spoken.push({ text, sid, speed, mandarin });
           const loadMs = loaded ? 0 : 700;
           loaded = true;
@@ -287,7 +287,11 @@ describe('Contribute', () => {
     expect(copied.capabilities).toMatchObject({
       runner: 'desktop',
       appVersion: '0.1.2',
-      modelReady: true,
+      models: [
+        { id: 'kokoro@v1.0', ready: true },
+        { id: 'kokoro@v1.1-zh', ready: true },
+        { id: 'melotts@zh_en', ready: true },
+      ],
       accelerator: 'cpu (sherpa-onnx)',
     });
     expect(copied.jobs).toHaveLength(50);
@@ -313,8 +317,10 @@ describe('Contribute', () => {
     const noModel = setup({ modelReady: () => false }).contribute;
     noModel.wake();
     await until(() => noModel.state.message === 'Download the voice model to start.');
-    expect(noModel.state.model).toMatchObject({
-      engine: 'Kokoro v1.0 (sherpa-onnx, CPU)',
+    expect(noModel.state.models).toHaveLength(3);
+    expect(noModel.state.models![0]).toMatchObject({
+      id: 'kokoro@v1.0',
+      name: 'Kokoro v1.0',
       languages: 'English, Spanish, Mandarin',
       bytes: 349_886_476,
       ready: false,
@@ -423,6 +429,61 @@ describe('Contribute', () => {
     contribute.stop();
   });
 
+  it('takes sets only for the voice packages that are installed, and says which to download (#886)', async () => {
+    const claimed: unknown[] = [];
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/generation/open'))
+        return json({
+          apps: [
+            {
+              appId: 'books',
+              oneliner: null,
+              sets: [
+                { ...kokoroSet('s1', { voice: 'zf_001' }, 'zh'), modelVersion: 'v1.1-zh' },
+                {
+                  ...kokoroSet('s2', { voice: 'melo' }, 'zh'),
+                  model: 'melotts',
+                  modelVersion: 'zh_en',
+                },
+              ],
+            },
+          ],
+        });
+      if (url.endsWith('/claim')) {
+        claimed.push(JSON.parse(init!.body as string));
+        return new Response(null, { status: 204 });
+      }
+      return json({ submissions: [] });
+    });
+    vi.stubGlobal('fetch', fetch);
+    // Only Kokoro v1.0 is installed: neither set can run, and the user is told what to download
+    const missing = setup({ modelReady: (id) => id === 'kokoro@v1.0' }).contribute;
+    missing.wake();
+    await until(
+      () =>
+        missing.state.message ===
+        'Download the Kokoro v1.1-zh and MeloTTS Chinese and English voice models to run the apps you chose.',
+    );
+    expect(missing.state.apps).toEqual([
+      expect.objectContaining({
+        appId: 'books',
+        open: 0,
+        problem: "the Kokoro v1.1-zh voice model isn't downloaded",
+      }),
+    ]);
+    expect(claimed).toEqual([]);
+    missing.stop();
+    // With both installed the claim names them (and Kokoro v1.0, installed too), nothing else
+    const ready = setup({ modelReady: (id) => id !== 'kokoro@v1.0' }).contribute;
+    ready.wake();
+    await until(() => claimed.length > 0);
+    expect((claimed[0] as { models: unknown }).models).toEqual([
+      { model: 'kokoro', modelVersion: 'v1.1-zh' },
+      { model: 'melotts', modelVersion: 'zh_en' },
+    ]);
+    ready.stop();
+  });
+
   it('downloads the model only when asked, off the main thread, with its progress', async () => {
     vi.stubGlobal(
       'fetch',
@@ -432,18 +493,20 @@ describe('Contribute', () => {
     const stages: unknown[] = [];
     const { contribute } = setup({
       modelReady: () => ready,
-      installModel: async (progress) => {
+      installModel: async (id, progress) => {
+        expect(id).toBe('kokoro@v1.0');
+        const shown = () => contribute.state.models?.find((m) => m.id === id);
         progress('download', 0.5);
-        stages.push(contribute.state.model?.stage, contribute.state.model?.loading);
+        stages.push(shown()?.stage, shown()?.loading);
         progress('unpack', 0.25);
-        stages.push(contribute.state.model?.stage, contribute.state.model?.loading);
+        stages.push(shown()?.stage, shown()?.loading);
         ready = true;
       },
       changed: () => {},
     });
-    await contribute.downloadModel();
+    await contribute.downloadModel('kokoro@v1.0');
     expect(stages).toEqual(['download', 0.5, 'unpack', 0.25]);
-    expect(contribute.state.model).toMatchObject({ ready: true, loading: null });
+    expect(contribute.state.models![0]).toMatchObject({ ready: true, loading: null });
     contribute.stop();
   });
 
@@ -476,7 +539,7 @@ describe('Contribute', () => {
     const { contribute: held } = setup({
       createRunner: () =>
         new NativeRunner({
-          say: async (text) => {
+          say: async (_pkg, text) => {
             if (text === 'Two.') await gate;
             return { samples: new Float32Array(24_000), sampleRate: 24_000, loadMs: 0 };
           },
@@ -537,7 +600,7 @@ describe('Contribute', () => {
     const { host, contribute: held } = setup({
       createRunner: () =>
         new NativeRunner({
-          say: async (text) => {
+          say: async (_pkg, text) => {
             if (text === 'Two.') await gate;
             return { samples: new Float32Array(24_000), sampleRate: 24_000, loadMs: 0 };
           },
@@ -650,7 +713,7 @@ describe('Contribute', () => {
       mode: () => mode,
       createRunner: () =>
         new NativeRunner({
-          say: async (text) => {
+          say: async (_pkg, text) => {
             if (text === 'Five.') {
               mode = 'off';
               off!.wake();

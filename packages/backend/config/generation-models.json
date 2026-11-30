@@ -237,7 +237,7 @@
         "desktop": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "web": {
           "runtime": "none",
@@ -289,7 +289,7 @@
         "desktop": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "web": {
           "runtime": "none",
