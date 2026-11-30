@@ -57,14 +57,16 @@ data class CompanionState(
     val backgroundOption: String = "Allow all the time",
     // Contribute (#731).
     val contributeApps: Set<String> = emptySet(), val model: ModelState = ModelState.NONE,
+    /** Each voice package's state by [VoicePackage.key] (#887); a missing one is [ModelState.NONE]. [model] is the best of them. */
+    val models: Map<String, ModelState> = emptyMap(),
     /** When it runs (#830), the condition that holds it now (null when none), and how the last run ended. */
     val contributeSettings: ContributeSettings = ContributeSettings(), val contributeHold: Hold? = null, val contributeLastEnd: String = "",
     /** The running run's mode, "Auto" or "Run now", and this month's mobile data (#830). */
     val contributeMode: String? = null, val mobileBytes: Long = 0,
     /** What the contribute work is doing, null while idle. */
     val contributing: String? = null,
-    /** Voice model bytes downloaded, null while not downloading (#806). */
-    val modelDownloaded: Long? = null,
+    /** Voice model bytes downloaded, null while not downloading (#806), and the key of the package downloading. */
+    val modelDownloaded: Long? = null, val modelDownloading: String? = null,
     val contributions: List<Contribution> = emptyList(), val contributedToday: Map<String, Int> = emptyMap(),
     /** The signed-in account and this phone's connection (#829), null until `/native/me` answered. */
     val profile: Profile? = null,
@@ -89,7 +91,7 @@ data class CompanionActions(
     val clearHistory: () -> Unit = {},
     val loadTracks: suspend (List<String>, LongRange) -> Map<String, List<TrackSample>> = { _, _ -> emptyMap() },
     /** Contribute (#731): opt an app in or out, the voice model, when it runs, and the current run. */
-    val contribute: (String, Boolean) -> Unit = { _, _ -> }, val downloadModel: () -> Unit = {}, val deleteModel: () -> Unit = {},
+    val contribute: (String, Boolean) -> Unit = { _, _ -> }, val downloadModel: (VoicePackage) -> Unit = {}, val deleteModel: (VoicePackage) -> Unit = {},
     val contributeSettings: (ContributeSettings) -> Unit = {}, val contributeNow: () -> Unit = {}, val stopContributing: () -> Unit = {},
     /** Contribute's Activity and Settings (#820): the server's verdicts, open jobs by app (null when unknown), storage, artifact timings. */
     val refreshContributions: suspend () -> Unit = {}, val openJobs: suspend () -> Map<String, Int>? = { null },
@@ -171,14 +173,14 @@ class MainActivity : ComponentActivity() {
             contribute = { id, on ->
                 graph.local.setContributing(id, on)
                 // Asking for an app also asks for the model it needs; the work downloads it under the same constraints.
-                if (on && !graph.kokoro.installed) graph.local.modelWanted = true
+                if (on && graph.voices.installed().isEmpty()) graph.local.setModelWanted(VoicePackages.KOKORO_V1_0, true)
                 if (on) askNotificationsOnce() // the overnight summary (#844)
                 graph.scheduleWork(now = on); refresh()
             },
-            downloadModel = { graph.local.modelWanted = true; graph.scheduleWork(now = true); refresh() },
-            deleteModel = {
-                graph.local.modelWanted = false; ContributeWorker.stop(this)
-                lifecycleScope.launch { withContext(Dispatchers.IO) { graph.kokoro.delete() }; graph.scheduleWork(); refresh() }
+            downloadModel = { pkg -> graph.local.setModelWanted(pkg, true); graph.scheduleWork(now = true); refresh() },
+            deleteModel = { pkg ->
+                graph.local.setModelWanted(pkg, false); ContributeWorker.stop(this)
+                lifecycleScope.launch { withContext(Dispatchers.IO) { graph.voices.of(pkg).delete() }; graph.scheduleWork(); refresh() }
             },
             // Off (#830) stops the job in hand and cancels every schedule; turning it on again resumes Auto.
             contributeSettings = { s ->
@@ -194,9 +196,9 @@ class MainActivity : ComponentActivity() {
             },
             stopContributing = { ContributeWorker.stop(this); refresh() },
             refreshContributions = { withContext(Dispatchers.IO) { refreshVerdicts() }; refresh() },
-            openJobs = { withContext(Dispatchers.IO) { runCatching { graph.generation.openJobs(KokoroModel.ID) }.getOrNull() } },
+            openJobs = { withContext(Dispatchers.IO) { runCatching { graph.generation.openJobs(VoicePackages.ALL.map { it.id }.toSet()) }.getOrNull() } },
             backlog = { withContext(Dispatchers.IO) { graph.generation.backlog() } },
-            contributeStorage = { withContext(Dispatchers.IO) { graph.kokoro.bytes() to graph.local.databaseBytes() } },
+            contributeStorage = { withContext(Dispatchers.IO) { graph.voices.bytes() to graph.local.databaseBytes() } },
             loadPlayback = { c ->
                 withContext(Dispatchers.IO) {
                     graph.kept.playback(c.jobId)?.let { return@withContext it } // this phone's own audio and timings (#827)
@@ -222,7 +224,7 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     val text = withContext(Dispatchers.IO) {
                         val local = graph.local
-                        diagnosticsJson(capabilityReport(this@MainActivity, graph.kokoro, local.contributeSettings.cpu), local.contributeLastEnd,
+                        diagnosticsJson(capabilityReport(this@MainActivity, graph.voices, local.contributeSettings.cpu), local.contributeLastEnd,
                             local.contributeSettings, local.contributions(DIAGNOSTIC_JOBS), System.currentTimeMillis()).toString(2)
                     }
                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("FreeAppStore diagnostics", text))
@@ -314,6 +316,9 @@ class MainActivity : ComponentActivity() {
         val signedIn = graph.repository.token() != null
         val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         val settings = local.contributeSettings
+        val models = graph.voices.all.associate { m ->
+            m.pkg.key to when { m.installed -> ModelState.INSTALLED; local.modelWanted(m.pkg) -> ModelState.WAITING; else -> ModelState.NONE }
+        }
         state = CompanionState(signedIn, local.userName, apps, local.blocked(),
             local.paused, LocationService.running, LocationService.allowed(this), local.count(), local.message,
             pairingCode = graph.repository.pairingCode(), lastSync = local.lastSync, pausedApps = local.pausedApps(),
@@ -331,8 +336,8 @@ class MainActivity : ComponentActivity() {
             contributeApps = local.contributeApps(), contributeSettings = settings, contributeLastEnd = local.contributeLastEnd,
             contributeHold = ContributeConditions.hold(settings, contributeDevice(this, local), claiming = true),
             contributeMode = ContributeWorker.running, mobileBytes = local.mobileBytes(),
-            model = when { graph.kokoro.installed -> ModelState.INSTALLED; local.modelWanted -> ModelState.WAITING; else -> ModelState.NONE },
-            contributing = ContributeWorker.status, modelDownloaded = ContributeWorker.downloaded, contributions = local.contributions(),
+            model = models.values.maxOrNull() ?: ModelState.NONE, models = models,
+            contributing = ContributeWorker.status, modelDownloaded = ContributeWorker.downloaded, modelDownloading = ContributeWorker.downloading, contributions = local.contributions(),
             contributedToday = local.contributeApps().associateWith { local.contributedSince(it, SharingTimeline.today().first) },
             profile = Profile.parse(local.profile))
         if (state.expired && LocationService.running) stopService(Intent(this, LocationService::class.java))

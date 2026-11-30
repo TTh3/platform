@@ -11,10 +11,10 @@ import org.json.JSONObject
 
 /**
  * What this phone generates with (#813), logged at the start of each Contribute run and part of Copy diagnostics: the
- * runner and its version, the voice model, the accelerator (sherpa-onnx runs Kokoro on the CPU), the AAC encoder,
+ * runner and its version, the voice model, the accelerator (sherpa-onnx runs the voice packages on the CPU), the AAC encoder,
  * free storage, and power, thermal state and network now. Nothing about the account.
  */
-internal fun capabilityReport(context: Context, kokoro: KokoroModel, cpu: ContributeSettings.Cpu): JSONObject {
+internal fun capabilityReport(context: Context, voices: VoiceModels, cpu: ContributeSettings.Cpu): JSONObject {
     val probes = androidProbes(context) { "user_stop" }
     val reading = probes.reading()
     val aac = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(
@@ -22,7 +22,7 @@ internal fun capabilityReport(context: Context, kokoro: KokoroModel, cpu: Contri
     val cores = Runtime.getRuntime().availableProcessors()
     return JSONObject().put("runner", "android").put("appVersion", probes.appVersion).put("os", probes.os).put("device", probes.device)
         .put("abi", Build.SUPPORTED_ABIS.firstOrNull() ?: JSONObject.NULL)
-        .put("model", "${KokoroModel.ID.model} ${KokoroModel.ID.version}").put("modelInstalled", kokoro.installed)
+        .put("models", JSONArray(voices.all.map { JSONObject().put("id", it.pkg.key).put("installed", it.installed) }))
         .put("accelerator", "cpu (sherpa-onnx, ${cpu.threads.coerceIn(1, cores)} of $cores cores)")
         .put("aacEncoder", aac ?: JSONObject.NULL)
         .put("freeStorageMb", context.noBackupFilesDir.usableSpace / 1_000_000)

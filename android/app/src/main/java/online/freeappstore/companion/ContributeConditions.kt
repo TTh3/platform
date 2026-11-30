@@ -86,7 +86,7 @@ object ContributeConditions {
     /** Whether a job [done] of the way through (0 to 1) finishes despite a failed condition. */
     fun finishes(done: Double) = done >= NEARLY_DONE
     /** Whether the voice model (#731) may download now: on Wi‑Fi, or within the month's mobile allowance. */
-    fun modelFits(s: ContributeSettings, d: DeviceState) = d.unmetered || d.mobileBytes + KokoroModel.DOWNLOAD_BYTES <= s.mobileCapMb * 1_000_000L
+    fun modelFits(s: ContributeSettings, d: DeviceState, downloadBytes: Long) = d.unmetered || d.mobileBytes + downloadBytes <= s.mobileCapMb * 1_000_000L
     /** The rest after a sentence that took [synthMs]: the CPU setting's, at least as long as the sentence when [slower]. */
     fun restMs(synthMs: Long, cpu: ContributeSettings.Cpu, slower: Boolean): Long = (synthMs * maxOf(cpu.rest, if (slower) 1.0 else 0.0)).toLong()
     /** Whether [minute] is in the window from [from] to [to] (minutes of the day), which may wrap midnight. */

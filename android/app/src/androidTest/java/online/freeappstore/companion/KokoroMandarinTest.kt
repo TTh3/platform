@@ -45,7 +45,7 @@ class KokoroMandarinTest {
     }
 
     @Test fun speaksDialogueLinesInMandarin() {
-        val model = KokoroModel(files)
+        val model = VoiceModel(VoicePackages.KOKORO_V1_0, files)
         assumeTrue("the model is not on this device", File(model.root, "model.onnx").isFile)
         out.mkdirs()
         val lines = listOf(
@@ -56,7 +56,7 @@ class KokoroMandarinTest {
         for ((id, text, voice) in lines) jobs += job(id, text, voice, "zh")
         jobs += job("digits", "我要3杯咖啡，2026年11月26日。", "zf_xiaobei", "zh-Hans")
         jobs += job("english", "It was a bright cold day in April.", "af_heart", null) // the engine switches back
-        val done = KokoroSynthesizer(model).use { synth ->
+        val done = VoiceSynthesizer(model).use { synth ->
             Contributor(GenerationClient(api) { "t" }, log, synth, ::AacEncoder, InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
                 .run({ setOf("dialogue") }, { true })
         }

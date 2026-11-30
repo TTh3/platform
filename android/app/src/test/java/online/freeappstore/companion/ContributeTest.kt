@@ -112,12 +112,12 @@ class ContributeTest {
         }
     }
     class FakeSynth : Synthesizer {
-        override val model = KokoroModel.ID
+        override val model = VoicePackages.KOKORO_V1_0.id
         val spoken = mutableListOf<String>()
         var stop = false
         val languages = mutableListOf<Language>()
-        override fun accepts(params: JSONObject) = KokoroModel.params(params) != null
-        override fun language(params: JSONObject, language: String?) = KokoroModel.language(params, language)
+        override fun accepts(params: JSONObject) = VoicePackages.KOKORO_V1_0.params(params) != null
+        override fun language(params: JSONObject, language: String?) = VoicePackages.KOKORO_V1_0.language(params, language)
         override fun synthesize(text: String, params: JSONObject, language: Language, keepGoing: () -> Boolean): Audio? {
             spoken += text; languages += language
             return if (stop || !keepGoing()) null else Audio(FloatArray(text.length), 24_000)
@@ -341,7 +341,7 @@ class ContributeTest {
         assertEquals("a character outside the BMP is two code units", listOf(s(0, 4), s(4, 7, true)), split("𠀀好。你好！"))
     }
     @Test fun kokoroLanguageFromTheSetOrTheVoice() {
-        fun lang(voice: String, tag: String?) = KokoroModel.language(JSONObject().put("voice", voice), tag)
+        fun lang(voice: String, tag: String?) = VoicePackages.KOKORO_V1_0.language(JSONObject().put("voice", voice), tag)
         assertEquals(Language.MANDARIN, lang("zf_xiaobei", "zh"))
         assertEquals(Language.MANDARIN, lang("zm_yunxi", "zh-Hans"))
         assertEquals(Language.MANDARIN, lang("zm_yunxi", "ZH-cn"))
@@ -353,7 +353,7 @@ class ContributeTest {
         assertEquals("unchanged for sets naming no language", Language.ENGLISH, lang("ff_siwis", null))
         for ((voice, tag) in listOf("af_heart" to "zh", "zf_xiaobei" to "en", "zf_xiaobei" to "yue", "jf_alpha" to "ja", "ff_siwis" to "fr",
             "ff_siwis" to "en", "ef_dora" to "en", "af_heart" to "es")) assertNull("$voice $tag", lang(voice, tag))
-        assertNull(KokoroModel.language(JSONObject(), null))
+        assertNull(VoicePackages.KOKORO_V1_0.language(JSONObject(), null))
         assertEquals("zh-Hans", GenerationClient.parseJob(job("j1", language = "zh-Hans")).language)
         assertNull(GenerationClient.parseJob(job("j1")).language)
         assertNull("absent, as before #810", GenerationClient.parseJob(job("j1").apply { remove("language") }).language)
@@ -519,13 +519,13 @@ class ContributeTest {
         }
     }
     @Test fun kokoroParams() {
-        assertEquals(3 to 1f, KokoroModel.params(JSONObject().put("voice", "af_heart")))
-        assertEquals(53 to 1.25f, KokoroModel.params(JSONObject().put("voice", "em_santa").put("speed", 1.25)))
-        assertNull(KokoroModel.params(JSONObject()))
-        assertNull(KokoroModel.params(JSONObject().put("voice", "af_heart").put("speed", 3)))
-        assertNull(KokoroModel.params(JSONObject().put("voice", "af_heart").put("speed", "fast")))
-        assertNull(KokoroModel.params(JSONObject().put("voice", 3)))
-        assertEquals(54, KokoroModel.VOICES.size)
+        assertEquals(3 to 1f, VoicePackages.KOKORO_V1_0.params(JSONObject().put("voice", "af_heart")))
+        assertEquals(53 to 1.25f, VoicePackages.KOKORO_V1_0.params(JSONObject().put("voice", "em_santa").put("speed", 1.25)))
+        assertNull(VoicePackages.KOKORO_V1_0.params(JSONObject()))
+        assertNull(VoicePackages.KOKORO_V1_0.params(JSONObject().put("voice", "af_heart").put("speed", 3)))
+        assertNull(VoicePackages.KOKORO_V1_0.params(JSONObject().put("voice", "af_heart").put("speed", "fast")))
+        assertNull(VoicePackages.KOKORO_V1_0.params(JSONObject().put("voice", 3)))
+        assertEquals(54, VoicePackages.KOKORO_V1_0.voices.size)
     }
 
     private fun archive(vararg entries: Pair<String, String>): File = File(dir, "model.tar.bz2").also { f ->
@@ -540,7 +540,7 @@ class ContributeTest {
 
     @Test fun modelInstallsOnlyWhenTheChecksumMatches() {
         val source = archive("kokoro-multi-lang-v1_0/model.onnx" to "weights", "kokoro-multi-lang-v1_0/tokens.txt" to "a 1")
-        val model = KokoroModel(File(dir, "kokoro"))
+        val model = VoiceModel(VoicePackages.KOKORO_V1_0, File(dir, "kokoro"))
         assertThrows(IOException::class.java) { model.install(source = source.toURI().toURL(), sha256 = "0".repeat(64)) }
         assertFalse(model.installed)
         assertFalse(File(dir, "kokoro").exists())
@@ -552,14 +552,14 @@ class ContributeTest {
     }
     @Test fun modelInstallRefusesPathsOutsideItsFolder() {
         val source = archive("../escape.txt" to "x")
-        val model = KokoroModel(File(dir, "kokoro"))
+        val model = VoiceModel(VoicePackages.KOKORO_V1_0, File(dir, "kokoro"))
         assertThrows(IOException::class.java) { model.install(source = source.toURI().toURL(), sha256 = sha(source)) }
         assertFalse(File(dir, "escape.txt").exists())
         assertFalse(model.installed)
     }
     @Test fun modelInstallCanBeStopped() {
         val source = archive("kokoro-multi-lang-v1_0/model.onnx" to "weights")
-        val model = KokoroModel(File(dir, "kokoro"))
+        val model = VoiceModel(VoicePackages.KOKORO_V1_0, File(dir, "kokoro"))
         assertFalse(model.install(source = source.toURI().toURL(), sha256 = sha(source), keepGoing = { false }))
         assertFalse(model.installed)
     }
@@ -600,9 +600,9 @@ class ContributeTest {
     /** #830: nearly done finishes; the model waits for Wi‑Fi unless the allowance covers it; CPU rests. */
     @Test fun nearlyDoneFinishesAndTheCpuSettingRests() {
         assertTrue(ContributeConditions.finishes(0.8)); assertFalse(ContributeConditions.finishes(0.79))
-        assertTrue(ContributeConditions.modelFits(ContributeSettings(), idle))
-        assertTrue(ContributeConditions.modelFits(ContributeSettings(mobileData = true), idle.copy(unmetered = false)))
-        assertFalse("350 MB over what is left", ContributeConditions.modelFits(ContributeSettings(mobileData = true), idle.copy(unmetered = false, mobileBytes = 200_000_000)))
+        assertTrue(ContributeConditions.modelFits(ContributeSettings(), idle, VoicePackages.KOKORO_V1_0.downloadBytes))
+        assertTrue(ContributeConditions.modelFits(ContributeSettings(mobileData = true), idle.copy(unmetered = false), VoicePackages.KOKORO_V1_0.downloadBytes))
+        assertFalse("350 MB over what is left", ContributeConditions.modelFits(ContributeSettings(mobileData = true), idle.copy(unmetered = false, mobileBytes = 200_000_000), VoicePackages.KOKORO_V1_0.downloadBytes))
         assertEquals(1_000L, ContributeConditions.restMs(1_000, ContributeSettings.Cpu.LIGHT, slower = false))
         assertEquals(250L, ContributeConditions.restMs(1_000, ContributeSettings.Cpu.BALANCED, slower = false))
         assertEquals(0L, ContributeConditions.restMs(1_000, ContributeSettings.Cpu.FULL, slower = false))
@@ -721,9 +721,9 @@ class ContributeTest {
         assertTrue(synth.spoken.isEmpty()); assertEquals(0, api.uploadAttempts)
     }
     @Test fun downloadProgressShowsBytesAndPercent() {
-        assertEquals("0 of 349 MB (0%)", KokoroModel.progress(0))
-        assertEquals("120 of 349 MB (34%)", KokoroModel.progress(120_000_000))
-        assertEquals("349 of 349 MB (100%)", KokoroModel.progress(KokoroModel.DOWNLOAD_BYTES))
+        assertEquals("0 of 349 MB (0%)", VoicePackages.KOKORO_V1_0.progress(0))
+        assertEquals("120 of 349 MB (34%)", VoicePackages.KOKORO_V1_0.progress(120_000_000))
+        assertEquals("349 of 349 MB (100%)", VoicePackages.KOKORO_V1_0.progress(VoicePackages.KOKORO_V1_0.downloadBytes))
     }
     @Test fun recentResultsSayAStoppedJobIsNotRetried() {
         fun c(status: String, reason: String = "") = contributionDetail(Contribution("j", "books", "k", now, status, reason))
@@ -734,7 +734,7 @@ class ContributeTest {
         assertEquals("", c("accepted"))
         assertFalse("no possessive on the app name", contributeDisclosure("Books").contains("Books's"))
         assertTrue(contributeDisclosure("Books").contains("jobs from Books"))
-        assertTrue("opting in says what it downloads (#792)", contributeDisclosure("Books").contains("349 MB voice model"))
+        assertTrue("opting in says what it downloads (#792)", contributeDisclosure("Books").contains("349 MB to download"))
     }
     /** #820: what the Activity detail and the status card show. */
     @Test fun theRecordKeepsThePreviewLengthAndSizeAndTheRunReportsSentences() {
@@ -760,7 +760,7 @@ class ContributeTest {
         val body = JSONObject().put("apps", JSONArray()
             .put(JSONObject().put("appId", "books").put("sets", JSONArray().put(set(3)).put(set(4)).put(set(9, model = "piper"))))
             .put(JSONObject().put("appId", "dialogue").put("sets", JSONArray().put(set(5, version = "v1.1")).put(set(6, formats = listOf("audio/ogg"))))))
-        assertEquals(mapOf("books" to 7, "dialogue" to 0), GenerationClient.parseOpen(body, KokoroModel.ID))
+        assertEquals(mapOf("books" to 7, "dialogue" to 0), GenerationClient.parseOpen(body, setOf(VoicePackages.KOKORO_V1_0.id)))
     }
     @Test fun segmentsComeFromThePublicMetaUrlOnly() {
         val paths = mutableListOf<Pair<String, String?>>()
@@ -861,9 +861,56 @@ class ContributeTest {
         assertEquals(ContributeWorker.Companion.After.TRIGGER_LATER, after("quiet_hours", true, true))
         assertEquals(ContributeWorker.Companion.After.NONE, ContributeWorker.after("time_budget", true, true, off = true))
     }
-    @Test fun pinnedModel() {
-        assertTrue(KokoroModel.URL.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
-        assertTrue(Regex("^[0-9a-f]{64}$").matches(KokoroModel.SHA256))
+    @Test fun pinnedPackagesMatchTheCatalogue() {
+        val catalogue = JSONObject(File("../../packages/backend/config/generation-models.json").readText()).getJSONArray("models")
+        val entries = (0 until catalogue.length()).map { catalogue.getJSONObject(it) }
+        for (pkg in VoicePackages.ALL) {
+            assertTrue(pkg.url, pkg.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
+            assertTrue(Regex("^[0-9a-f]{64}$").matches(pkg.sha256))
+            val entry = entries.single { it.getString("model") == pkg.id.model && it.getString("version") == pkg.id.version }
+            assertEquals(pkg.key, "approved", entry.getString("state"))
+            val file = entry.getJSONArray("files").getJSONObject(0)
+            assertEquals(1, entry.getJSONArray("files").length())
+            assertEquals(pkg.url, file.getString("url")); assertEquals(pkg.sha256, file.getString("sha256"))
+            assertEquals(pkg.downloadBytes, file.getLong("bytes")); assertEquals(pkg.downloadBytes, entry.getLong("downloadBytes"))
+            assertEquals(pkg.installedBytes, entry.getLong("installedBytes"))
+            assertEquals(mapOf(Engine.KOKORO to "sherpa-onnx-kokoro", Engine.MELO to "sherpa-onnx-vits-melo")[pkg.engine], entry.getString("engine"))
+            val languages = entry.getJSONObject("languages")
+            val voices = languages.keys().asSequence().flatMap { l -> (0 until languages.getJSONArray(l).length()).map { languages.getJSONArray(l).getString(it) } }.distinct().toList()
+            assertEquals(pkg.key, voices.sorted(), pkg.voices.sorted())
+            assertEquals(pkg.key, "supported", entry.getJSONObject("runtimes").getJSONObject("android").getString("status"))
+        }
+        val supported = entries.filter { it.getJSONObject("runtimes").getJSONObject("android").getString("status") == "supported" }
+            .map { it.getString("model") + "@" + it.getString("version") }
+        assertEquals(supported.sorted(), VoicePackages.ALL.map { it.key }.sorted())
+        assertEquals(listOf(54, 103, 1), VoicePackages.ALL.map { it.voices.size })
+    }
+    /** #887: Kokoro v1.1-zh numbers its speakers in sorted order, and MeloTTS speaks Mandarin or English with its one voice. */
+    @Test fun otherPackagesHaveTheirOwnVoicesAndLanguages() {
+        val v11 = VoicePackages.KOKORO_V1_1_ZH
+        assertEquals(0 to 1f, v11.params(JSONObject().put("voice", "af_maple")))
+        assertEquals(3 to 1f, v11.params(JSONObject().put("voice", "zf_001")))
+        assertNull("a v1.0 voice is not in v1.1-zh", v11.params(JSONObject().put("voice", "af_heart")))
+        assertEquals(Language.MANDARIN, v11.language(JSONObject().put("voice", "zm_100"), "zh-Hans"))
+        assertEquals(Language.ENGLISH, v11.language(JSONObject().put("voice", "bf_vale"), "en"))
+        val melo = VoicePackages.MELOTTS_ZH_EN
+        val voice = JSONObject().put("voice", "melo")
+        assertEquals(0 to 1.5f, melo.params(JSONObject().put("voice", "melo").put("speed", 1.5)))
+        assertNull(melo.params(JSONObject().put("voice", "zf_001")))
+        assertEquals(Language.MANDARIN, melo.language(voice, null))
+        assertEquals(Language.MANDARIN, melo.language(voice, "zh-CN"))
+        assertEquals(Language.ENGLISH, melo.language(voice, "en"))
+        assertNull(melo.language(voice, "es"))
+        assertEquals(setOf("kokoro@v1.0", "kokoro@v1.1-zh", "melotts@zh_en"), VoicePackages.ALL.map { it.key }.toSet())
+        assertSame(melo, VoicePackages.of(ModelId("melotts", "zh_en")))
+        assertNull(VoicePackages.of(ModelId("piper", "ru_RU-denis-medium")))
+    }
+    @Test fun openJobsCountEveryPackageThisPhoneRuns() {
+        fun set(open: Int, model: String, version: String) = JSONObject().put("model", model).put("modelVersion", version)
+            .put("formats", JSONArray().put("audio/mp4")).put("open", open)
+        val body = JSONObject().put("apps", JSONArray().put(JSONObject().put("appId", "sayback").put("sets",
+            JSONArray().put(set(2, "kokoro", "v1.1-zh")).put(set(3, "melotts", "zh_en")).put(set(9, "piper", "ru_RU-denis-medium")))))
+        assertEquals(mapOf("sayback" to 5), GenerationClient.parseOpen(body, VoicePackages.ALL.map { it.id }.toSet()))
     }
 
     /** #827: each attempt's record, kept with the job's row and sent, with the time each stage took and the device's state. */

@@ -186,7 +186,7 @@ class CompanionTest {
         compose.onNodeWithContentDescription("Contribute settings").performClick()
         compose.onNodeWithText("3 open jobs · 2 today").assertIsDisplayed()
         compose.onNodeWithText("1 open job").assertIsDisplayed() // an app with work, not opted in
-        compose.onNodeWithText("Download (${KokoroModel.DOWNLOAD_BYTES / 1_000_000} MB)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Download (${VoicePackages.KOKORO_V1_0.downloadBytes / 1_000_000} MB)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("When it runs").performScrollTo().assertIsDisplayed() // #830
         compose.onNodeWithText("Wi‑Fi only").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Charging only").performScrollTo().assertIsDisplayed()

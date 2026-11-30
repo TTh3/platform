@@ -109,54 +109,65 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
         try {
             if (!keepGoing()) { end = stopped(); return@withContext Result.success() } // the next run tries again
             if (!mayClaim()) { end = hold?.code ?: "offline"; return@withContext Result.success() }
-            if (local.modelWanted && !graph.kokoro.installed) {
-                if (!runNow && !ContributeConditions.modelFits(settings, device)) { end = "model_waits_for_wifi"; return@withContext Result.success() }
-                if (graph.kokoro.freeBytes() < KokoroModel.SPACE_NEEDED) { end = NO_SPACE; return@withContext Result.success() }
-                downloaded = 0
+            // Each voice package the user asked for (#887) downloads in turn; one that must wait does not hold back the others.
+            var waits: String? = null
+            for (model in graph.voices.all) {
+                if (!local.modelWanted(model.pkg) || model.installed) continue
+                if (!keepGoing()) break
+                if (!runNow && !ContributeConditions.modelFits(settings, device, model.pkg.downloadBytes)) { waits = waits ?: "model_waits_for_wifi"; continue }
+                if (model.freeBytes() < model.pkg.spaceNeeded) { waits = waits ?: NO_SPACE; continue }
+                downloaded = 0; downloading = model.pkg.key
                 var counted = 0L
-                foreground = show("Downloading the voice model")
-                graph.kokoro.install(progress = {
-                    downloaded = it; status = "Downloading the voice model · ${KokoroModel.progress(it)}"
+                foreground = show("Downloading the ${model.pkg.name} voice model")
+                model.install(progress = {
+                    downloaded = it; status = "Downloading the ${model.pkg.name} voice model · ${model.pkg.progress(it)}"
                     count(it - counted); counted = it
                 }, keepGoing = keepGoing)
+                downloaded = null; downloading = null
             }
-            Log.i(TAG, "Capabilities: ${runCatching { capabilityReport(applicationContext, graph.kokoro, settings.cpu) }.getOrElse { "unreadable: $it" }}")
-            if (!graph.kokoro.installed) { end = "no_model"; return@withContext Result.success() }
+            Log.i(TAG, "Capabilities: ${runCatching { capabilityReport(applicationContext, graph.voices, settings.cpu) }.getOrElse { "unreadable: $it" }}")
+            val installed = graph.voices.installed()
+            if (installed.isEmpty()) { end = waits ?: "no_model"; return@withContext Result.success() }
             if (local.contributeApps().isEmpty()) { end = "no_apps"; return@withContext Result.success() }
             foreground = show("Looking for jobs")
-            KokoroSynthesizer(graph.kokoro, settings.cpu.threads).use { synth ->
-                // Why keepGoing turned false, for the attempt record (#827): the notification's Stop cancels the work.
-                val whyStopped = {
-                    stopReason(cancelled = stopRequested || isStopped && Build.VERSION.SDK_INT >= 31 && stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP,
-                        systemStop = isStopped, hold = hold, outOfTime = !foreground && SystemClock.elapsedRealtime() - started >= PLAIN_RUN_MS)
-                }
-                val contributor = Contributor(graph.generation, local, synth, ::AacEncoder, applicationContext.cacheDir,
-                    probes = androidProbes(applicationContext, whyStopped), kept = graph.kept,
-                    rest = { ContributeConditions.restMs(it, settings.cpu, slower = !runNow && settings.slowerInUse && device.inUse) },
-                    uploading = { done = 1.0; count(it) })
-                for (app in local.contributeApps()) {
-                    if (!keepGoing()) break
-                    runCatching { contributor.refresh(app, keepGoing) }.onFailure {
-                        if (DeviceConnection.expired(it)) throw it
-                        Log.w(TAG, "Verdicts for $app not refreshed", it) // the run goes on; Activity refreshes them again
+            var submitted = 0
+            // One package at a time, each claiming only its own model (#887); an app's turn comes round again for the next.
+            for ((i, model) in installed.withIndex()) {
+                if (!keepGoing() || !mayClaim()) break
+                VoiceSynthesizer(model, settings.cpu.threads).use { synth ->
+                    // Why keepGoing turned false, for the attempt record (#827): the notification's Stop cancels the work.
+                    val whyStopped = {
+                        stopReason(cancelled = stopRequested || isStopped && Build.VERSION.SDK_INT >= 31 && stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP,
+                            systemStop = isStopped, hold = hold, outOfTime = !foreground && SystemClock.elapsedRealtime() - started >= PLAIN_RUN_MS)
                     }
+                    val contributor = Contributor(graph.generation, local, synth, ::AacEncoder, applicationContext.cacheDir,
+                        probes = androidProbes(applicationContext, whyStopped), kept = graph.kept,
+                        rest = { ContributeConditions.restMs(it, settings.cpu, slower = !runNow && settings.slowerInUse && device.inUse) },
+                        uploading = { done = 1.0; count(it) })
+                    if (i == 0) for (app in local.contributeApps()) {
+                        if (!keepGoing()) break
+                        runCatching { contributor.refresh(app, keepGoing) }.onFailure {
+                            if (DeviceConnection.expired(it)) throw it
+                            Log.w(TAG, "Verdicts for $app not refreshed", it) // the run goes on; Activity refreshes them again
+                        }
+                    }
+                    // One job from each app in turn (#819), not one app drained before the next.
+                    var job = ""
+                    var jobStarted = 0L
+                    submitted += contributor.run(local::contributeApps, keepGoing, mayClaim = mayClaim, progress = { app, claimed ->
+                        job = "Generating ${graph.catalogue.apps.find { it.id == app }?.name ?: app} · ${claimed.key}"
+                        jobStarted = SystemClock.elapsedRealtime(); status = job; done = 0.0
+                    }, sentence = { n, total, seconds ->
+                        done = (n - 1).toDouble() / total
+                        status = contributeProgress(job, n, total, seconds, (SystemClock.elapsedRealtime() - jobStarted) / 1000.0)
+                    })
                 }
-                // One job from each app in turn (#819), not one app drained before the next.
-                var job = ""
-                var jobStarted = 0L
-                val submitted = contributor.run(local::contributeApps, keepGoing, mayClaim = mayClaim, progress = { app, claimed ->
-                    job = "Generating ${graph.catalogue.apps.find { it.id == app }?.name ?: app} · ${claimed.key}"
-                    jobStarted = SystemClock.elapsedRealtime(); status = job; done = 0.0
-                }, sentence = { n, total, seconds ->
-                    done = (n - 1).toDouble() / total
-                    status = contributeProgress(job, n, total, seconds, (SystemClock.elapsedRealtime() - jobStarted) / 1000.0)
-                })
-                end = when {
-                    !keepGoing() -> stopped()
-                    !mayClaim() -> hold?.code ?: if (runNow && !device.connected) "offline" else "time_budget"
-                    else -> "no_work"
-                } + " · $submitted submitted"
             }
+            end = when {
+                !keepGoing() -> stopped()
+                !mayClaim() -> hold?.code ?: if (runNow && !device.connected) "offline" else "time_budget"
+                else -> "no_work"
+            } + " · $submitted submitted"
             Result.success()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) { end = "system_stop"; throw e }
@@ -173,7 +184,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
             recheck(true)
             val after = after(end.substringBefore(" ·"), plugged, hold == null, off = local.contributeSettings.off)
             Log.i(TAG, "Run ended: $end (${if (foreground) "foreground" else "plain job"}, ${elapsed / 1000} s$stop), next: $after")
-            status = null; downloaded = null; running = null; lock.unlock()
+            status = null; downloaded = null; downloading = null; running = null; lock.unlock()
             when (after) {
                 After.NEXT -> queueRun(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE) // after this one, never instead of it
                 After.SOON -> queueRun(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE, delayMinutes = SOON_MINUTES)
@@ -241,8 +252,10 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
         /** The running run's mode, "Auto" or "Run now" (#830); null while idle. */
         @Volatile var running: String? = null
             private set
-        /** Bytes of the voice model downloaded so far, null while not downloading. */
+        /** Bytes of the voice model downloaded so far, null while not downloading, and the package's key (#887). */
         @Volatile var downloaded: Long? = null
+            private set
+        @Volatile var downloading: String? = null
             private set
         /**
          * Hourly while paired with something to do and not Off (#830), and the plugged-in trigger (#836); [now] also queues

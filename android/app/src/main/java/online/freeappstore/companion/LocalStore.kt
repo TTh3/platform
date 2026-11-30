@@ -351,10 +351,10 @@ class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-
     var summaryDay: String
         get() = prefs.getString("summaryDay", "") ?: ""
         set(value) { prefs.edit().putString("summaryDay", value).apply() }
-    /** The user asked for the voice model; the contribute work downloads it under the same constraints. */
-    var modelWanted: Boolean
-        get() = prefs.getBoolean("modelWanted", false)
-        set(value) { check(prefs.edit().putBoolean("modelWanted", value).commit()) }
+    /** The user asked for a voice package (#887); the contribute work downloads it under the same constraints. Kokoro v1.0 keeps its original key. */
+    fun modelWanted(pkg: VoicePackage): Boolean = prefs.getBoolean(wantedKey(pkg), false)
+    fun setModelWanted(pkg: VoicePackage, wanted: Boolean) { check(prefs.edit().putBoolean(wantedKey(pkg), wanted).commit()) }
+    private fun wantedKey(pkg: VoicePackage) = if (pkg === VoicePackages.KOKORO_V1_0) "modelWanted" else "modelWanted:${pkg.key}"
     @Synchronized override fun handled(jobId: String): Boolean =
         readableDatabase.rawQuery("SELECT status, reason FROM generation_jobs WHERE job_id = ?", arrayOf(jobId))
             .use { it.moveToFirst() && !Contribution.retryable(it.getString(0), it.getString(1)) }

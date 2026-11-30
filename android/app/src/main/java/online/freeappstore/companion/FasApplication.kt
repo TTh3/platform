@@ -9,8 +9,8 @@ class FasApplication : Application() {
     private val api = FasApi()
     val local by lazy { LocalStore(this) }
     val repository by lazy { CompanionRepository(local, SecureStore(this), api) }
-    /** Contribute (#731): the voice model in no-backup storage, and the contributor routes with the device credential. */
-    val kokoro by lazy { KokoroModel(java.io.File(noBackupFilesDir, "kokoro")) }
+    /** Contribute (#731, #887): the voice packages in no-backup storage, and the contributor routes with the device credential. */
+    val voices by lazy { VoiceModels(noBackupFilesDir) }
     val generation by lazy { GenerationClient(api, repository::token) }
     val kept get() = local.kept
     /** Outside LocalStore, so pairing and disconnect keep the Store tab's cache. */
@@ -27,7 +27,7 @@ class FasApplication : Application() {
     fun scheduleWork(now: Boolean = false, runNow: Boolean = false) {
         val paired = repository.token() != null
         UploadWorker.schedule(this, paired)
-        val todo = local.contributeApps().isNotEmpty() || (local.modelWanted && !kokoro.installed)
+        val todo = local.contributeApps().isNotEmpty() || voices.all.any { local.modelWanted(it.pkg) && !it.installed }
         ContributeWorker.schedule(this, paired && todo && !local.contributeSettings.off, now, runNow)
     }
 }

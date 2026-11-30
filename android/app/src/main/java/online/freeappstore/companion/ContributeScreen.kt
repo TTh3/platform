@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** The voice model on this phone (#731). */
+/** A voice package on this phone (#731, #887); [CompanionState.model] is the best of them. */
 enum class ModelState { NONE, WAITING, INSTALLED }
 
 /** What opting in means, shown before an app is turned on (#731). */
@@ -32,8 +32,8 @@ internal fun contributeDisclosure(name: String) =
     "This phone will take open jobs from $name, such as narrating a chapter, generate each one with an on-device voice " +
         "model and upload the result to FreeAppStore under your account. It only ever generates exactly what the publisher " +
         "of $name asked for, never anything you type, and FreeAppStore checks every upload before anyone hears it. By " +
-        "default it runs only while plugged in on Wi‑Fi. It needs a ${KokoroModel.DOWNLOAD_BYTES / 1_000_000} MB voice model " +
-        "(${KokoroModel.INSTALLED_BYTES / 1_000_000} MB on this phone), downloaded once; you can delete it in Contribute settings."
+        "default it runs only while plugged in on Wi‑Fi. It needs a voice model, ${VoicePackages.KOKORO_V1_0.downloadBytes / 1_000_000} MB to " +
+        "download (${VoicePackages.KOKORO_V1_0.installedBytes / 1_000_000} MB on this phone), downloaded once; you can delete it in Contribute settings."
 
 /** The labels of [Contribution.status]. */
 internal val contributionLabels = mapOf(
@@ -78,11 +78,15 @@ internal fun contributeStatus(state: CompanionState): Pair<String, String> = whe
     state.contributeApps.isEmpty() -> "Paused" to "No apps turned on. Choose them in Settings."
     state.contributeHold != null -> "Paused" to state.contributeHold.text
     state.model == ModelState.WAITING && state.contributeLastEnd == ContributeWorker.NO_SPACE ->
-        "Paused" to "Not enough free storage for the voice model. It needs ${KokoroModel.SPACE_NEEDED / 1_000_000} MB free, so 1 GB is left after it installs."
+        "Paused" to "Not enough free storage for the voice model. It needs ${waiting(state).spaceNeeded / 1_000_000} MB free, so 1 GB is left after it installs."
     state.model == ModelState.WAITING -> "Waiting" to "The voice model downloads on the next run."
     state.contributeLastEnd.startsWith("no_work") -> "Waiting" to "No jobs right now. It looks again about every hour."
     else -> "Waiting" to "It starts by itself while the conditions in Settings hold, and looks for jobs about every hour."
 }
+
+/** The package the status card talks about: the one downloading or waiting, else Kokoro v1.0. */
+internal fun waiting(state: CompanionState): VoicePackage =
+    VoicePackages.byKey(state.modelDownloading ?: "") ?: VoicePackages.ALL.firstOrNull { state.models[it.key] == ModelState.WAITING } ?: VoicePackages.KOKORO_V1_0
 
 /** "1:05" for an audio length, "412 KB" or "1.2 MB" for a size (#820). */
 internal fun audioLength(ms: Long): String = ((ms + 500) / 1000).let { "%d:%02d".format(Locale.ROOT, it / 60, it % 60) }
@@ -156,7 +160,7 @@ private fun ContributeStatus(state: CompanionState, actions: CompanionActions, s
                 val (headline, why) = contributeStatus(state)
                 Text(headline, style = MaterialTheme.typography.titleLarge)
                 Text(why, style = MaterialTheme.typography.bodyMedium)
-                state.modelDownloaded?.let { LinearProgressIndicator({ it.toFloat() / KokoroModel.DOWNLOAD_BYTES }, Modifier.fillMaxWidth()) }
+                state.modelDownloaded?.let { LinearProgressIndicator({ it.toFloat() / waiting(state).downloadBytes }, Modifier.fillMaxWidth()) }
                 if (state.contributing != null) TextButton(onClick = actions.stopContributing) { Text("Stop") }
             }
         }
@@ -422,20 +426,26 @@ private fun ContributeSettings(state: CompanionState, name: (String) -> String, 
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Voice model", style = MaterialTheme.typography.titleLarge)
-                Labeled("Kokoro ${KokoroModel.ID.version}", when (state.model) {
-                    ModelState.INSTALLED -> "Installed · ${KokoroModel.INSTALLED_BYTES / 1_000_000} MB"
-                    ModelState.WAITING -> state.modelDownloaded?.let { "Downloading · ${KokoroModel.progress(it)}" } ?: "Waiting to download"
-                    ModelState.NONE -> "${KokoroModel.DOWNLOAD_BYTES / 1_000_000} MB download"
-                })
-                when (state.model) {
-                    ModelState.NONE -> Button(onClick = actions.downloadModel) { Text("Download (${KokoroModel.DOWNLOAD_BYTES / 1_000_000} MB)") }
-                    ModelState.WAITING -> {
-                        state.modelDownloaded?.let { LinearProgressIndicator({ it.toFloat() / KokoroModel.DOWNLOAD_BYTES }, Modifier.fillMaxWidth()) }
-                        if (state.contributing == null) Text(if (state.contributeSettings.mobileData) "Waits for a connection, within the mobile data allowance." else "Waits for Wi‑Fi.", style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = actions.deleteModel) { Text("Cancel download") }
+                Text("Voice models", style = MaterialTheme.typography.titleLarge)
+                Text("Each is downloaded only when you ask, and checked before it is installed.", style = MaterialTheme.typography.bodySmall)
+                VoicePackages.ALL.forEach { pkg ->
+                    val installed = state.models[pkg.key] ?: ModelState.NONE
+                    val mb = pkg.downloadBytes / 1_000_000
+                    Labeled(pkg.name, when (installed) {
+                        ModelState.INSTALLED -> "Installed · ${pkg.installedBytes / 1_000_000} MB"
+                        ModelState.WAITING -> state.modelDownloaded?.takeIf { state.modelDownloading == pkg.key }?.let { "Downloading · ${pkg.progress(it)}" } ?: "Waiting to download"
+                        ModelState.NONE -> "$mb MB download"
+                    })
+                    Text(pkg.languages, style = MaterialTheme.typography.bodySmall)
+                    when (installed) {
+                        ModelState.NONE -> Button(onClick = { actions.downloadModel(pkg) }) { Text("Download ($mb MB)") }
+                        ModelState.WAITING -> {
+                            state.modelDownloaded?.takeIf { state.modelDownloading == pkg.key }?.let { LinearProgressIndicator({ it.toFloat() / pkg.downloadBytes }, Modifier.fillMaxWidth()) }
+                            if (state.contributing == null) Text(if (state.contributeSettings.mobileData) "Waits for a connection, within the mobile data allowance." else "Waits for Wi‑Fi.", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { actions.deleteModel(pkg) }) { Text("Cancel download") }
+                        }
+                        ModelState.INSTALLED -> TextButton(onClick = { actions.deleteModel(pkg) }) { Text("Delete ${pkg.name}") }
                     }
-                    ModelState.INSTALLED -> TextButton(onClick = actions.deleteModel) { Text("Delete model") }
                 }
             }
         }

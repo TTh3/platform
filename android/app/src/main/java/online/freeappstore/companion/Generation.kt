@@ -179,8 +179,8 @@ class GenerationClient(private val api: FasApi, private val credential: () -> St
     /** Read-only preview; never claims a job. */
     fun backlog(): GenerationBacklog = GenerationBacklog.parse(api.request("GET", "/generation/backlog", token()))
 
-    /** Open jobs this phone could take now, by app (#820): discovery's counts for sets in [model] and `audio/mp4`. */
-    fun openJobs(model: ModelId): Map<String, Int> = parseOpen(api.request("GET", "/generation/open", token()), model)
+    /** Open jobs this phone could take now, by app (#820): discovery's counts for sets in [models] and `audio/mp4`. */
+    fun openJobs(models: Set<ModelId>): Map<String, Int> = parseOpen(api.request("GET", "/generation/open", token()), models)
     /** An accepted artifact's sentence timings from its public [metaUrl] (an API URL); empty for any other URL. */
     fun segments(metaUrl: String): List<Segment> {
         val path = metaUrl.removePrefix("${FasApi.ORIGIN}/v1").takeIf { it != metaUrl } ?: return emptyList()
@@ -195,14 +195,14 @@ class GenerationClient(private val api: FasApi, private val credential: () -> St
             val s = list.optJSONArray(i)?.takeIf { it.length() == 4 } ?: return@mapNotNull null
             Segment(s.getInt(0), s.getInt(1), (s.getDouble(2) * 1000).toLong(), (s.getDouble(3) * 1000).toLong())
         }
-        internal fun parseOpen(j: JSONObject, model: ModelId): Map<String, Int> {
+        internal fun parseOpen(j: JSONObject, models: Set<ModelId>): Map<String, Int> {
             val apps = j.optJSONArray("apps") ?: return emptyMap()
             return (0 until apps.length()).associate { i ->
                 val app = apps.getJSONObject(i)
                 val sets = app.optJSONArray("sets") ?: JSONArray()
                 app.getString("appId") to (0 until sets.length()).map { sets.getJSONObject(it) }.filter { set ->
                     val formats = set.optJSONArray("formats") ?: JSONArray()
-                    set.optString("model") == model.model && set.optString("modelVersion") == model.version &&
+                    ModelId(set.optString("model"), set.optString("modelVersion")) in models &&
                         (0 until formats.length()).any { formats.optString(it) == GenerationPolicy.CONTENT_TYPE }
                 }.sumOf { it.optInt("open") }
             }

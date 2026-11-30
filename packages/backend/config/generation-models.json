@@ -227,7 +227,7 @@
         "android": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "ios": {
           "runtime": "sherpa-onnx",
@@ -279,7 +279,7 @@
         "android": {
           "runtime": "sherpa-onnx",
           "version": "2.0.3",
-          "status": "unproven"
+          "status": "supported"
         },
         "ios": {
           "runtime": "sherpa-onnx",
