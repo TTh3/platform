@@ -16,8 +16,8 @@ import {
 const KEY = 'a'.repeat(64);
 const DEVICE = `ndev_${'b'.repeat(64)}`;
 const AUDIO = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-const MODEL = { model: 'kokoro', modelVersion: '1.0' };
-const SET = { kind: 'tts', ...MODEL, params: { voice: 'af' }, formats: ['audio/wav'] };
+const MODEL = { model: 'kokoro', modelVersion: 'v1.0' };
+const SET = { kind: 'tts', ...MODEL, params: { voice: 'af_heart' }, formats: ['audio/wav'] };
 
 function memoryBucket() {
   const objects = new Map<string, Uint8Array>();
@@ -217,6 +217,58 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     expect(s.db.prepare('SELECT action FROM generation_audit').all()).toEqual([
       { action: 'set.create' },
     ]);
+  });
+
+  it('sets must name a catalogue model, voice and language (#886)', async () => {
+    const s = await setup();
+    const create = async (json: Record<string, unknown>) => {
+      const r = await s.request('/sets', {
+        method: 'POST',
+        json: { ...SET, maxBytes: 10, replicas: 1, ...json },
+      });
+      return [r.status, r.status === 201 ? null : ((await r.json()) as { error: string }).error];
+    };
+    expect(await create({ model: 'nope' })).toEqual([400, 'unknown_model']);
+    expect(await create({ modelVersion: 'v9' })).toEqual([400, 'unknown_model']);
+    expect(await create({ params: { voice: 'zf_001' } })).toEqual([400, 'unsupported_voice']);
+    expect(await create({ params: {} })).toEqual([400, 'unsupported_voice']);
+    expect(await create({ language: 'ru' })).toEqual([400, 'unsupported_language']);
+    // A voice of another language than the set's
+    expect(await create({ language: 'zh' })).toEqual([400, 'unsupported_voice']);
+    expect(await create({ language: 'en-GB' })).toEqual([201, null]);
+    expect(
+      await create({ modelVersion: 'v1.1-zh', params: { voice: 'zf_001' }, language: 'zh-Hans' }),
+    ).toEqual([201, null]);
+    expect(
+      await create({ model: 'melotts', modelVersion: 'zh_en', params: { voice: 'melo' } }),
+    ).toEqual([201, null]);
+    expect(
+      await create({
+        model: 'piper',
+        modelVersion: 'ru_RU-denis-medium',
+        params: { voice: 'denis' },
+        language: 'ru',
+      }),
+    ).toEqual([201, null]);
+  });
+
+  it('GET /v1/generation/models serves the catalogue publicly (#886)', async () => {
+    const r = await app.request('/v1/generation/models');
+    expect(r.status).toBe(200);
+    const { models } = (await r.json()) as {
+      models: { model: string; version: string; files: { sha256: string; bytes: number }[] }[];
+    };
+    expect(models.map((m) => `${m.model} ${m.version}`)).toEqual([
+      'kokoro v1.0',
+      'kokoro v1.1-zh',
+      'melotts zh_en',
+      'piper ru_RU-denis-medium',
+    ]);
+    for (const m of models)
+      for (const f of m.files) {
+        expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(f.bytes).toBeGreaterThan(0);
+      }
   });
 
   it('job ids are content-derived; same key with a changed input is 409', async () => {
@@ -545,7 +597,7 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
         durationMs: 1234,
         contentType: 'audio/wav',
         model: 'kokoro',
-        modelVersion: '1.0',
+        modelVersion: 'v1.0',
       }),
     );
     const read = await app.request(artifacts[0]!.url, {}, s.env);
@@ -1277,11 +1329,12 @@ describe.skipIf(!hasSqlite)('community generation listing and discovery (#794)',
             setId,
             kind: 'tts',
             model: 'kokoro',
-            modelVersion: '1.0',
-            params: { voice: 'af' },
+            modelVersion: 'v1.0',
+            params: { voice: 'af_heart' },
             formats: ['audio/wav'],
             maxBytes: 1000,
             language: null,
+            catalogue: expect.objectContaining({ model: 'kokoro', version: 'v1.0' }),
             open: 2,
           },
         ],
@@ -1591,7 +1644,13 @@ describe.skipIf(!hasSqlite)('community generation verification', () => {
     const created = (await (
       await s.request('/sets', {
         method: 'POST',
-        json: { ...SET, ...WAV_SET, replicas: 1, language: 'zh-Hans' },
+        json: {
+          ...SET,
+          ...WAV_SET,
+          params: { voice: 'zf_xiaobei' },
+          replicas: 1,
+          language: 'zh-Hans',
+        },
       })
     ).json()) as { set: Record<string, unknown> };
     expect(created.set).toEqual(
@@ -1621,7 +1680,14 @@ describe.skipIf(!hasSqlite)('community generation verification', () => {
     const own = (await (
       await s.request('/sets', {
         method: 'POST',
-        json: { ...SET, ...WAV_SET, replicas: 1, language: 'zh', minCharsPerSecond: 1 },
+        json: {
+          ...SET,
+          ...WAV_SET,
+          params: { voice: 'zf_xiaobei' },
+          replicas: 1,
+          language: 'zh',
+          minCharsPerSecond: 1,
+        },
       })
     ).json()) as { set: Record<string, unknown> };
     expect(own.set).toEqual(

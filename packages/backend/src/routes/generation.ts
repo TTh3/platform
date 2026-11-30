@@ -15,6 +15,7 @@ import {
   requireConsoleAppOwner,
   requireConsoleUser,
 } from '../lib/auth.js';
+import { approvedModel, GENERATION_MODELS, setProblem } from '../lib/generation-models.js';
 import { cpsBand, type Verdict, verdict } from '../lib/generation-verify.js';
 import { verifyGithubOidc } from '../lib/github-oidc.js';
 import { nativeBody, nativeDevice, nativeHash, nativeRandom } from '../lib/native-companion.js';
@@ -395,6 +396,13 @@ generationRoutes.post('/apps/:appId/generation/sets', async (c) => {
   ) {
     throw new HttpError(400, 'invalid generation set');
   }
+  const problem = setProblem(
+    b.model,
+    b.modelVersion,
+    b.params as Record<string, unknown>,
+    language,
+  );
+  if (problem) throw new HttpError(400, problem);
   const row: SetRow = {
     id: crypto.randomUUID(),
     app_id: appId,
@@ -847,6 +855,7 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
       formats: JSON.parse(job!.formats),
       maxBytes: job!.max_bytes,
       language: job!.language,
+      catalogue: approvedModel(job!.model, job!.model_version) ?? null,
       leaseToken: token,
       leaseExpiresAt: now + GENERATION_LIMITS.leaseMs,
     },
@@ -1400,6 +1409,12 @@ generationRoutes.post('/apps/:appId/generation/events', async (c) => {
   return c.json({ recorded: results.reduce((n, r) => n + r.meta.changes, 0) });
 });
 
+/** The approved model catalogue (#886): what a set may name and what a runner downloads. Public. */
+generationRoutes.get('/generation/models', (c) => {
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json({ models: GENERATION_MODELS });
+});
+
 /**
  * Discovery (#794): the sets with jobs the caller could claim right now, by
  * app, under the claim's own rules. A console session or a native device
@@ -1435,6 +1450,7 @@ generationRoutes.get('/generation/open', async (c) => {
       formats: JSON.parse(r.formats),
       maxBytes: r.max_bytes,
       language: r.language,
+      catalogue: approvedModel(r.model, r.model_version) ?? null,
       open: r.open,
     });
   }
