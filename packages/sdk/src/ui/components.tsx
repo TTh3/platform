@@ -812,12 +812,20 @@ interface InstallGuide {
 }
 
 /** Install wording for this device and browser: a desktop has no home screen. */
-export function installGuide(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): InstallGuide {
-  const homeScreen = (host: string) => `Then open ${host} from your home screen like any other app.`;
+export function installGuide(
+  ua = navigator.userAgent,
+  touchPoints = navigator.maxTouchPoints,
+): InstallGuide {
+  const homeScreen = (host: string) =>
+    `Then open ${host} from your home screen like any other app.`;
   const ownWindow = (host: string) => `${host} then opens in its own window, with your other apps.`;
   // iPadOS reports a Mac user agent; touch points tell them apart.
   if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1))
-    return { label: 'Add to Home Screen', steps: 'Tap Share, then Add to Home Screen, then Add.', after: homeScreen };
+    return {
+      label: 'Add to Home Screen',
+      steps: 'Tap Share, then Add to Home Screen, then Add.',
+      after: homeScreen,
+    };
   if (/Android/.test(ua))
     return {
       label: 'Install app',
@@ -827,7 +835,8 @@ export function installGuide(ua = navigator.userAgent, touchPoints = navigator.m
   if (/Firefox\//.test(ua))
     return {
       label: 'Install app',
-      steps: 'Firefox can’t install web apps. Open this address in Chrome, Edge or Safari, or on your phone.',
+      steps:
+        'Firefox can’t install web apps. Open this address in Chrome, Edge or Safari, or on your phone.',
       after: null,
     };
   if (/Edg\//.test(ua))
