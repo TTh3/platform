@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Where Your App Data Is Kept, and When It's Deleted | FreeAppStore</title>
+  <meta name="description" content="Where FreeAppStore apps keep your data on iPhone, iPad, Android, Mac, Windows, ChromeOS and Linux, whether clearing browser data deletes an installed app's data, and how to keep it safe." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Where Your App Data Is Kept, and When It's Deleted | FreeAppStore" />
+  <meta property="og:description" content="Where FreeAppStore apps keep your data on iPhone, iPad, Android, Mac, Windows, ChromeOS and Linux, whether clearing browser data deletes an installed app's data, and how to keep it safe." />
+  <meta property="og:url" content="https://freeappstore.online/your-data" />
+  <meta property="og:image" content="https://freeappstore.online/og-image.png?v=2026-11-18" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="FreeAppStore: everyday apps, rebuilt for the web. Nothing to download, no ads, no trials, no subscriptions." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="canonical" href="https://freeappstore.online/your-data" />
+  <script type="application/ld+json">{
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": "https://freeappstore.online/your-data#page",
+    "url": "https://freeappstore.online/your-data",
+    "name": "Your app data",
+    "description": "Where FreeAppStore apps keep your data on iPhone, iPad, Android, Mac, Windows, ChromeOS and Linux, whether clearing browser data deletes an installed app's data, and how to keep it safe.",
+    "isPartOf": {
+      "@id": "https://freeappstore.online/#website"
+    },
+    "about": {
+      "@id": "https://freeappstore.online/#org"
+    }
+  }</script>
+  <link rel="icon" href="/favicon.svg?v=2026-11-18" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2026-11-18" />
+  {{SETTINGS_BOOTSTRAP}}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{STYLE_CSS_URL}}" />
+</head>
+<body>
+
+  {{HEADER}}
+
+
+  <main class="container">
+    <div class="page-header">
+      <h1>Your app data</h1>
+      <p>Where FreeAppStore apps keep what you save, and what deletes it.</p>
+    </div>
+    <div class="page-content">
+      <p>FreeAppStore apps keep your data on your device, not on our servers. Notes, lists, settings and anything else you save in an app are stored by your browser, for that app's address (for example <code>notes.freeappstore.online</code>). Each app has its own address, so clearing one app's data doesn't touch the others.</p>
+      <p>What happens to that data depends on your device and browser. The big difference: <strong>on iPhone, iPad and Safari on Mac an installed app has its own storage</strong>, separate from the browser. <strong>On Android and in Chrome or Edge on a computer, the installed app shares storage with the browser.</strong></p>
+      <p>Jump to: <a href="#summary">Summary</a> · <a href="#apple">iPhone, iPad and Mac (Safari)</a> · <a href="#android">Android</a> · <a href="#desktop">Chrome and Edge on computers</a> · <a href="#automatic">When data is deleted without asking</a> · <a href="#safe">Keeping your data safe</a></p>
+
+      <h2 id="summary">Summary</h2>
+      <ul>
+        <li><strong>iPhone and iPad:</strong> the installed app has its own storage. Clearing Safari's data keeps it; removing the app deletes it.</li>
+        <li><strong>Mac, Safari (Add to Dock):</strong> the app has its own storage. Clearing Safari's data keeps it; removing the app deletes it.</li>
+        <li><strong>Android:</strong> the app shares the browser's storage. Clearing the browser's data deletes it; removing the icon can leave it in the browser.</li>
+        <li><strong>Chrome or Edge on Windows, Mac, ChromeOS and Linux:</strong> the app shares the browser's storage. Clearing the browser's data deletes it; uninstalling asks whether to delete it.</li>
+        <li><strong>Any browser tab:</strong> the data is the browser's. Clearing the browser's data deletes it.</li>
+      </ul>
+
+      <h2 id="apple">iPhone, iPad and Mac (Safari)</h2>
+      <p>When you add an app to the Home Screen (iPhone, iPad) or to the Dock (Safari on a Mac), it gets its own storage.</p>
+      <ul>
+        <li><strong>Separate from the browser tab.</strong> What you saved while using the app in a Safari tab doesn't appear in the installed app, and the other way round. Install the app before you set it up, or move your data with the app's backup (see <a href="#safe">below</a>).</li>
+        <li><strong>Clearing Safari's data doesn't delete it.</strong> Safari's <strong>Clear History and Website Data</strong> (in Settings on iPhone and iPad, or Safari → Clear History on a Mac) clears the browser, not your installed apps.</li>
+        <li><strong>Removing the app deletes it.</strong> Deleting the Home Screen icon (touch and hold → Remove App → Delete), or dragging a Dock app out of the Applications folder in your home folder to the Trash, deletes everything the app saved. Adding it again starts fresh.</li>
+      </ul>
+
+      <h2 id="android">Android</h2>
+      <p>An app installed from Chrome (or another browser) on Android uses that browser's storage for its address.</p>
+      <ul>
+        <li><strong>Clearing the browser's data deletes it.</strong> In Chrome, clearing browsing data with <strong>Cookies and site data</strong> selected, or clearing Chrome's storage in Android settings, also deletes the installed app's data.</li>
+        <li><strong>To clear just one app:</strong> in Chrome open the <strong>⋮</strong> menu → <strong>Settings</strong> → <strong>Site settings</strong> → <strong>All sites</strong>, choose the app's address and delete its data.</li>
+        <li><strong>Removing the icon may not delete the data.</strong> It can stay in the browser, and come back if you open or install the app again. Clear it in the browser as above if you want it gone.</li>
+      </ul>
+
+      <h2 id="desktop">Chrome and Edge on Windows, Mac, ChromeOS and Linux</h2>
+      <p>An installed app shares storage with your browser profile.</p>
+      <ul>
+        <li><strong>Clearing the browser's data deletes it.</strong> Clearing <strong>Cookies and other site data</strong> clears the installed app too, even though it opens in its own window.</li>
+        <li><strong>Uninstalling asks first.</strong> When you uninstall, the browser offers to clear the app's data as well. Leave that unticked to keep it.</li>
+        <li><strong>Another browser or profile starts fresh.</strong> Each browser, and each browser profile, has its own copy.</li>
+      </ul>
+
+      <h2 id="automatic">When data is deleted without asking</h2>
+      <ul>
+        <li><strong>Safari tabs left unused.</strong> On iPhone, iPad and Mac, Safari can delete a website's stored data when you haven't used that site for 7 days of Safari use. Apps on the Home Screen or in the Dock aren't on that clock, which is another reason to install apps you rely on.</li>
+        <li><strong>A nearly full device.</strong> Any browser may clear stored website data to free up space when the device runs low.</li>
+        <li><strong>Private and Incognito windows.</strong> Everything is deleted when you close the window.</li>
+        <li><strong>Removing the browser.</strong> Uninstalling the browser, or resetting it, deletes what it stored, including apps installed from it on Android and computers.</li>
+      </ul>
+
+      <h2 id="safe">Keeping your data safe</h2>
+      <ul>
+        <li><strong>Use the app's backup.</strong> Many apps have <strong>Export</strong> or <strong>Backup</strong> in their Settings. It saves a file you can keep anywhere and import later, on the same device or a new one.</li>
+        <li><strong>Install the apps you rely on.</strong> Installed apps are kept longer than an open browser tab, especially on iPhone, iPad and Mac.</li>
+        <li><strong>Check before clearing.</strong> On Android and in Chrome or Edge, clearing browsing data also clears your installed apps.</li>
+        <li><strong>Your account is separate.</strong> If you signed in, your FreeAppStore account stays when app data is deleted. <a href="/delete-account">Delete your account</a> separately if you want it gone.</li>
+      </ul>
+
+      <p><a href="/install">How to install apps</a> · <a href="/privacy">Privacy</a> · <a href="/faq">FAQ</a></p>
+    </div>
+  </main>
+  {{FOOTER}}
+
+  <script src="/auth.js?v={{VER_AUTH_JS}}" integrity="{{SRI_AUTH_JS}}"></script>
+</body>
+</html>

@@ -147,6 +147,35 @@ describe('accounts are opt-in', () => {
     expect(body.indexOf('Account')).toBeLessThan(body.indexOf('About'));
   });
 
+  it.each([false, true])(
+    'Install shows the steps in a browser tab, not once installed (standalone=%s) (#904)',
+    async (standalone) => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query) =>
+          ({
+            matches: standalone && query === '(display-mode: standalone)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+      try {
+        await mount(<Shell app={app} />);
+        const install = $('#install');
+        const text = install?.textContent ?? '';
+        const data = install?.querySelector('a[href="https://freeappstore.online/your-data"]');
+        expect(data?.getAttribute('target')).toBe('_blank');
+        expect(
+          install?.querySelector('a[href="https://freeappstore.online/install"]') !== null,
+        ).toBe(!standalone);
+        expect(text.includes('Installed on this device.')).toBe(standalone);
+        // happy-dom is a desktop browser with no install prompt: it shows the steps.
+        expect(text.includes('Install page as app')).toBe(!standalone);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
+
   it('redirects /profile to /settings and keeps returnTo', async () => {
     history.replaceState(null, '', '/profile?returnTo=%2Fnotes');
     await mount(<Shell app={app} />);

@@ -112,26 +112,26 @@ icons, enabled zoom and 320px layout with enlarged text. CI runs it for both app
 presets against installed SDK packages. The release must pass these checks on
 the delivered SHA; a successful local build alone is not release acceptance.
 
-## Installation in Profile
+## Installation in Settings
 
-Requires SDK `0.16.37` or later. The shared runtime retains the browser installation offer without appending an install
-promotion footer. The default Profile page offers **Install app** when that offer is
-available, in either auth state. It consumes the offer once; opening the browser prompt
-does not prove installation succeeded. Installed/unsupported browsers do not get a
-nonfunctional button. Browser-specific manual installation remains available through
-the browser's own menu.
+Settings (the built-in `ProfilePage`) always has an **Install** section (#904). In a browser tab it
+shows the steps for this device and browser (iPhone/iPad: Share → Add to Home Screen; Android:
+browser menu → Install app; Safari on Mac: File → Add to Dock; Edge: menu → Apps → Install this
+site as an app; Chrome: the address bar's install icon, or menu → Cast, save and share → Install
+page as app; Firefox can't install, so it points to another browser or the phone), an **Install app**
+button when the browser holds an install offer, and a link to
+[freeappstore.online/install](https://freeappstore.online/install). Installed, it says so. Both link
+to [freeappstore.online/your-data](https://freeappstore.online/your-data): where an installed app's
+data lives on each platform and what deletes it.
 
-## Status bar: install
+## Status bar
 
-Requires SDK `0.19.0` or later (#718). `Shell` ends with a narrow status bar. In a browser tab it
-says **Install app**, worded for the device: **Add to Home Screen** on iPhone and iPad, **Add to Dock** in Safari on a Mac (#900). A tap opens the browser's install prompt when the runtime holds an
-offer, otherwise a short dialog with the steps for that device and browser (iPhone/iPad: Share →
-Add to Home Screen; Android: browser menu → Install app; Safari on Mac: File → Add to Dock; Edge:
-menu → Apps → Install this site as an app; Chrome: the address bar's install icon, or menu → Cast,
-save and share → Install page as app; Firefox can't install, so it points to another browser or the
-phone). Once the app runs installed, the bar shows
-the app's address (for example `timer.freeappstore.online`) as a link that opens it in a browser
-tab, so people can find, share, or reinstall it. The bar pads for the home indicator. Pass
+Requires SDK `0.19.0` or later (#718). `Shell` ends with a narrow status bar, only when the app runs
+installed (#904): the app's name and its address (for example `timer.freeappstore.online`) as a link
+that opens it in a browser tab, so people can find, share, or reinstall it. It is a fixed 16px strip
+that keeps app buttons out of the curved bottom edge and the home indicator, where a tap starts Siri
+or the swipe handler, and it pads for the home indicator. The text-size setting doesn't change it. A
+browser tab shows no bar, since the browser's own bars already take the bottom. Pass
 `statusBar={false}` to `Shell` to remove it; custom frames can render `StatusBar` from
 `@freeappstore/sdk/ui` below `main`.
 

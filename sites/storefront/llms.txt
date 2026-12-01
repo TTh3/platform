@@ -10,6 +10,7 @@
 - [How it's free](https://freeappstore.online/how-its-free): Web apps cost far less than native; platform costs are covered by ProAppStore, which earns from Pro app subscriptions.
 - [Web apps vs native apps](https://freeappstore.online/web-apps-vs-native): No download, one codebase, no ads or subscriptions needed.
 - [How to install apps](https://freeappstore.online/install): Add apps to the Home Screen, Dock or taskbar on iPhone, Android, Mac, Windows, ChromeOS and Linux, from Safari, Chrome, Edge and other browsers.
+- [Your app data](https://freeappstore.online/your-data): Where installed and in-browser apps keep data on each platform, what deletes it, and how to keep it safe.
 - [FAQ](https://freeappstore.online/faq): Common questions from users and creators.
 
 ## AI Agent Integration

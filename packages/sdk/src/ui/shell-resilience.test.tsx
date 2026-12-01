@@ -452,7 +452,7 @@ describe('profile review regressions (#338)', () => {
 
 describe('status bar (#718) and optional store footer (#331)', () => {
   it.each(['browser', 'standalone', 'ios'] as const)(
-    'gives the %s shell a status bar, no store attribution, and bottom safe-area padding',
+    'gives the %s shell bottom safe-area padding, a status bar only when installed, no store attribution',
     async (mode) => {
       vi.spyOn(window, 'matchMedia').mockImplementation(
         (query) =>
@@ -473,23 +473,25 @@ describe('status bar (#718) and optional store footer (#331)', () => {
         </Shell>,
       );
       expect($('main')?.textContent).toContain('App content');
-      // The app's name shows only in the 16px bottom bar (#885).
       expect($('header')?.textContent).not.toContain('Notes');
-      expect($('footer[data-fas-status-bar] span')?.textContent).toBe('Notes');
-      expect($('footer[data-fas-status-bar]')?.classList.contains('h-[15px]')).toBe(true);
       expect($('a[href="https://freeappstore.online"]')).toBeNull();
       expect(container.textContent).not.toContain('Part of FreeAppStore');
       const bar = $('footer[data-fas-status-bar]');
-      expect(bar?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]')).toBe(true);
       if (mode === 'browser') {
-        // jsdom is a desktop browser: no home screen, so it offers to install the app.
-        expect(bar?.querySelector('button')?.textContent).toBe('Install app');
-        expect(bar?.querySelector('a')).toBeNull();
-        // No install prompt in this browser: the button explains the steps.
-        await act(async () => bar?.querySelector('button')?.click());
-        expect($('[role="dialog"]')?.textContent).toContain('Install page as app');
-        expect($('[role="dialog"]')?.textContent).toContain(location.host);
+        // A browser tab has its own bottom bars (#904): no strip, the frame pads instead.
+        expect(bar).toBeNull();
+        expect(
+          $('main')?.parentElement?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]'),
+        ).toBe(true);
       } else {
+        // Installed, the app's name shows only in the 16px bottom bar (#885).
+        expect($('footer[data-fas-status-bar] span')?.textContent).toBe('Notes');
+        expect(bar?.classList.contains('h-[15px]')).toBe(true);
+        expect(bar?.classList.contains('text-[10px]')).toBe(true);
+        expect(bar?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]')).toBe(true);
+        expect(
+          $('main')?.parentElement?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]'),
+        ).toBe(false);
         expect(bar?.querySelector('a')?.textContent).toBe(location.host);
         expect(bar?.querySelector('a')?.getAttribute('href')).toBe(`${location.origin}/`);
         expect(bar?.querySelector('a')?.getAttribute('target')).toBe('_blank');

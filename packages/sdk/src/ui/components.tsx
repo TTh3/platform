@@ -6,10 +6,8 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import type { FreeAppStore } from '../index.js';
-import { getPwaInstallState, requestPwaInstall, subscribePwaInstall } from '../pwa.js';
 
 // ---------------------------------------------------------------------------
 // Spinner
@@ -860,76 +858,40 @@ export function installGuide(
 }
 
 /**
- * A 16px strip (15px + its top border) at the very bottom of the app, and the one place the app's name
- * shows. In a browser tab it reads "Name · Install app" (worded for the device:
- * "Add to Home Screen" on iPhone and iPad, "Add to Dock" in Safari on a Mac),
- * opening the browser's install prompt where one exists, else the steps for this
- * device and browser. Installed
- * to the home screen it reads "Name · address", the address a link that opens
- * the app in a browser tab. It pads for the bottom safe area itself. `Shell`
- * renders it by default (`statusBar={false}` opts out).
+ * A 16px strip (15px + its top border) at the very bottom of an installed app.
+ * It keeps app content and buttons out of the curved bottom edge and the home
+ * indicator, where a tap starts Siri or the swipe handler, and uses that strip
+ * to show "Name · address", the address a link that opens the app in a browser
+ * tab. Its size is fixed in px, so the text-size setting doesn't change it. It
+ * pads for the bottom safe area itself. Renders nothing in a browser tab, where
+ * the browser's own bars already take the bottom. `Shell` renders it by default
+ * (`statusBar={false}` opts out).
  */
 export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
   const standalone = useStandalone();
-  const installState = useSyncExternalStore(
-    subscribePwaInstall,
-    getPwaInstallState,
-    () => 'unavailable',
-  );
-  const [stepsOpen, setStepsOpen] = useState(false);
-  if (typeof window === 'undefined') return null;
+  if (!standalone || typeof window === 'undefined') return null;
   const { host, origin } = window.location;
-  const guide = installGuide();
-  const className =
-    'min-w-0 truncate text-[10px] leading-4 no-underline bg-transparent border-0 p-0 rounded-sm cursor-pointer font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
   return (
-    <>
-      <footer
-        data-fas-status-bar=""
-        className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-1 overflow-hidden border-t border-line bg-panel px-2 pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
+    <footer
+      data-fas-status-bar=""
+      className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-1 overflow-hidden border-t border-line bg-panel px-2 pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
+    >
+      {appName && (
+        <>
+          <span className="min-w-0 truncate font-semibold text-ink">{appName}</span>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
+      <a
+        href={`${origin}/`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="min-w-0 truncate rounded-sm text-[10px] leading-4 text-muted no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
       >
-        {appName && (
-          <>
-            <span className="min-w-0 truncate font-semibold text-ink">{appName}</span>
-            <span aria-hidden="true">·</span>
-          </>
-        )}
-        {standalone ? (
-          <a
-            href={`${origin}/`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`${className} text-muted`}
-          >
-            {host}
-          </a>
-        ) : (
-          <button
-            type="button"
-            className={`${className} font-semibold text-accent`}
-            disabled={installState === 'prompting'}
-            onClick={() => {
-              if (installState !== 'available') {
-                setStepsOpen(true);
-                return;
-              }
-              void requestPwaInstall().then(
-                (opened) => opened || setStepsOpen(true),
-                () => setStepsOpen(true),
-              );
-            }}
-          >
-            {guide.label}
-          </button>
-        )}
-      </footer>
-      {/* Outside the sticky footer so the dialog is not confined to its stacking context. */}
-      <Modal open={stepsOpen} onClose={() => setStepsOpen(false)} title={guide.label}>
-        <p className="m-0 text-ink">{guide.steps}</p>
-        {guide.after && <p className="mt-3 mb-0 text-muted text-[0.85rem]">{guide.after(host)}</p>}
-      </Modal>
-    </>
+        {host}
+      </a>
+    </footer>
   );
 }
 

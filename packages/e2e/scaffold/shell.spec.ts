@@ -55,9 +55,7 @@ test.describe('starter defaults (#885)', () => {
     await writeFile(appFile, accountShape);
   });
 
-  test('topbar holds icon + word navigation; the name lives in the 16px bottom bar', async ({
-    page,
-  }) => {
+  test('topbar holds icon + word navigation; no status bar in a browser tab', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
@@ -69,15 +67,8 @@ test.describe('starter defaults (#885)', () => {
     await nav.getByRole('link', { name: 'Stats', exact: true }).click();
     await expect(page).toHaveURL(/\/stats$/);
     await expect(page.getByRole('heading', { name: 'Stats', exact: true })).toBeVisible();
-    const bar = page.locator('footer[data-fas-status-bar]');
-    expect((await bar.boundingBox())?.height).toBe(16);
-    const name = (await bar.locator('span').first().textContent())?.trim() ?? '';
-    expect(name).not.toBe('');
-    await expect(page.locator('header')).not.toContainText(name);
-    // Worded per device (#900): desktop Chrome installs the app, the iPhone project adds it to the Home Screen.
-    await expect(
-      bar.getByRole('button', { name: /^(Install app|Add to Home Screen)$/ }),
-    ).toBeVisible();
+    // A browser tab has its own bottom bars: the status bar shows only once installed (#904).
+    await expect(page.locator('footer[data-fas-status-bar]')).toHaveCount(0);
   });
 
   test(`${connected ? 'connected apps get Settings → Account' : 'standalone apps get Settings without an account'}`, async ({
@@ -245,10 +236,8 @@ test('fresh scaffold: public screens, feature-level sign-in and Settings prefere
       ),
     ).toBeVisible();
   }
-  // The standard Shell ends with a status bar offering installation, not store attribution.
-  await expect(page.getByRole('contentinfo').getByRole('button')).toHaveText(
-    /^(Install app|Add to Home Screen)$/,
-  );
+  // In a browser tab the standard Shell ends with no status bar and no store attribution (#904).
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Part of FreeAppStore' })).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
@@ -383,13 +372,14 @@ function BrowserProbe() {
 });
 
 for (const mode of ['ios', 'display-mode'] as const) {
-  test(`installed app (${mode}) shows its address in the status bar, not store attribution`, async ({
+  test(`installed app (${mode}) shows its name and address in the status bar, not store attribution`, async ({
     page,
   }) => {
     // Chromium cannot install a PWA in this context. Emulate the documented
     // installed-app signals, leaving the actual Shell and browser DOM intact.
     await page.addInitScript(
       ({ signedIn, mode }) => {
+        localStorage.setItem('stores-text-size', 'xxl');
         if (mode === 'ios') Object.defineProperty(navigator, 'standalone', { value: true });
         else {
           const original = window.matchMedia.bind(window);
@@ -418,6 +408,13 @@ for (const mode of ['ios', 'display-mode'] as const) {
     );
     await page.goto('/');
     await landmarks(page);
+    const bar = page.locator('footer[data-fas-status-bar]');
+    // Fixed size: the Huge text size must not grow it.
+    expect((await bar.boundingBox())?.height).toBe(16);
+    await expect(bar.locator('span').first()).not.toHaveText('');
+    await expect(page.locator('header')).not.toContainText(
+      (await bar.locator('span').first().textContent()) ?? '',
+    );
     const address = page.getByRole('contentinfo').getByRole('link');
     await expect(address).toHaveText(new URL(page.url()).host);
     await expect(address).toHaveAttribute('target', '_blank');

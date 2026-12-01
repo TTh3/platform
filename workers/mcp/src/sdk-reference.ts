@@ -108,7 +108,7 @@ function Tags() {
 | \`requireAuth\` | Show a sign-in screen until the user signs in. Default false. |
 | \`showThemeToggle\` | Default true. |
 | \`about\` | What the app is. Shown at the very bottom of the built-in Profile, followed by a link to the app's FreeAppStore listing. About is never its own screen or nav item. |
-| \`statusBar\` | Default true. Bottom strip: "Install app" (per device: "Add to Home Screen", "Add to Dock") in a browser tab, the app's address once installed. \`false\` removes it. |
+| \`statusBar\` | Default true. Bottom strip of an installed app: its name and address; none in a browser tab. \`false\` removes it. |
 | \`renderError(ctx)\` / \`renderLoading()\` | Replace the error / loading fallback. |
 
 FreeAppStore is free: there is no paid tier, subscription or upgrade screen. The only gate is
@@ -172,7 +172,7 @@ so they follow the app's light/dark theme. Prefer them to hand-rolled equivalent
 **API keys and info**
 - \`KeyPrompt\` — app, provider, providerName?, message? (asks the user to add a key to their vault)
 - \`BuildInfo\` — version?, commit?, buildDate?, extra?
-- \`StatusBar\` — no props. Narrow bottom strip: "Install app" (per device: "Add to Home Screen", "Add to Dock") in a browser tab, the app's address once installed. Shell renders it by default; \`statusBar={false}\` on Shell removes it. Keep it in normal apps.
+- \`StatusBar\` — no props. Narrow bottom strip of an installed app: its name and address; nothing in a browser tab. Shell renders it by default; \`statusBar={false}\` on Shell removes it. Keep it in normal apps.
 - \`Footer\` — text? (opt-in; Shell does NOT include it automatically)
 
 **Routing** (keep pathname, query and hash; these do not replace the app's router)

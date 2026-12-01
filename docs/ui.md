@@ -81,10 +81,10 @@ What you get, with nothing to enable:
 | **Tab titles** | A `title` on a nav item becomes the tab title on its route; `useDocumentTitle()` in a screen overrides it. |
 | **Skip link** | "Skip to content", the first focusable element, hidden until focused. |
 | **Route changes** | With `onNavigate`: forward navigation follows a fragment target or scrolls to the top; back/forward restores the position. Without a fragment, focus moves to the screen's `PageHeader` (else `<main>`). |
-| **Status bar** | A 16px strip at the very bottom, and the only place the app's name shows. In a browser tab it reads **{appName} · Install app** (**Add to Home Screen** on iPhone and iPad, **Add to Dock** in Safari on a Mac) and opens the browser's install prompt, or the steps for that device and browser. Installed to the home screen, it reads **{appName} · timer.freeappstore.online**; the address, which opens the app in a browser tab. It pads for the home indicator. `statusBar={false}` removes it. |
-| **Settings** | One built-in page at `/settings` (`/profile` redirects to it), in this order: your preferences (the `settings` prop, then `children`), Appearance (theme and text size), Install, **Account** (only with `signIn`), About. |
+| **Status bar** | Installed apps only: a fixed 16px strip at the very bottom, and the only place the app's name shows. It reads **{appName} · timer.freeappstore.online**; the address opens the app in a browser tab. It keeps buttons out of the curved bottom edge and home indicator, pads for the home indicator, and doesn't follow the text-size setting. A browser tab shows no bar. `statusBar={false}` removes it. |
+| **Settings** | One built-in page at `/settings` (`/profile` redirects to it), in this order: your preferences (the `settings` prop, then `children`), Appearance (theme and text size), Install (the steps for this device in a browser tab, and a link to [where app data is kept](https://freeappstore.online/your-data)), **Account** (only with `signIn`), About. |
 | **About** | The built-in Settings page ends with **About {appName}**: your `about` text, then a link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`), always present. An app's About never gets its own screen or nav item. |
-| **Bottom safe area** | Padding for the home indicator: the status bar's, or the frame's own with `statusBar={false}`. No platform attribution bar in browser or installed mode. |
+| **Bottom safe area** | Padding for the home indicator: the status bar's when installed, otherwise the frame's own. No platform attribution bar in browser or installed mode. |
 
 FreeAppStore is free, so there is no subscription or upgrade screen: the only
 gate is the optional sign-in gate.
@@ -134,7 +134,7 @@ controls as `children`. Apps that use accounts add `signIn`; features that need 
 | `requireAuth` | Protect app content until sign-in; the topbar and Settings stay accessible. Needs `signIn`. Default `false`. |
 | `showThemeToggle` | Default `true`. Whether Settings → Appearance offers the theme choice. |
 | `about` | What the app is, shown at the very bottom of the built-in Settings page above the always-present link to the app's FreeAppStore listing. Put About here; never as a screen or nav item. |
-| `statusBar` | Default `true`. The 16px bottom strip: the app's name with **Install app** (or **Add to Home Screen** / **Add to Dock**, per device) in a browser tab, or with the app's address once installed. Set `false` for a full-bleed canvas or an app with its own bottom bar. |
+| `statusBar` | Default `true`. The 16px bottom strip of an installed app: its name and address. Not shown in a browser tab. Set `false` for a full-bleed canvas or an app with its own bottom bar. |
 | `headerAppearance` | Default `true`. With an app-owned `profileHref`, the topbar shows the text-size and theme buttons. Set `false` when that profile page offers them itself, for example by rendering `ProfilePage`. |
 | `renderError({ error, reset })` | Replace the error fallback. |
 | `renderLoading()` | Replace the loading spinner. |
@@ -294,7 +294,7 @@ uses:
 - `AccountSection` for identity in a custom frame. Signed out, it offers GitHub and Google and a link to Settings. Signed in, the avatar and name link to Settings. Pass `children` for app-specific settings. The link never calls sign-in.
 - `SignInPrompt` for a feature that needs an account (reporting, contributing): "Sign in to {action}" with a link to Settings → Account. Nothing shows once signed in. Use it in place instead of any topbar sign-in.
 - `ProfilePage` accepts `children` and `settings` first when the app keeps the built-in settings route, then Appearance, Install, Account (with `signIn`) and About (`about`, then the app's FreeAppStore listing link). An app's About goes there, never on its own screen or nav item.
-- `StatusBar` as the last child of the frame, below `main`, so people can save the app to their home screen and see its address once installed. It pads for the bottom safe area itself.
+- `StatusBar` as the last child of the frame, below `main`, so an installed app shows its address and keeps buttons out of the bottom edge. It renders nothing in a browser tab and pads for the bottom safe area itself.
 - `Footer` stays the opt-in attribution. Neither `Shell` nor `AccountSection` mounts it.
 
 **Router integration.** Pass the router's navigate function as `onNavigate` on
@@ -455,7 +455,7 @@ or `maximum-scale` on the document.
 | Component | Props | Description |
 |-----------|-------|-------------|
 | `BuildInfo` | -- | Shows SDK version and build metadata |
-| `StatusBar` | `appName?` | 16px bottom strip: the app's name with "Install app" ("Add to Home Screen" / "Add to Dock" per device) in a browser tab, or with the app's address once installed. `Shell` renders it unless `statusBar={false}` |
+| `StatusBar` | `appName?` | 16px bottom strip of an installed app: its name and address. Nothing in a browser tab. `Shell` renders it unless `statusBar={false}` |
 | `Footer` | `text` | Optional store attribution footer for installed apps; never added by `Shell` |
 
 ## Hooks (from `@freeappstore/sdk/ui`)

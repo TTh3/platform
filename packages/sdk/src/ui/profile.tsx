@@ -9,7 +9,7 @@ import {
 import { useAuth, useTheme } from '../hooks.js';
 import type { FreeAppStore } from '../index.js';
 import { getPwaInstallState, requestPwaInstall, subscribePwaInstall } from '../pwa.js';
-import { Modal } from './components.js';
+import { installGuide, Modal, useStandalone } from './components.js';
 import { Avatar, SignInButton, TEXT_SIZES, ThemeToggle, useTextSize } from './core.js';
 import { FriendRequestBadge, FriendsList } from './friends.js';
 import {
@@ -286,33 +286,62 @@ export interface ProfilePageProps {
   settings?: SettingDefinition[];
 }
 
+/** How to install, worded for this device, and where its data lives. */
 function InstallAppSection() {
+  const standalone = useStandalone();
   const state = useSyncExternalStore(subscribePwaInstall, getPwaInstallState, () => 'unavailable');
   const [error, setError] = useState(false);
-  if (state === 'unavailable' && !error) return null;
+  const host = typeof window === 'undefined' ? '' : window.location.host;
+  const guide = installGuide();
+  const linkClass = 'text-[0.9rem] font-semibold text-accent underline';
   return (
-    <ProfileSection title="Install">
-      {state !== 'unavailable' && (
-        <button
-          type="button"
-          disabled={state === 'prompting'}
-          className="w-full min-h-11 p-3 rounded border border-line bg-panel text-ink font-semibold"
-          onClick={() => {
-            setError(false);
-            void requestPwaInstall().then(
-              (opened) => setError(!opened),
-              () => setError(true),
-            );
-          }}
-        >
-          {state === 'prompting' ? 'Opening install…' : 'Install app'}
-        </button>
+    <ProfileSection title="Install" id="install">
+      {standalone ? (
+        <p className="m-0 mb-3 text-ink">Installed on this device.</p>
+      ) : (
+        <>
+          {state !== 'unavailable' && (
+            <button
+              type="button"
+              disabled={state === 'prompting'}
+              className="w-full min-h-11 p-3 mb-3 rounded border border-line bg-panel text-ink font-semibold"
+              onClick={() => {
+                setError(false);
+                void requestPwaInstall().then(
+                  (opened) => setError(!opened),
+                  () => setError(true),
+                );
+              }}
+            >
+              {state === 'prompting' ? 'Opening install…' : 'Install app'}
+            </button>
+          )}
+          {error && (
+            <p role="status" className="m-0 mb-3 text-muted">
+              Couldn’t open installation. Try your browser’s install menu.
+            </p>
+          )}
+          <ProfileLabel>{guide.label}</ProfileLabel>
+          <p className="m-0 text-ink">{guide.steps}</p>
+          {guide.after && <p className="mt-2 mb-0 text-muted">{guide.after(host)}</p>}
+          <a
+            href="https://freeappstore.online/install"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`mt-3 mb-3 inline-block ${linkClass}`}
+          >
+            Steps for other devices
+          </a>
+        </>
       )}
-      {error && (
-        <p role="status" className="text-muted">
-          Couldn’t open installation. Try your browser’s install menu.
-        </p>
-      )}
+      <a
+        href="https://freeappstore.online/your-data"
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`block ${linkClass}`}
+      >
+        Where your data is kept, and when it’s deleted
+      </a>
     </ProfileSection>
   );
 }

@@ -32,10 +32,10 @@ and restores the source in `finally`. Browser offline mode drives actual
 online/offline events. One worker keeps edits isolated across browser projects.
 Use disposable scaffolds for this test.
 
-The Shell ends with a status bar (#718), not a store attribution footer. The
-ordinary tab asserts it offers installation (**Install app** on desktop, **Add to Home Screen** on iPhone); a separate browser test
-emulates iOS `navigator.standalone` and `display-mode: standalone` and verifies
-that installed mode shows the app's address instead, with no attribution bar.
+The Shell ends with a status bar (#718) only when installed (#904), never a store
+attribution footer. The ordinary tab asserts there is no bar; a separate browser test
+emulates iOS `navigator.standalone` and `display-mode: standalone` at the Huge text size
+and verifies the 16px bar shows the app's name and address, with no attribution bar.
 It does not install a PWA
 or claim physical-device coverage. Mobile coverage uses Chromium with an iPhone
 viewport/touch configuration, not Safari.

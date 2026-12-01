@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { useAuth } from '../hooks.js';
 import type { FreeAppStore } from '../index.js';
-import { Spinner, StatusBar } from './components.js';
+import { Spinner, StatusBar, useStandalone } from './components.js';
 import { TextSizeToggle, ThemeToggle } from './core.js';
 import { activeHref, NavBar, type NavItem } from './navbar.js';
 import {
@@ -120,9 +120,10 @@ export interface ShellProps {
    */
   about?: ReactNode;
   /**
-   * The 16px strip at the bottom of the app, and the only place the app's name
-   * shows: the name plus "Install app" (worded per device) in a browser tab, the name plus
-   * the app's address once installed. Default `true`.
+   * The 16px strip at the bottom of an installed app, and the only place the
+   * app's name shows: the name plus the app's address. It keeps buttons out of
+   * the curved bottom edge and home indicator. Not shown in a browser tab.
+   * Default `true`.
    */
   statusBar?: boolean;
 }
@@ -157,6 +158,7 @@ export function Shell({
   about,
 }: ShellProps) {
   const { user, loading } = useAuth(app);
+  const showStatusBar = useStandalone() && statusBar;
   const [currentLocation, setCurrentLocation] = useCurrentLocation();
   const currentPath = routeUrl(currentLocation)?.pathname ?? '/';
   const mainRef = useRef<HTMLElement>(null);
@@ -264,7 +266,7 @@ export function Shell({
       <ToastProvider>
         {/* The status bar pads for the bottom safe area itself. */}
         <div
-          className={`min-h-[100dvh] flex flex-col${statusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
+          className={`min-h-[100dvh] flex flex-col${showStatusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
         >
           <SkipLink mainRef={mainRef} />
           <header className="flex flex-wrap items-center justify-between gap-2 p-[0.5rem_1rem] border-b border-line bg-panel sticky top-0 z-[50]">
@@ -358,7 +360,7 @@ export function Shell({
               </Suspense>
             </ShellErrorBoundary>
           </main>
-          {statusBar && <StatusBar appName={displayAppName} />}
+          {showStatusBar && <StatusBar appName={displayAppName} />}
         </div>
       </ToastProvider>
     </SettingsContext.Provider>

@@ -142,8 +142,8 @@ root unless the user asks for a custom frame. Shell provides:
 - About lives at the bottom of Profile, never as its own screen or NAV item: set Shell's \`about\`
   (the \`ABOUT\` text in App.tsx) to describe the app. Profile always follows it with a link to the
   app's FreeAppStore listing.
-- A 16px bottom status bar, the only place the app's name shows: the name with "Save to home
-  screen" in a browser tab, the name with the app's address once installed. Keep it; \`statusBar={false}\` only for a full-bleed canvas or the app's own bottom bar.
+- A 16px bottom status bar in installed apps, the only place the app's name shows: the name
+  with the app's address. A browser tab shows no bar; Settings has the install steps. Keep it; \`statusBar={false}\` only for a full-bleed canvas or the app's own bottom bar.
 - An error boundary (a crashing screen shows "Try again", not a white page), a loading spinner
   for React.lazy screens, an offline banner, and a skip link.
 - Feedback: \`const toast = useToast(); toast.show("Saved", { variant: "success" })\`.
