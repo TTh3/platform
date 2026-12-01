@@ -16,7 +16,8 @@ test('installation belongs to Settings without a promotion footer or OAuth', asy
       }),
     );
   });
-  const install = page.getByRole('button', { name: 'Install app', exact: true });
+  // The status bar also says Install app on desktop (#900); this checks the page content only.
+  const install = page.getByRole('main').getByRole('button', { name: 'Install app', exact: true });
   await expect(install).toHaveCount(0);
   await expect(
     page.getByRole('complementary', { name: 'App installation and updates' }),
