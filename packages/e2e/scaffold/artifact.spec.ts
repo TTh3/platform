@@ -22,7 +22,7 @@ test('installation belongs to Profile without a promotion footer or OAuth', asyn
     page.getByRole('complementary', { name: 'App installation and updates' }),
   ).toBeHidden();
   // Standalone apps have no sign-in: the same route is Settings (#885).
-  await page.locator(`header a[aria-label="${connected ? 'Profile' : 'Settings'}"]`).click();
+  await page.locator(`header a[aria-label="${'Settings'}"]`).click();
   await expect(install).toBeVisible();
   await install.click();
   await expect(page.locator('html')).toHaveAttribute('data-install-requested', 'yes');
@@ -30,7 +30,7 @@ test('installation belongs to Profile without a promotion footer or OAuth', asyn
   await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toHaveCount(
     connected ? 1 : 0,
   );
-  expect(new URL(page.url()).pathname).toBe('/profile');
+  expect(new URL(page.url()).pathname).toBe('/settings');
 });
 
 test('produced artifact renders navigation and persists a real theme change', async ({ page }) => {
@@ -74,7 +74,7 @@ test('produced artifact renders navigation and persists a real theme change', as
   await page.getByRole('button', { name: 'Add task', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Task count' })).toHaveText('1');
   // Standalone apps have no sign-in: the same route is Settings (#885).
-  const account = connected ? 'Profile' : 'Settings';
+  const account = 'Settings';
   await page.locator(`header a[aria-label="${account}"]`).click();
   await expect(page.getByRole('heading', { name: account, exact: true })).toBeVisible();
   // About lives at the bottom of Profile with the store listing link (#722).
@@ -98,7 +98,7 @@ test('produced artifact renders navigation and persists a real theme change', as
         'Sign in to load or save your private draft. Public parts of the app remain available.',
       ),
     ).toBeVisible();
-    await page.locator('header a[aria-label="Profile"]').click();
+    await page.locator('header a[aria-label="Settings"]').click();
   }
   await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

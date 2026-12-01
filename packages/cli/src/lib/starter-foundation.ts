@@ -67,7 +67,7 @@ const SHARED_FILES: Record<string, string> = {
   "dependencies": {
     "react": "^19",
     "react-dom": "^19",
-    "@freeappstore/sdk": "^0.21.26"
+    "@freeappstore/sdk": "^0.21.29"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1",
@@ -180,12 +180,14 @@ This source is app-owned after scaffolding. Keep existing screens, layouts and d
 The SDK Shell is the supported default; a custom accessible frame is supported.
 Navigate with the Shell topbar: one icon + word NavItem per primary screen.
 The app's name shows only in the 16px bottom bar, never in the topbar.
-Not every app needs sign-in: keep Shell signIn={false} (a Settings page with
-preferences only) unless a feature needs an account.
-Keep a reachable Profile or Settings page, shared theme/text preferences,
+Apps are account-less by default: the topbar shows only a settings icon that opens
+Settings (your preferences, Appearance, Install, About). Declare preferences with
+Shell's settings prop and read them with useSetting(key); they are saved on the device.
+Add signIn to Shell only when a feature needs an account: it adds Settings > Account.
+Keep a reachable Settings page, shared theme/text preferences,
 keyboard navigation, visible focus, loading/error feedback and page zoom.
 Public screens stay public; gate private features at their data boundary.
-Share the existing SDK/Auth instance with Shell, Profile and connected features.
+Share the existing SDK/Auth instance with Shell, Settings and connected features.
 
 Choose device-local, private-account, public-shared or room storage for the feature.
 Never treat collections or room broadcasts as private storage. Do not ask end users
@@ -199,12 +201,12 @@ Keep one PWA controller and register busy guards for unsaved work and capture.
 
 Before reporting completion, typecheck and build; exercise a real user flow,
 including sequential keyboard typing (not only programmatic fill), associated
-labels, save + reload, validation failures, and avatar/Profile return navigation.
+labels, save + reload, validation failures, and settings icon/Settings return navigation.
 Check the browser favicon separately from the PWA manifest/install icon.
 Dev/build generates raster icons from the app-owned SVG using web/pwa-assets.config.ts.
 Keep custom artwork, HTML and manifest paths consistent; prebuilt custom icons are supported.
 Remove the generated-asset .gitignore entries if adopting prebuilt icons at those paths.
-Profile is a separate route: keep drafts/reading position in app-owned route state and
+Settings is a separate route: keep drafts/reading position in app-owned route state and
 pause playback or capture in effect cleanup. A PWA busy guard only guards updates.
 Use available browser tooling; state explicitly when runtime checks were not run.
 Practical review guide:
@@ -403,7 +405,7 @@ export const fas = initApp({ appId: "APPID" });
 // The topbar is for navigation only; the app's name shows in the bottom bar.
 // Add one entry per primary screen; \`title\` becomes the browser tab title.
 // Settings and About are not screens: they live behind the topbar's settings
-// button (Shell's built-in Profile/Settings page, \`about\` at its bottom).
+// button (Shell's built-in Settings page, \`about\` at its bottom).
 const NAV: NavItem[] = [
   { label: "Home", href: "/", title: "APPNAME_JS", icon: <Icon d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" /> },
   { label: "List", href: "/list", title: "List — APPNAME_JS", icon: <Icon d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /> },
@@ -432,13 +434,13 @@ export default function App() {
 
   const Screen = SCREENS[path] ?? Home;
 
-  // signIn={false}: this app keeps its data on the device and needs no account,
-  // so the topbar's settings button opens Settings (theme, text size, install,
-  // About) with no sign-in. Remove it only when a feature needs an account.
+  // No account: the topbar's settings icon opens Settings (your preferences, theme,
+  // text size, install, About). Declare preferences with the settings prop and read
+  // them with useSetting(key). Add signIn only when a feature needs an account.
   // The 16px bottom bar shows the app's name with "Save to home screen" in a
   // browser tab, and with the app's address once installed.
   return (
-    <Shell app={fas} appName={"APPNAME_JS"} nav={NAV} onNavigate={navigate} about={ABOUT} signIn={false}>
+    <Shell app={fas} appName={"APPNAME_JS"} nav={NAV} onNavigate={navigate} about={ABOUT}>
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
         <Screen />
       </div>
@@ -1249,8 +1251,14 @@ img, video, canvas { max-width: 100%; }
   files['web/tsconfig.node.json'] = JSON.stringify(nodeConfig, null, 2);
 
   if (preset === 'connected') {
-    files['web/src/App.tsx'] = files['web/src/App.tsx']!.replace(' signIn={false}>', '>')
-      .replace(/  \/\/ signIn=\{false\}:[^\n]*\n(?:  \/\/ [^\n]*\n){2}/, '')
+    files['web/src/App.tsx'] = files['web/src/App.tsx']!.replace(
+      'about={ABOUT}>',
+      'about={ABOUT} signIn>',
+    )
+      .replace(
+        / {2}\/\/ No account: [^\n]*\n(?: {2}\/\/ [^\n]*\n){2}/,
+        '  // signIn: this app uses accounts, so Settings has an Account section (sign in, sign out).\n  // Declare preferences with the settings prop and read them with useSetting(key).\n',
+      )
       .replace(
         'import { initApp }',
         'import { ConnectedDraft } from "./components/ConnectedDraft";\nimport { initApp }',

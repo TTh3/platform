@@ -12,7 +12,7 @@ import { BACKUP_EXAMPLE, CONNECTED_DRAFT, FORM_EXAMPLE, PERSISTENCE_EXAMPLE } fr
 export const BUILD_HANDOFF_BLOCK = `## Build it on the Shell (supported default)
 1. Wrap the whole app in \`<Shell>\` from "@freeappstore/sdk/ui" with a \`nav\` entry for every primary screen, not every detail route:
    \`<Shell app={fas} appName="My App" nav={NAV} onNavigate={navigate}>\`. The Shell renders the topbar
-    (app name only, compact avatar to the profile page in both auth states) and the navigation as
+    (navigation and a settings icon that opens Settings; no avatar or sign-in) and the navigation as
    \`<nav aria-label="Main">\`. Do this first, on the first render, even for a one-screen app. This is the supported default.
 2. Start each primary screen with \`<PageHeader title="…" />\` (its one h1). Use \`useToast\` for feedback.
 3. Build repeated controls from the SDK components (\`sdk_reference\` feature "components"). A custom frame, sidebar, bottom nav, or detail route is allowed under the composable starter contract when it keeps accessibility, platform identity, and security. Do not mount \`SignInButton\` or \`ProfileMenu\` in the header. The avatar opens \`ProfilePage\` (or \`profileHref\`).
@@ -23,7 +23,7 @@ Full example: \`sdk_reference\` feature "shell".`;
 const SHELL = `## Shell: the standard app frame (start here)
 \`Shell\` is the supported default frame. It stays put while screens change:
 topbar (app name only, compact avatar to the profile page), main navigation, error boundary, loading fallback, toasts, offline banner and skip link.
-A custom frame, sidebar, bottom nav, or detail route is allowed under the composable starter contract. Do not mount \`SignInButton\` or \`ProfileMenu\` in the header. The avatar opens \`ProfilePage\` unless \`profileHref\` is set.
+A custom frame, sidebar, bottom nav, or detail route is allowed under the composable starter contract. Do not mount \`SignInButton\` or \`ProfileMenu\` in the header. The settings icon opens \`ProfilePage\` (Settings) unless \`profileHref\` is set. Declare app preferences with Shell's \`settings\` prop and read them with \`useSetting(key)\`: they are saved on the device. Apps are account-less unless \`signIn\` is set.
 
 \`\`\`tsx
 import { useEffect, useState } from 'react'
@@ -101,7 +101,9 @@ function Tags() {
 | \`nav\` | The app's screens: \`NavItem[]\`. |
 | \`onNavigate(href)\` | Client-side navigation for nav clicks. |
 | \`headerActions\` | Header control slot, rendered beside the profile avatar. App buttons go here. The avatar stays a profile link in both auth states and never signs in. |
-| \`profileHref\` | Optional app-owned profile route for both auth states. Omit it and the avatar opens built-in \`/profile\` (\`ProfilePage\`) with GitHub and Google sign-in when signed out. The avatar never opens a dropdown. A custom route must render both auth states. |
+| \`profileHref\` | Optional app-owned settings route. Omit it and the settings icon opens built-in \`/settings\` (\`ProfilePage\`; \`/profile\` redirects). A custom route renders its own page. |
+| \`settings\` | Declared preferences (\`{ key, label, type: toggle/select/number/slider/text, default }\`), rendered first on Settings and saved on the device. Read with \`useSetting(key)\`. |
+| \`signIn\` | Default false (no accounts). True adds Settings > Account with GitHub and Google sign-in. |
 | \`renderNav(ctx)\` | Replace the built-in navbar. |
 | \`requireAuth\` | Show a sign-in screen until the user signs in. Default false. |
 | \`showThemeToggle\` | Default true. |
@@ -119,7 +121,7 @@ Everything below imports from '@freeappstore/sdk/ui'. Components use the CSS tok
 so they follow the app's light/dark theme. Prefer them to hand-rolled equivalents.
 
 **App frame and screens**
-- \`Shell\` (alias \`FasShell\`) — the app frame; see feature "shell". Props: app, appName?, nav?, onNavigate?, headerActions?, profileHref?, renderNav?, requireAuth?, showThemeToggle?, about?, statusBar?, renderError?, renderLoading?
+- \`Shell\` (alias \`FasShell\`) — the app frame; see feature "shell". Props: app, appName?, nav?, onNavigate?, headerActions?, profileHref?, settings?, signIn?, renderNav?, requireAuth?, showThemeToggle?, about?, statusBar?, renderError?, renderLoading?
 - \`PageHeader\` — a screen's single h1. Props: title, description?, actions?
 - \`NavBar\` — the navbar Shell renders from \`nav\`, for custom layouts. Props: items, currentPath?, onNavigate?
 - \`activeHref(items, path)\` — which nav item is current. \`useCurrentPath()\` — [path, setPath], follows back/forward.
@@ -148,11 +150,13 @@ so they follow the app's light/dark theme. Prefer them to hand-rolled equivalent
 - \`ConfirmDialog\` — open, onConfirm, onCancel, title, message, confirmLabel?, variant? ('danger' | 'default')
 
 **Account (the Shell header is a compact avatar, not these buttons)**
-- \`AccountSection\` — embeddable account block for a custom frame. Signed out it offers GitHub and Google and an avatar link to the profile. Signed in, the avatar and name link to the profile. \`children\` is app-specific settings. The avatar never signs in. Props: app, profileHref?, onNavigate?, location?, children?
-- \`SignInButton\` — app, label?, provider?. Used on \`ProfilePage\` for GitHub and Google. Not the Shell header.
+- \`AccountSection\` — embeddable account block for a custom frame. Signed out it offers GitHub and Google and a link to Settings. Signed in, the avatar and name link to Settings. \`children\` is app-specific settings. The link never signs in. Props: app, profileHref?, onNavigate?, location?, children?
+- \`useSetting\` — (key). Hook returning [value, setValue] for a setting declared on Shell's \`settings\`; saved on the device and synced across tabs.
+- \`SignInPrompt\` — app, action?, onNavigate?. In-place prompt for a feature that needs an account; links to Settings > Account. Hidden when signed in.
+- \`SignInButton\` — app, label?, provider?. Used in the Account section of \`ProfilePage\` for GitHub and Google. Not the Shell header.
 - \`Avatar\` — user, size?. The compact profile link.
 - \`ProfileMenu\` — app, showThemeToggle?, children?. Legacy dropdown. Shell does not mount it.
-- \`ProfilePage\` — app, showThemeToggle?, appName?, about?. The page Shell renders at \`/profile\` unless \`profileHref\` is set. It ends with About: \`about\`, then a link to the app's FreeAppStore listing.
+- \`ProfilePage\` — app, showThemeToggle?, appName?, about?, signIn?, settings?. The Settings page Shell renders at \`/settings\` unless \`profileHref\` is set: settings, Appearance, Install, Account (only with signIn), About (\`about\`, then a link to the app's FreeAppStore listing).
 - \`ThemeToggle\`, \`TextSizeToggle\` — no props. \`useTextSize()\` — the text size preference (\`sm\`, \`default\`, \`lg\`, \`xl\`, \`xxl\`); \`TEXT_SIZES\` — those steps with labels and root font-size scale.
 
 **Friends**

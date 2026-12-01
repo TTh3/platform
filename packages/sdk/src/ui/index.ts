@@ -50,8 +50,16 @@ export type {
   ShellNavContext,
   ShellProps,
   ShellProps as FasShellProps,
+  SignInPromptProps,
 } from './layout.js';
-export { AccountSection, ProfileMenu, ProfilePage, Shell, Shell as FasShell } from './layout.js';
+export {
+  AccountSection,
+  ProfileMenu,
+  ProfilePage,
+  Shell,
+  Shell as FasShell,
+  SignInPrompt,
+} from './layout.js';
 export type { NavBarProps, NavItem } from './navbar.js';
 export { activeHref, NavBar, useCurrentPath } from './navbar.js';
 export {
@@ -64,6 +72,8 @@ export {
 } from './navigation.js';
 export type { PageHeaderProps } from './page.js';
 export { PageHeader, useDocumentTitle } from './page.js';
+export type { SettingDefinition, SettingOption, SettingValue } from './settings.js';
+export { useSetting } from './settings.js';
 export type {
   ShellErrorBoundaryProps,
   ShellErrorContext,

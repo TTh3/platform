@@ -109,7 +109,7 @@ describe("getTemplateFiles", () => {
       const files = getTemplateFiles(appsConfig, archetype, "connected");
       const app = files["web/src/App.tsx"];
       const draft = files["web/src/components/ConnectedDraft.tsx"];
-      expect(files["web/package.json"]).toContain('"@freeappstore/sdk": "^0.21.26"');
+      expect(files["web/package.json"]).toContain('"@freeappstore/sdk": "^0.21.29"');
       expect(files["fas-capabilities/cloud-data.md"]).toContain("Room-restricted");
       expect(draft).toContain("useConnectedKvDraft");
       expect(draft).toContain("draft.retry");
@@ -254,9 +254,9 @@ describe("apps scaffold: the SDK Shell with real navigation from first render (#
   it("App.tsx wraps the app in Shell from @freeappstore/sdk/ui, not a local component", () => {
     expect(app).toMatch(/import \{[^}]*\bShell\b[^}]*\} from "@freeappstore\/sdk\/ui"/);
     expect(app).toMatch(/const fas = initApp\(\{ appId: "APPID" \}\)/);
-    // Standalone apps need no account: Profile becomes Settings (#885).
+    // Standalone apps are account-less: a settings icon and a Settings page (#896).
     expect(app).toMatch(
-      /<Shell app=\{fas\} appName=\{"APPNAME_JS"\} nav=\{NAV\} onNavigate=\{navigate\} about=\{ABOUT\} signIn=\{false\}>/,
+      /<Shell app=\{fas\} appName=\{"APPNAME_JS"\} nav=\{NAV\} onNavigate=\{navigate\} about=\{ABOUT\}>/,
     );
     expect(app).not.toMatch(/from "\.\/components\/Shell"/);
   });
@@ -333,9 +333,9 @@ describe("connected preset (#368)", () => {
     expect(files["web/src/App.tsx"]).toContain("<ConnectedDraft app={fas} />");
     expect(files["web/src/App.tsx"]).not.toContain("requireAuth");
     expect(files["web/src/components/ConnectedDraft.tsx"]).toContain("if (!draft.user)");
-    expect(JSON.parse(files["web/package.json"]).dependencies["@freeappstore/sdk"]).toBe("^0.21.26");
-    // Connected apps keep sign-in (#885).
-    expect(files["web/src/App.tsx"]).not.toContain("signIn={false}");
+    expect(JSON.parse(files["web/package.json"]).dependencies["@freeappstore/sdk"]).toBe("^0.21.29");
+    // Connected apps opt in to accounts (#896).
+    expect(files["web/src/App.tsx"]).toContain("about={ABOUT} signIn>");
   });
 
   it("does not change the standalone template", () => {

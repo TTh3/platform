@@ -9,7 +9,7 @@ Drop-in React components from `@freeappstore/sdk/ui`. Components use CSS custom 
 import {
   // App shell (start here)
   Shell, PageHeader, useToast, useDocumentTitle, useOnline, NavBar,
-  ProfileMenu, ProfilePage, AccountSection,
+  ProfileMenu, ProfilePage, AccountSection, SignInPrompt, useSetting,
   ToastProvider, ShellErrorBoundary, SkipLink, useRouteChangeEffects,
   routeUrl, routeHref, canFollowLink, profileReturnHref, useCurrentLocation, isLocalRoute,
   // Auth & identity
@@ -71,7 +71,7 @@ What you get, with nothing to enable:
 
 | Part | What it does |
 |------|--------------|
-| **Topbar** | `<header>` for navigation only: the main navigation and a 44px avatar link to Profile in both auth states (a settings icon linking to Settings with `signIn={false}`). The app's name is not shown here; it lives in the status bar. On the built-in Profile page, the avatar position becomes a 24px X close link. |
+| **Topbar** | `<header>` for navigation only: the main navigation and a 44px settings icon linking to Settings, in every mode. No avatar and no sign-in button. The app's name is not shown here; it lives in the status bar. On the built-in Settings page, the icon position becomes a 24px X close link. |
 | **Main navigation** | From `nav`: a `<nav aria-label="Main">` in the topbar, the current screen marked `aria-current="page"` (`/tags/42` marks `/tags`), 44px targets and visible focus. Up to four items that all have an `icon` stay in the bar on phones as compact icon-over-word buttons; otherwise below 640px they fold into a menu button (Escape or a click outside closes it). Give every item an icon. |
 | **`<main id="main">`** | Your screens render here. |
 | **Error boundary** | A screen that throws while rendering shows **Try again** instead of a white page; the topbar stays. The error is recorded in `fas.log` (category `react.error-boundary`). Moving to another screen clears it. |
@@ -82,27 +82,58 @@ What you get, with nothing to enable:
 | **Skip link** | "Skip to content", the first focusable element, hidden until focused. |
 | **Route changes** | With `onNavigate`: forward navigation follows a fragment target or scrolls to the top; back/forward restores the position. Without a fragment, focus moves to the screen's `PageHeader` (else `<main>`). |
 | **Status bar** | A 16px strip at the very bottom, and the only place the app's name shows. In a browser tab it reads **{appName} · Save to home screen** and opens the browser's install prompt, or the steps for that device. Installed to the home screen, it reads **{appName} · timer.freeappstore.online**; the address, which opens the app in a browser tab. It pads for the home indicator. `statusBar={false}` removes it. |
-| **About** | The built-in Profile page ends with **About {appName}**: your `about` text, then a link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`), always present. An app's About never gets its own screen or nav item. |
+| **Settings** | One built-in page at `/settings` (`/profile` redirects to it), in this order: your preferences (the `settings` prop, then `children`), Appearance (theme and text size), Install, **Account** (only with `signIn`), About. |
+| **About** | The built-in Settings page ends with **About {appName}**: your `about` text, then a link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`), always present. An app's About never gets its own screen or nav item. |
 | **Bottom safe area** | Padding for the home indicator: the status bar's, or the frame's own with `statusBar={false}`. No platform attribution bar in browser or installed mode. |
 
 FreeAppStore is free, so there is no subscription or upgrade screen: the only
 gate is the optional sign-in gate.
+
+### Settings: preferences saved by default
+
+Declare the app's preferences once. Shell renders them at the top of Settings and
+saves them on the device (through `@freeappstore/sdk/persist`, key
+`fas:<appId>.settings:<key>`), across sessions and tabs. Nothing to wire.
+
+```tsx
+const SETTINGS: SettingDefinition[] = [
+  { key: 'speed', label: 'Playback speed', type: 'select', options: ['0.5', '1', '2'], default: '1' },
+  { key: 'autoplay', label: 'Autoplay', type: 'toggle', default: true },
+];
+
+<Shell app={fas} nav={NAV} settings={SETTINGS}>{screens}</Shell>
+
+function Player() {
+  const [speed, setSpeed] = useSetting<string>('speed');
+  // ...
+}
+```
+
+Types: `toggle` (boolean), `select` (`options` as strings or `{ value, label }`),
+`number` and `slider` (`min`, `max`, `step`) and `text`. `key` is 1-64 characters of
+letters, digits, `.`, `_` or `-`. A saved value that no longer fits the declaration
+(a removed option, a value out of range) falls back to `default`. If storage is blocked
+the value lasts for the session. For controls a declaration cannot express, set
+`profileHref` to an app route that renders `<ProfilePage app={fas} settings={SETTINGS}>` with your
+controls as `children`. Apps that use accounts add `signIn`; features that need one render
+`<SignInPrompt app={fas} action="report this app" />`.
 
 ### Props
 
 | Prop | Description |
 |------|-------------|
 | `app` | The `initApp()` instance. Required. |
-| `appName` | Shown in the bottom status bar, the tab title and Profile's About. Not in the topbar. |
+| `appName` | Shown in the bottom status bar, the tab title and Settings' About. Not in the topbar. |
 | `nav` | The app's screens: `{ label, href, icon?, title? }[]`. No `nav` (or an empty list): no navbar. |
 | `onNavigate(href)` | Client-side navigation for nav clicks, e.g. `history.pushState` + your route state, or a router's `navigate`. Without it, nav items are ordinary links (the host serves your app for any path). |
 | `renderNav({ items, currentPath, onNavigate })` | Replace the built-in navbar; the result still goes in the topbar. Render a `<nav aria-label="Main">`. |
-| `headerActions` | Header control slot, rendered beside the profile control inside `[data-fas-header-actions]`. App buttons go here. The avatar links to Profile in both auth states; on the built-in Profile page, that slot shows a 24px X close link in the same 44px target, with accessible name `Close profile`. App-owned `profileHref` pages keep their own header and navigation behavior. |
-| `profileHref` | Optional app-owned profile route, e.g. `/account`, accessible in both auth states. Omit to use the built-in `/profile` page with GitHub/Google sign-in choices and account management. Avatar clicks navigate using `onNavigate` when supplied; modified clicks retain native behavior. A custom profile route must render its own signed-out and signed-in UI. |
-| `signIn` | Default `true`. Set `false` for apps that need no account (most device-local apps): the profile route becomes **Settings** with appearance, install, About and your app settings, no sign-in or account sections, and the topbar shows a settings icon. The standalone starter ships with `signIn={false}`. |
-| `requireAuth` | Protect app content until sign-in; the topbar and profile route remain accessible. Default `false`. |
-| `showThemeToggle` | Default `true`. The topbar shows it while signed out. `ProfilePage` shows it while signed in. |
-| `about` | What the app is, shown at the very bottom of the built-in Profile page above the always-present link to the app's FreeAppStore listing. Put About here; never as a screen or nav item. |
+| `headerActions` | Header control slot, rendered beside the settings icon inside `[data-fas-header-actions]`. App buttons go here. On the built-in Settings page the settings icon becomes a 24px X close link in the same 44px target, with accessible name `Close settings`. App-owned `profileHref` pages keep their own header and navigation behavior. |
+| `profileHref` | Optional app-owned settings route, e.g. `/account`. Omit to use the built-in `/settings` page. Clicks on the settings icon navigate using `onNavigate` when supplied; modified clicks retain native behavior. A custom route renders its own page. See the migration note below. |
+| `settings` | The app's preferences, declared once: `{ key, label, type, default, ... }[]` with `type` `toggle`, `select` (`options`), `number` or `slider` (`min`, `max`, `step`) or `text`. Shell renders them at the top of Settings and saves each value on the device through `@freeappstore/sdk/persist` (`fas:<appId>.settings:<key>`), so they survive reloads and follow changes made in other tabs, with no app code. Read and change one with `useSetting(key)`. |
+| `signIn` | Default `false`: the app has no accounts, and Settings has no Account section. Set `true` when the app uses accounts: Settings gains **Account** (sign in with GitHub or Google, identity, friends, API keys, sign out, delete account) and `requireAuth` takes effect. It never changes the topbar. |
+| `requireAuth` | Protect app content until sign-in; the topbar and Settings stay accessible. Needs `signIn`. Default `false`. |
+| `showThemeToggle` | Default `true`. Whether Settings → Appearance offers the theme choice. |
+| `about` | What the app is, shown at the very bottom of the built-in Settings page above the always-present link to the app's FreeAppStore listing. Put About here; never as a screen or nav item. |
 | `statusBar` | Default `true`. The 16px bottom strip: the app's name with **Save to home screen** in a browser tab, or with the app's address once installed. Set `false` for a full-bleed canvas or an app with its own bottom bar. |
 | `headerAppearance` | Default `true`. With an app-owned `profileHref`, the topbar shows the text-size and theme buttons. Set `false` when that profile page offers them itself, for example by rendering `ProfilePage`. |
 | `renderError({ error, reset })` | Replace the error fallback. |
@@ -185,9 +216,9 @@ nodes. Those overrides break on the next SDK release. Delete the timer, the
 the extension points below.
 
 **Stay on Shell and add header controls.** `headerActions` is the header control
-slot. It renders in the topbar beside the profile avatar, inside
-`[data-fas-header-actions]`. The avatar still opens the profile in both auth
-states and never starts sign-in. `renderNav` still replaces only the navbar.
+slot. It renders in the topbar beside the settings icon, inside
+`[data-fas-header-actions]`. The settings icon always opens Settings and never
+starts sign-in. `renderNav` still replaces only the navbar.
 
 ```tsx
 <Shell
@@ -209,8 +240,9 @@ uses:
 - `ShellErrorBoundary` with `app` and `resetKey` set to the current route, for render errors.
 - `SkipLink` plus `<main id="main" tabIndex={-1}>`.
 - `useRouteChangeEffects(location, mainRef, true)` for focus and scroll on client-side moves.
-- `AccountSection` for identity. Signed out, it offers GitHub and Google and an avatar link to the profile. Signed in, the avatar and name link to the profile. Pass `children` for app-specific settings. The avatar never calls sign-in.
-- `ProfilePage` accepts `children` after its built-in account sections when the app keeps the built-in profile route. It ends with About (`about`, then the app's FreeAppStore listing link). An app's About goes there, never on its own screen or nav item.
+- `AccountSection` for identity in a custom frame. Signed out, it offers GitHub and Google and a link to Settings. Signed in, the avatar and name link to Settings. Pass `children` for app-specific settings. The link never calls sign-in.
+- `SignInPrompt` for a feature that needs an account (reporting, contributing): "Sign in to {action}" with a link to Settings → Account. Nothing shows once signed in. Use it in place instead of any topbar sign-in.
+- `ProfilePage` accepts `children` and `settings` first when the app keeps the built-in settings route, then Appearance, Install, Account (with `signIn`) and About (`about`, then the app's FreeAppStore listing link). An app's About goes there, never on its own screen or nav item.
 - `StatusBar` as the last child of the frame, below `main`, so people can save the app to their home screen and see its address once installed. It pads for the bottom safe area itself.
 - `Footer` stays the opt-in attribution. Neither `Shell` nor `AccountSection` mounts it.
 
@@ -236,22 +268,28 @@ function navigate(href: string) {
 A focused canvas may set `touch-none` on that canvas. Do not set `user-scalable=no`
 or `maximum-scale` on the document.
 
-`ProfileMenu` stays exported for older menus. New code uses the profile link and
+`ProfileMenu` stays exported for older menus. New code uses the settings link and
 `AccountSection`.
 
 ### Caveats
 
-- **The avatar always opens a profile page.** It never starts OAuth or opens a dropdown.
-  The built-in `/profile` route renders `ProfilePage`, with GitHub and Google
-  `SignInButton`s when signed out and account/preferences actions when signed in.
-  The header avatar slot becomes the `Close profile` link and the separate
+- **The settings icon always opens Settings.** It never starts OAuth, shows an avatar
+  or opens a dropdown. The built-in `/settings` route renders `ProfilePage`; `/profile`
+  redirects to it (keeping `returnTo`). With `signIn`, its Account section has the GitHub
+  and Google `SignInButton`s when signed out and account actions when signed in.
+  The settings icon becomes the `Close settings` link and the separate
   **Back to app** row is omitted. Closing follows the safe in-app `returnTo`
   destination, including its query and fragment; direct, invalid, off-site and
-  profile-loop entries fall back to `/`.
+  settings-loop entries fall back to `/`.
   `Shell` does not mount `SignInButton` or `ProfileMenu` in the header.
   It supports direct links, reloads and back/forward.
-  `requireAuth` protects app content while keeping the frame and profile page accessible.
-  Apps that own `/profile` already should pass `profileHref="/profile"` and render their own page.
+  `requireAuth` protects app content while keeping the frame and Settings accessible.
+- **Migration from `profileHref` and the old `signIn` default (SDK 0.21.29).** `Shell` used
+  to default to `signIn` (avatar in the topbar, sign-in on `/profile`). Now it is
+  account-less by default: add `signIn` to keep the Account section. An app that passed
+  `signIn={false}` can drop it. An app that passed `profileHref="/profile"` to own that
+  page keeps working, but should move to `/settings` or the built-in page and declare
+  its preferences with `settings`; the topbar shows a settings icon, not an avatar.
 - **The error boundary catches render errors only.** Errors thrown in event handlers
   or async code are not caught by React; handle them there (for example
   `catch (e) { toast.show('Could not save', { variant: 'error' }) }`). Caught render
@@ -300,9 +338,11 @@ or `maximum-scale` on the document.
 | `Shell` | see [Shell](#shell-the-standard-app-frame) | The app frame: topbar, main navigation, error boundary, toasts |
 | `NavBar` | `items`, `currentPath?`, `onNavigate?` | The navbar `Shell` renders from `nav`, for custom layouts |
 | `PageHeader` | `title`, `description?`, `actions?` | A screen's single `<h1>` |
-| `AccountSection` | `app`, `profileHref?`, `onNavigate?`, `location?`, `children?` | Embeddable account block. GitHub and Google when signed out. Avatar and name link to the profile in both auth states. `children` is app-specific settings. |
-| `ProfileMenu` | `app`, `showThemeToggle?`, `children?` | Legacy dropdown with profile, settings, sign out, and deletion feedback; Shell uses the separate Profile page |
-| `ProfilePage` | `app`, `showThemeToggle?`, `children?`, `appName?`, `about?`, `signIn?` | Full profile page; with `signIn={false}` a Settings page without sign-in or account sections. `children` render after the built-in account sections. It ends with the About section: `about`, then a link to the app's FreeAppStore listing. |
+| `AccountSection` | `app`, `profileHref?`, `onNavigate?`, `location?`, `children?` | Embeddable account block for a custom frame. GitHub and Google when signed out. Avatar and name link to Settings in both auth states. `children` is app-specific settings. |
+| `SignInPrompt` | `app`, `action?`, `onNavigate?` | In-place prompt for a feature that needs an account; links to Settings → Account. Hidden when signed in. |
+| `useSetting` | `key` | `[value, setValue]` for a setting declared on `Shell`'s `settings`. Saved on the device and synced across tabs. Throws for an undeclared key. |
+| `ProfileMenu` | `app`, `showThemeToggle?`, `children?` | Legacy dropdown with profile, settings, sign out, and deletion feedback; Shell uses the separate Settings page |
+| `ProfilePage` | `app`, `showThemeToggle?`, `children?`, `appName?`, `about?`, `signIn?`, `settings?` | The Settings page: `settings` and `children` first, then Appearance, Install, Account (only with `signIn`) and About: `about`, then a link to the app's FreeAppStore listing. |
 | `ToastProvider` | `children` | Toast queue for a custom frame. `Shell` already includes one. |
 | `ShellErrorBoundary` | `app`, `resetKey`, `renderError?` | Render-error boundary `Shell` uses around the screen. |
 | `SkipLink` | `mainRef` | Skip link targeting `<main id="main">`. |
@@ -377,7 +417,7 @@ or `maximum-scale` on the document.
 | `useTextSize` | `{ size, setSize }` | Text size preference |
 | `useStandalone` | `boolean` | Detects PWA standalone mode |
 
-Theme and text-size preferences are shared by the topbar, Profile page, and custom
+Theme and text-size preferences are shared by the topbar, Settings page, and custom
 controls. Changes also synchronize across tabs on the same origin. When storage is
 blocked, choices still apply for the current page session; persistence across reloads
 requires working local storage. Templates provide the CSS tokens and font-size rules.
@@ -537,7 +577,7 @@ Run `fas migrate tailwind-tokens --dir <app-repo>` to preview a unified diff and
 
 Banned aliases are resolved from the app's own CSS; conflicting light/dark definitions, cycles, and unknown tokens are left in place and reported. Review the remaining CSS rules, hex colours, dark overrides, and inline-style counts in the report. Run the app build after applying the migration. Re-running the command is a no-op once migrated. This command does not convert static inline styles or add SDK `@source` directives.
 
-The default `ProfilePage` also offers app installation when the shared PWA controller
+The default Settings page also offers app installation when the shared PWA controller
 has a browser install offer (SDK >=0.16.37). It works in both auth states; see
 [PWA installation](pwa-lifecycle.md#installation-in-profile) for custom frame APIs.
 
@@ -629,16 +669,16 @@ outside the dialog. Test actual sequential typing, Enter, Tab/Shift-Tab, Escape,
 writes and narrow screens with enlarged text.
 
 
-### Feature state across Profile navigation
+### Feature state across Settings navigation
 
-The built-in Profile is a separate route and unmounts Shell's feature children.
+The built-in Settings is a separate route and unmounts Shell's feature children.
 Its return URL restores the location, not component-local drafts or reading
 position. Keep state that should survive in the app's parent/router/store, and
 restore the feature from it. A modal that must survive feature-route changes can
 be owned alongside Shell instead of inside its children. Account-bound state must
 still reset when the account changes.
 
-Pause playback/capture and unsubscribe in effect cleanup. Returning from Profile
+Pause playback/capture and unsubscribe in effect cleanup. Returning from Settings
 should preserve the user's place without automatically resuming ongoing work.
 The PWA busy guard protects against update activation; it is not a navigation or
 browser-close guard. Choose those behaviors explicitly for the app.

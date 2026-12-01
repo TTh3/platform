@@ -116,7 +116,7 @@ it.each(APP_ARCHETYPES)(
     const kvCount = () => requests.filter((r) => r.url.includes('/kv/')).length;
     const before = kvCount();
     await act(async () =>
-      container.querySelector<HTMLAnchorElement>('a[aria-label="Profile"]')!.click(),
+      container.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]')!.click(),
     );
     const signOut = [...container.querySelectorAll('button')].find(
       (b) => b.textContent?.trim() === 'Sign out',
@@ -172,7 +172,7 @@ it('profile sign-out clears a mounted generated draft and blocks its retained sa
   await act(async () =>
     root.render(
       <>
-        <ui.ProfilePage app={app} />
+        <ui.ProfilePage app={app} signIn />
         <Feature app={app} />
       </>,
     ),

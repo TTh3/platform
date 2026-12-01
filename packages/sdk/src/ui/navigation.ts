@@ -72,10 +72,12 @@ export function useCurrentLocation(controlled?: string): [string, (href: string)
   return [controlled ?? (location.browser === browser ? location.href : browser), update];
 }
 
-/** Only allow an in-app return destination, never an off-site URL or a profile loop. */
+/** Only allow an in-app return destination, never an off-site URL or a settings loop. */
 export function profileReturnHref(location: string): string {
   const candidate = routeUrl(location)?.searchParams.get('returnTo');
   if (!candidate?.startsWith('/') || candidate.startsWith('//')) return '/';
   const url = routeUrl(candidate);
-  return isLocalRoute(url) && routePath(url.pathname) !== '/profile' ? routeHref(url) : '/';
+  return isLocalRoute(url) && !['/settings', '/profile'].includes(routePath(url.pathname))
+    ? routeHref(url)
+    : '/';
 }

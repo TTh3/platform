@@ -670,7 +670,7 @@ The maintained free limits are at https://docs.freeappstore.online/platform-limi
 
 ## App UI Components (`@freeappstore/sdk/ui` + `@freeappstore/sdk/hooks`)
 
-**Account UI on the default profile page is `ProfilePage`.** Signed out, that page shows GitHub and Google `SignInButton`s. Do not put `SignInButton` or `ProfileMenu` in the topbar. The Shell avatar is a compact link to the profile route in both auth states. An app that sets `profileHref` renders its own signed-out and signed-in UI and still must not start OAuth from the avatar. Theme and text size use the SDK controls. The [composable starter contract](https://docs.freeappstore.online/composable-starter-contract/) is the layout and ownership rule.
+**Apps are account-less by default.** The Shell topbar shows a settings icon, never an avatar or a sign-in button, and opens the one built-in Settings page (`/settings`; `/profile` redirects there): your preferences, Appearance, Install, Account (only when the app sets `signIn`), About. With `signIn`, Account holds the GitHub and Google `SignInButton`s, sign out and account deletion. A feature that needs an account renders `<SignInPrompt app={fas} action="..." />`, which links to Settings → Account. Do not put `SignInButton` or `ProfileMenu` in the topbar. An app that sets `profileHref` renders its own settings page. Theme and text size use the SDK controls. The [composable starter contract](https://docs.freeappstore.online/composable-starter-contract/) is the layout and ownership rule.
 
 ```bash
 pnpm add @freeappstore/sdk
@@ -678,7 +678,7 @@ pnpm add @freeappstore/sdk
 
 ### Shell -- the app wrapper (every app starts here)
 
-**`Shell` is the supported default, with one `nav` entry per primary screen.** Detail routes do not each need a nav item. It provides: a topbar for navigation only (icon + word `nav` buttons and a compact avatar to the profile page, or a settings icon with `signIn={false}`), and a 16px bottom bar, the only place the app's name shows. It does not mount `ProfileMenu` or `SignInButton`. Primary navigation comes from `nav` (`<nav aria-label="Main">`, current screen highlighted; up to four items with icons stay in the bar on phones, more fold into a menu button). Around your screens: an error boundary, loading fallback, toast region, offline banner and skip link. Optional auth gate. Needs `@freeappstore/sdk` 0.14.30+. `FasShell` is the same component under its older name. A custom frame, sidebar, or bottom nav is allowed under the composable starter contract.
+**`Shell` is the supported default, with one `nav` entry per primary screen.** Detail routes do not each need a nav item. It provides: a topbar for navigation only (icon + word `nav` buttons and a settings icon that opens Settings), and a 16px bottom bar, the only place the app's name shows. It does not mount `ProfileMenu` or `SignInButton`. Primary navigation comes from `nav` (`<nav aria-label="Main">`, current screen highlighted; up to four items with icons stay in the bar on phones, more fold into a menu button). Around your screens: an error boundary, loading fallback, toast region, offline banner and skip link. Optional auth gate. Needs `@freeappstore/sdk` 0.14.30+. `FasShell` is the same component under its older name. A custom frame, sidebar, or bottom nav is allowed under the composable starter contract.
 
 ```tsx
 import { useEffect, useState } from 'react'
@@ -722,14 +722,15 @@ function Settings() {
 Props:
 - `app` -- the `FreeAppStore` instance from `initApp()`
 - `appName` -- shown in the 16px bottom status bar (with "Save to home screen" in a browser tab, or the app's address once installed), never in the topbar
-- `signIn` -- default `true`. `false` for apps that need no account: the profile route becomes Settings (appearance, install, About) with no sign-in. The standalone starter uses it
+- `signIn` -- default `false`: no accounts, so Settings has no Account section. `true` when the app uses accounts: adds Settings → Account (sign in with GitHub or Google, sign out, delete account) and lets `requireAuth` work. It never changes the topbar. `fas init` and VibeCode start account-less; the connected starter sets it
 - `nav` -- the app's screens: `{ label, href, icon?, title? }[]`
 - `onNavigate` -- client-side navigation for nav clicks (without it, nav items are ordinary links; the host serves the app for any path)
 - `renderNav` -- replace the built-in navbar (still placed in the topbar)
 - `requireAuth` -- if `true`, shows a sign-in screen instead of the app when not authenticated. Only for apps where everything needs an account; there is no paid tier or upgrade screen. The frame and profile route stay reachable
-- `profileHref` -- optional app-owned profile route for both auth states. Omit it to use the built-in `/profile` page (`ProfilePage`)
-- `showThemeToggle` -- theme toggle in the topbar while signed out, and on `ProfilePage` while signed in (default `true`). It is not a `ProfileMenu` dropdown
-- `about` -- what the app is. Shown at the very bottom of the built-in Profile page, followed by an always-present link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`)
+- `profileHref` -- optional app-owned settings route. Omit it to use the built-in `/settings` page (`ProfilePage`)
+- `settings` -- the app's preferences, declared once: `{ key, label, type: 'toggle' | 'select' | 'number' | 'slider' | 'text', default, options?, min?, max?, step? }[]`. Rendered first on Settings and saved on the device (`@freeappstore/sdk/persist`, `fas:<appId>.settings:<key>`) across sessions and tabs with no app code. Read one with `const [value, setValue] = useSetting<T>('key')`
+- `showThemeToggle` -- offer the theme choice in Settings → Appearance (default `true`)
+- `about` -- what the app is. Shown at the very bottom of the built-in Settings page, followed by an always-present link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`)
 - `statusBar` -- the narrow bottom strip: "Save to home screen" in a browser tab, the app's address once installed (default `true`)
 - `renderError` / `renderLoading` -- replace the error / loading fallback
 
@@ -737,7 +738,7 @@ Each screen starts with `<PageHeader title description? actions? />` (its single
 
 ### Individual components
 
-Use these inside `Shell`'s screens, or in a custom frame. `Shell` mounts `Avatar`, `TextSizeToggle`, `ThemeToggle` (while signed out), and `ProfilePage`. It does not mount `ProfileMenu` or `SignInButton`. `ProfilePage` renders the provider `SignInButton`s.
+Use these inside `Shell`'s screens, or in a custom frame. `Shell` mounts `ProfilePage` as the Settings page. It does not mount `ProfileMenu` or `SignInButton` in the topbar. With `signIn`, `ProfilePage` renders the provider `SignInButton`s in Account.
 
 ```tsx
 import {
@@ -756,7 +757,8 @@ import {
 | `ThemeToggle` | Sun/moon button cycling system/light/dark | none (reads theme from context) |
 | `TextSizeToggle` | Button cycling five text sizes: default (A) → large (A+) → extra large (A++) → huge (A+++) → small (A−); Profile lists all five | none |
 | `ProfileMenu` | Legacy dropdown (username, theme, API keys, sign out, delete account). `Shell` does not mount it | `app`, `showThemeToggle` |
-| `ProfilePage` | Profile page `Shell` renders at `/profile` unless `profileHref` is set (avatar, username, theme, sign out, delete account, then About with the app's FreeAppStore listing link) | `app`, `showThemeToggle`, `appName`, `about` |
+| `ProfilePage` | The Settings page `Shell` renders at `/settings` unless `profileHref` is set: `settings` and children, Appearance, Install, Account (only with `signIn`: identity, sign out, delete account), then About with the app's FreeAppStore listing link | `app`, `showThemeToggle`, `appName`, `about`, `signIn`, `settings` |
+| `SignInPrompt` | In-place prompt for a feature that needs an account; links to Settings → Account, hidden when signed in | `app`, `action`, `onNavigate` |
 
 **Reusable building blocks:**
 
@@ -802,9 +804,10 @@ import { useAuth, useTheme } from '@freeappstore/sdk/hooks'
 ### What NOT to do
 
 - Do NOT drop the accessibility, platform-identity, or security contracts to get a custom frame. No payments, ads, tracking, or upgrade screen. Page zoom stays on.
-- Do NOT mount `SignInButton` or `ProfileMenu` in the header. The avatar opens `ProfilePage` or the `profileHref` route.
+- Do NOT mount `SignInButton` or `ProfileMenu` in the header. The settings icon opens `ProfilePage` or the `profileHref` route.
+- Do NOT write persistence code for app preferences. Declare them in `Shell`'s `settings` and read them with `useSetting(key)`.
 - Do NOT add a compulsory store attribution bar. `Footer` is opt-in.
-- Do NOT give About its own screen, route or nav item. Pass the app's description as `Shell`'s `about`; it appears at the bottom of Profile with the link to the app's FreeAppStore listing.
+- Do NOT give About its own screen, route or nav item. Pass the app's description as `Shell`'s `about`; it appears at the bottom of Settings with the link to the app's FreeAppStore listing.
 - Do NOT handle sign-out or account deletion by bypassing the SDK account actions. `ProfilePage` covers that lifecycle, including data cleanup.
 - Do NOT build custom modals, spinners, tabs, badges, or search inputs. Use the SDK components.
 - Do NOT build custom API key entry UI. Use `KeyPrompt` to redirect users to the platform key management page.
@@ -815,7 +818,7 @@ import { useAuth, useTheme } from '@freeappstore/sdk/hooks'
 |---|---|
 | `@freeappstore/sdk` | `initApp`, `FreeAppStore`, types, roles, keys |
 | `@freeappstore/sdk/hooks` | `useAuth`, `useTheme`, `useFriends`, `useVoiceInput` |
-| `@freeappstore/sdk/ui` | `Shell` (alias `FasShell`), `PageHeader`, `NavBar`, `useToast`, `useDocumentTitle`, `useOnline`, `Avatar`, `SignInButton`, `ThemeToggle`, `TextSizeToggle`, `ProfileMenu`, `ProfilePage`, `Spinner`, `Badge`, `Card`, `Tabs`, `Modal`, `ConfirmDialog`, `EmptyState`, `ProgressBar`, `SearchInput`, `ListRow`, `ErrorBoundary`, `KeyPrompt`, `VoiceTextArea` |
+| `@freeappstore/sdk/ui` | `Shell` (alias `FasShell`), `PageHeader`, `NavBar`, `useToast`, `useDocumentTitle`, `useOnline`, `Avatar`, `SignInButton`, `ThemeToggle`, `TextSizeToggle`, `ProfileMenu`, `ProfilePage`, `SignInPrompt`, `useSetting`, `Spinner`, `Badge`, `Card`, `Tabs`, `Modal`, `ConfirmDialog`, `EmptyState`, `ProgressBar`, `SearchInput`, `ListRow`, `ErrorBoundary`, `KeyPrompt`, `VoiceTextArea` |
 
 ## Games SDK (`@freegamestore/games`)
 

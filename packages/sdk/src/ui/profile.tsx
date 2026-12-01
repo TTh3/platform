@@ -21,6 +21,7 @@ import {
   useCurrentLocation,
 } from './navigation.js';
 import { PageHeader } from './page.js';
+import { type SettingDefinition, settingOptions, useSettingValue } from './settings.js';
 
 /** Shared by both public profile surfaces so failures and duplicate clicks behave alike. */
 function useAccountDeletion(deleteAccount: () => Promise<void>, onDeleted?: () => void) {
@@ -58,7 +59,7 @@ function useAccountDeletion(deleteAccount: () => Promise<void>, onDeleted?: () =
 
 export interface AccountSectionProps {
   app: FreeAppStore;
-  /** In-app profile route. Default `/profile`, which keeps a safe `returnTo`. */
+  /** In-app settings route. Default `/settings`, which keeps a safe `returnTo`. */
   profileHref?: string;
   /**
    * Client-side navigation for the avatar. Without it the avatar is an ordinary
@@ -78,7 +79,7 @@ export interface AccountSectionProps {
  */
 export function AccountSection({
   app,
-  profileHref = '/profile',
+  profileHref = '/settings',
   onNavigate,
   location,
   children,
@@ -92,10 +93,10 @@ export function AccountSection({
     (!target.search || routeUrl(currentLocation)?.search === target.search) &&
     (!target.hash || routeUrl(currentLocation)?.hash === target.hash);
   const profileLink =
-    profileHref === '/profile'
+    profileHref === '/settings'
       ? onProfile
         ? currentLocation
-        : `/profile?returnTo=${encodeURIComponent(currentLocation)}`
+        : `/settings?returnTo=${encodeURIComponent(currentLocation)}`
       : target && isLocalRoute(target)
         ? routeHref(target)
         : profileHref;
@@ -111,7 +112,7 @@ export function AccountSection({
     <section aria-label="Account" className="flex flex-col gap-3">
       <a
         href={profileLink}
-        aria-label="Profile"
+        aria-label="Settings"
         className="inline-flex min-h-11 min-w-11 items-center gap-3 self-start rounded-full text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         onClick={openProfile}
       >
@@ -276,10 +277,13 @@ export interface ProfilePageProps {
    */
   about?: ReactNode;
   /**
-   * `false` for apps without accounts: the page is titled Settings and leaves
-   * out sign-in and every account section. Default `true`.
+   * `true` when the app uses accounts: adds the Account section (sign in with
+   * GitHub or Google, identity, friends, API keys, sign out, delete account).
+   * Default `false`.
    */
   signIn?: boolean;
+  /** The app's declared preferences, rendered first and saved on the device. */
+  settings?: SettingDefinition[];
 }
 
 function InstallAppSection() {
@@ -313,14 +317,18 @@ function InstallAppSection() {
   );
 }
 
-/** Full-page profile & preferences: avatar, theme, text size, friends, sign out, delete, About. */
+/**
+ * The one Settings page: app preferences, Appearance, Install, Account (only
+ * when `signIn`), About.
+ */
 export function ProfilePage({
   app,
   showThemeToggle = true,
   children,
   appName,
   about,
-  signIn = true,
+  signIn = false,
+  settings,
 }: ProfilePageProps) {
   const { user, loading, signOut, deleteAccount } = useAuth(app);
   const { preference, setPreference } = useTheme();
@@ -344,28 +352,19 @@ export function ProfilePage({
 
   return (
     <div className="w-full max-w-120 m-[0_auto] p-[2rem_1rem]">
-      <PageHeader title={signIn ? 'Profile' : 'Settings'} />
-      {!signIn ? null : !user ? (
-        <div className="mb-8">
-          <p className="text-muted mb-6">Sign in to manage your profile and account.</p>
-          <div className="flex flex-col gap-3">
-            <SignInButton app={app} provider="github" />
-            <SignInButton app={app} provider="google" />
+      <PageHeader title="Settings" />
+
+      {settings && settings.length > 0 && (
+        <ProfileSection title="Preferences">
+          <div className="flex flex-col gap-5">
+            {settings.map((def) => (
+              <SettingField key={def.key} appId={app.appId} def={def} />
+            ))}
           </div>
-        </div>
-      ) : (
-        <div className="flex items-center gap-4 mb-8">
-          <div className="shrink-0">
-            <Avatar user={user} size={64} />
-          </div>
-          <div className="min-w-0">
-            <div className="[overflow-wrap:anywhere] text-[1.25rem] font-bold text-ink-strong">
-              {user.login}
-            </div>
-            <div className="text-[0.85rem] text-muted">FreeAppStore account</div>
-          </div>
-        </div>
+        </ProfileSection>
       )}
+
+      {children}
 
       {/* Appearance */}
       <ProfileSection title="Appearance">
@@ -401,62 +400,75 @@ export function ProfilePage({
 
       <InstallAppSection />
 
-      {signIn && user && (
-        <>
-          {/* Friends */}
-          <ProfileSection title="Friends">
-            <button
-              type="button"
-              onClick={() => setFriendsOpen(true)}
-              className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit] flex items-center justify-between"
-            >
-              Manage Friends <FriendRequestBadge app={app} />
-            </button>
-          </ProfileSection>
-
-          {/* API Keys */}
-          <ProfileSection title="API Keys">
-            <button
-              type="button"
-              onClick={() => app.keys.manage()}
-              className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit]"
-            >
-              Manage API Keys
-            </button>
-          </ProfileSection>
-
-          {/* Account */}
-          <button
-            type="button"
-            onClick={signOut}
-            className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit] mb-6"
-          >
-            Sign out
-          </button>
-
-          <div className="border border-danger rounded p-5">
-            <div className="text-[0.9rem] font-bold text-danger mb-2">Danger zone</div>
-            <p className="text-[0.85rem] text-muted mb-3">
-              Permanently delete your account and all data across all apps.
-            </p>
-            <button
-              type="button"
-              disabled={deletePending}
-              onClick={handleDelete}
-              className="p-[0.5rem_1rem] rounded-sm border border-danger bg-transparent text-danger text-[0.85rem] font-semibold cursor-pointer font-[inherit]"
-            >
-              {deletePending ? 'Deleting...' : 'Delete account'}
-            </button>
-            {deleteError && (
-              <p role="alert" className="mt-3 text-danger">
-                {deleteError}
-              </p>
-            )}
-          </div>
-        </>
+      {signIn && (
+        <ProfileSection title="Account" id="account">
+          {!user ? (
+            <>
+              <p className="text-muted mb-4">Sign in to sync your account across devices.</p>
+              <div className="flex flex-col gap-3">
+                <SignInButton app={app} provider="github" />
+                <SignInButton app={app} provider="google" />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-4 mb-6">
+                <div className="shrink-0">
+                  <Avatar user={user} size={64} />
+                </div>
+                <div className="min-w-0">
+                  <div className="[overflow-wrap:anywhere] text-[1.25rem] font-bold text-ink-strong">
+                    {user.login}
+                  </div>
+                  <div className="text-[0.85rem] text-muted">FreeAppStore account</div>
+                </div>
+              </div>
+              <div className="flex flex-col gap-3">
+                <button
+                  type="button"
+                  onClick={() => setFriendsOpen(true)}
+                  className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit] flex items-center justify-between"
+                >
+                  Manage Friends <FriendRequestBadge app={app} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => app.keys.manage()}
+                  className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit]"
+                >
+                  Manage API Keys
+                </button>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="w-full p-3 rounded border border-line bg-panel text-ink text-[0.9rem] font-semibold cursor-pointer font-[inherit]"
+                >
+                  Sign out
+                </button>
+              </div>
+              <div className="border border-danger rounded p-5 mt-5">
+                <div className="text-[0.9rem] font-bold text-danger mb-2">Danger zone</div>
+                <p className="text-[0.85rem] text-muted mb-3">
+                  Permanently delete your account and all data across all apps.
+                </p>
+                <button
+                  type="button"
+                  disabled={deletePending}
+                  onClick={handleDelete}
+                  className="p-[0.5rem_1rem] rounded-sm border border-danger bg-transparent text-danger text-[0.85rem] font-semibold cursor-pointer font-[inherit]"
+                >
+                  {deletePending ? 'Deleting...' : 'Delete account'}
+                </button>
+                {deleteError && (
+                  <p role="alert" className="mt-3 text-danger">
+                    {deleteError}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </ProfileSection>
       )}
-
-      {children}
 
       <ProfileSection title={appName ? `About ${appName}` : 'About'}>
         {about && <div className="text-[0.9rem] text-ink mb-3">{about}</div>}
@@ -482,9 +494,17 @@ export function ProfilePage({
   );
 }
 
-function ProfileSection({ title, children }: { title: string; children: ReactNode }) {
+function ProfileSection({
+  title,
+  id,
+  children,
+}: {
+  title: string;
+  id?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="bg-panel border border-line rounded p-5 mb-4">
+    <div id={id} className="bg-panel border border-line rounded p-5 mb-4">
       <div className="text-[0.9rem] font-bold mb-3 text-ink">{title}</div>
       {children}
     </div>
@@ -526,5 +546,150 @@ function ToggleButton({
     >
       {children}
     </button>
+  );
+}
+
+const FIELD_INPUT =
+  'w-full min-h-11 p-2 rounded-sm border border-line bg-transparent text-ink font-[inherit]';
+
+/** One declared setting, bound to its saved value. */
+function SettingField({ appId, def }: { appId: string; def: SettingDefinition }) {
+  const [value, setValue] = useSettingValue(appId, def);
+  const id = `fas-setting-${def.key}`;
+  const hint = def.description ? (
+    <p id={`${id}-hint`} className="text-[0.8rem] text-muted mt-1">
+      {def.description}
+    </p>
+  ) : null;
+  const described = def.description ? `${id}-hint` : undefined;
+
+  if (def.type === 'toggle') {
+    return (
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <span id={`${id}-label`} className="text-[0.9rem] font-semibold text-ink">
+            {def.label}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={value === true}
+            aria-labelledby={`${id}-label`}
+            aria-describedby={described}
+            onClick={() => setValue(value !== true)}
+            className={[
+              'min-h-11 min-w-16 rounded-full border px-3 text-[0.85rem] font-semibold cursor-pointer font-[inherit]',
+              value === true
+                ? 'border-2 border-accent bg-accent-soft text-accent'
+                : 'border-line bg-transparent text-muted',
+            ].join(' ')}
+          >
+            {value === true ? 'On' : 'Off'}
+          </button>
+        </div>
+        {hint}
+      </div>
+    );
+  }
+
+  if (def.type === 'select') {
+    return (
+      <div>
+        <ProfileLabel>{def.label}</ProfileLabel>
+        <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+          <legend className="sr-only">{def.label}</legend>
+          {settingOptions(def).map((opt) => (
+            <ToggleButton
+              key={opt.value}
+              active={value === opt.value}
+              onClick={() => setValue(opt.value)}
+            >
+              {opt.label}
+            </ToggleButton>
+          ))}
+        </fieldset>
+        {hint}
+      </div>
+    );
+  }
+
+  if (def.type === 'text') {
+    return (
+      <div>
+        <label htmlFor={id} className="block text-[0.75rem] font-semibold text-muted mb-[0.35rem]">
+          {def.label}
+        </label>
+        <input
+          id={id}
+          type="text"
+          value={String(value)}
+          placeholder={def.placeholder}
+          aria-describedby={described}
+          onChange={(e) => setValue(e.target.value)}
+          className={FIELD_INPUT}
+        />
+        {hint}
+      </div>
+    );
+  }
+
+  const slider = def.type === 'slider';
+  return (
+    <div>
+      <label htmlFor={id} className="block text-[0.75rem] font-semibold text-muted mb-[0.35rem]">
+        {def.label}
+        {slider ? <span className="ml-2 text-ink">{String(value)}</span> : null}
+      </label>
+      <input
+        id={id}
+        type={slider ? 'range' : 'number'}
+        value={Number(value)}
+        min={def.min}
+        max={def.max}
+        step={def.step}
+        aria-describedby={described}
+        onChange={(e) => {
+          const next = e.target.valueAsNumber;
+          if (Number.isFinite(next)) setValue(next);
+        }}
+        className={slider ? 'w-full min-h-11 accent-accent' : FIELD_INPUT}
+      />
+      {hint}
+    </div>
+  );
+}
+
+export interface SignInPromptProps {
+  app: FreeAppStore;
+  /** What needs the account, e.g. "report this app". Default: "continue". */
+  action?: string;
+  /** Client-side navigation, as on Shell. Without it the link is an ordinary link. */
+  onNavigate?: (href: string) => void;
+}
+
+/**
+ * In-place prompt for a feature that needs an account. Shows nothing when the
+ * user is signed in. It links to Settings → Account, never to the topbar.
+ */
+export function SignInPrompt({ app, action = 'continue', onNavigate }: SignInPromptProps) {
+  const { user, loading } = useAuth(app);
+  const [currentLocation] = useCurrentLocation();
+  if (loading || user) return null;
+  const href = `/settings?returnTo=${encodeURIComponent(currentLocation)}#account`;
+  return (
+    <p role="status" className="text-muted">
+      Sign in to {action}.{' '}
+      <a
+        href={href}
+        className="text-accent underline"
+        onClick={(event) => {
+          if (!onNavigate || !canFollowLink(event, href)) return;
+          event.preventDefault();
+          onNavigate(href);
+        }}
+      >
+        Open Settings to sign in
+      </a>
+    </p>
   );
 }

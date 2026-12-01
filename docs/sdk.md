@@ -102,6 +102,15 @@ watchPreference('notes', 'draft', (notice) => {
 });
 ```
 
+**App settings are saved by default.** Declare an app's preferences on `Shell`'s `settings` prop (`@freeappstore/sdk/ui`) and Shell renders them on the Settings page and stores each one with `setPreference` under the namespace `<appId>.settings` (`fas:<appId>.settings:<key>`). `useSetting(key)` reads and changes it, and other tabs' changes arrive through `watchPreference`. No persistence code in the app. See [ui.md](ui.md#settings-preferences-saved-by-default).
+
+```tsx
+<Shell app={fas} nav={NAV} settings={[{ key: 'autoplay', label: 'Autoplay', type: 'toggle', default: true }]} />
+const [autoplay, setAutoplay] = useSetting<boolean>('autoplay');
+```
+
+Accounts are opt-in: `Shell` is account-less by default (settings icon, Settings without an Account section). Pass `signIn` to add Settings → Account; `<SignInPrompt app={fas} action="..." />` asks for an account in place.
+
 `openStore` runs the caller's versioned `upgrade` and preserves records already in the `records` store. `openFileStore` keeps file metadata and file bytes in separate object stores so listing files does not read the payloads.
 
 ## Backup and file export (`@freeappstore/sdk/backup`)

@@ -109,10 +109,10 @@ describe('header control slot (#347)', () => {
     expect(landmarks('main')).toHaveLength(1);
     const header = container.querySelector('header');
     expect(header?.querySelector('[data-fas-header-actions] button')?.textContent).toBe('New');
-    expect(header?.querySelector('a[aria-label="Profile"]')).not.toBeNull();
+    expect(header?.querySelector('a[aria-label="Settings"]')).not.toBeNull();
     expect(header?.textContent).not.toContain('Sign in with');
     await act(async () =>
-      header?.querySelector<HTMLAnchorElement>('a[aria-label="Profile"]')?.click(),
+      header?.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]')?.click(),
     );
     expect(app.auth.signIn).not.toHaveBeenCalled();
   });
@@ -168,12 +168,12 @@ describe('embeddable account section (#347)', () => {
     expect(container.textContent).toContain('Sign in with GitHub');
     expect(container.textContent).toContain('Sign in with Google');
     expect(container.textContent).toContain('Notebook name');
-    const profile = container.querySelector<HTMLAnchorElement>('a[aria-label="Profile"]');
-    expect(profile?.getAttribute('href')).toContain('/profile?returnTo=');
+    const profile = container.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]');
+    expect(profile?.getAttribute('href')).toContain('/settings?returnTo=');
     expect(profile?.className).toContain('min-h-11');
     await act(async () => profile?.click());
     expect(app.auth.signIn).not.toHaveBeenCalled();
-    expect(onNavigate).toHaveBeenCalledWith(expect.stringContaining('/profile?returnTo='));
+    expect(onNavigate).toHaveBeenCalledWith(expect.stringContaining('/settings?returnTo='));
     expect(onNavigate.mock.calls[0]?.[0]).toContain(encodeURIComponent('/notes?q=1#top'));
   });
 
@@ -182,22 +182,24 @@ describe('embeddable account section (#347)', () => {
     await mount(<AccountSection app={app} profileHref="/account" />);
     expect(container.textContent).toContain('alice');
     expect(container.textContent).not.toContain('Sign in with');
-    const profile = container.querySelector<HTMLAnchorElement>('a[aria-label="Profile"]');
+    const profile = container.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]');
     expect(profile?.getAttribute('href')).toBe('/account');
     await act(async () => profile?.click());
     expect(app.auth.signIn).not.toHaveBeenCalled();
   });
 
-  it('renders ProfilePage children after the built-in sections', async () => {
+  it('renders ProfilePage children first, then Appearance, Account and About', async () => {
     await mount(
-      <ProfilePage app={fakeApp(true)}>
+      <ProfilePage app={fakeApp(true)} signIn>
         <p>Custom setting</p>
       </ProfilePage>,
     );
     expect(container.textContent).toContain('Custom setting');
     expect(container.textContent).toContain('Delete account');
     const body = container.textContent ?? '';
-    expect(body.indexOf('Delete account')).toBeLessThan(body.indexOf('Custom setting'));
+    expect(body.indexOf('Custom setting')).toBeLessThan(body.indexOf('Appearance'));
+    expect(body.indexOf('Appearance')).toBeLessThan(body.indexOf('Account'));
+    expect(body.indexOf('Account')).toBeLessThan(body.indexOf('About'));
   });
 });
 
@@ -249,7 +251,7 @@ describe('frame fixtures (#347)', () => {
     expect(container.querySelector('input[aria-label="Notebook name"]')).not.toBeNull();
     expect(container.textContent).toContain('Sign in with Google');
     await act(async () =>
-      container.querySelector<HTMLAnchorElement>('a[aria-label="Profile"]')?.click(),
+      container.querySelector<HTMLAnchorElement>('a[aria-label="Settings"]')?.click(),
     );
     expect(app.auth.signIn).not.toHaveBeenCalled();
   });

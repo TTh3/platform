@@ -109,14 +109,17 @@ describe('Shell', () => {
     expect(header.some((n) => n.props['data-fas-header-actions'] !== undefined)).toBe(true);
     const { SignInButton } = await import('./core.js');
     expect(header.some((n) => n.type === SignInButton)).toBe(false);
-    expect(header.some((n) => n.type === 'a' && n.props['aria-label'] === 'Profile')).toBe(true);
+    expect(header.some((n) => n.type === 'a' && n.props['aria-label'] === 'Settings')).toBe(true);
   });
 
-  it('shows the profile link without secondary settings in the default topbar', async () => {
+  it('shows only the settings icon, no avatar or sign-in, in the default topbar', async () => {
     auth.user = { id: 'gh:1', login: 'alice' };
     const { TextSizeToggle } = await import('./core.js');
+    const { Avatar } = await import('./core.js');
     const header = nodes((await renderShell()).find((n) => n.type === 'header'));
-    expect(header.some((n) => n.type === 'a' && n.props['aria-label'] === 'Profile')).toBe(true);
+    expect(header.some((n) => n.type === 'a' && n.props['aria-label'] === 'Settings')).toBe(true);
+    expect(header.some((n) => n.type === Avatar)).toBe(false);
+    expect(header.some((n) => n.type === 'a' && n.props['aria-label'] === 'Profile')).toBe(false);
     expect(header.some((n) => n.type === TextSizeToggle)).toBe(false);
   });
 
@@ -138,14 +141,16 @@ describe('Shell', () => {
     expect(hasChild(tree)).toBe(true);
     const header = nodes(tree.find((n) => n.type === 'header'));
     expect(header.some((n) => n.type === SignInButton)).toBe(false);
-    expect(header.some((n) => n.type === 'a' && n.props.href === '/profile')).toBe(true);
+    expect(
+      header.some((n) => n.type === 'a' && n.props.href?.toString().startsWith('/settings')),
+    ).toBe(true);
     expect(header.some((n) => n.type === ThemeToggle)).toBe(false);
   });
 
   describe('auth gate (requireAuth)', () => {
     it('signed out: shows a sign-in prompt, not the app', async () => {
       const { SignInButton } = await import('./core.js');
-      const tree = await renderShell({ requireAuth: true });
+      const tree = await renderShell({ requireAuth: true, signIn: true });
       expect(hasChild(tree)).toBe(false);
       expect(tree.some((n) => n.type === 'main')).toBe(true);
       expect(tree.some((n) => n.type === SignInButton)).toBe(false);

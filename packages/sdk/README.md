@@ -237,7 +237,7 @@ function App() {
 
 ### App shell
 
-Every app wraps itself in `Shell` from `@freeappstore/sdk/ui`: the topbar (app name, text size, theme, avatar link to a profile page), the app's main navigation from `nav`, and an error boundary, loading fallback, toast region, offline banner and skip link around your screens. The avatar opens `/profile` in both auth states: GitHub and Google sign-in choices when signed out, account and preferences when signed in. Pass `profileHref` for an app-owned profile route. The optional sign-in gate (`requireAuth`) protects app content while keeping the profile page accessible.
+Every app wraps itself in `Shell` from `@freeappstore/sdk/ui`: the topbar (the app's navigation and a settings icon), the app's main navigation from `nav`, and an error boundary, loading fallback, toast region, offline banner and skip link around your screens. The settings icon opens the built-in `/settings` page (`/profile` redirects): your `settings`, Appearance, Install, Account (only with `signIn`: GitHub and Google sign-in, sign out, delete account) and About. Apps are account-less by default. Declare preferences with `settings={[{ key, label, type, default }]}` and read them with `useSetting(key)`; they are saved on the device and sync across tabs. Pass `profileHref` for an app-owned settings route. The optional sign-in gate (`requireAuth`) protects app content while keeping the profile page accessible.
 
 ```tsx
 import { type NavItem, PageHeader, Shell, useToast } from '@freeappstore/sdk/ui';
@@ -258,7 +258,7 @@ const toast = useToast(); toast.show('Saved', { variant: 'success' });
 
 `onNavigate` makes nav clicks client-side (scroll and focus are handled on route changes); without it the items are ordinary links. `FasShell` is the same component under its older name. Full reference: [docs/ui.md](../../docs/ui.md#shell-the-standard-app-frame).
 
-Omit `profileHref` and the avatar opens the built-in `/profile` page (`ProfilePage`) in both auth states. Set `profileHref` for an app-owned route and render both states yourself. `headerActions` is the header control slot. A custom frame uses `ToastProvider`, `AccountSection`, and the router helpers instead of patching the Shell DOM. `ProfileMenu` is a legacy dropdown. `Shell` does not mount it. Layout ownership: [composable starter contract](../../docs/composable-starter-contract.md). Migration: [Migrating from DOM overrides](../../docs/ui.md#migrating-from-dom-overrides).
+Omit `profileHref` and the settings icon opens the built-in `/settings` page (`ProfilePage`). Set `profileHref` for an app-owned route and render it yourself. `headerActions` is the header control slot. A custom frame uses `ToastProvider`, `AccountSection`, and the router helpers instead of patching the Shell DOM. `ProfileMenu` is a legacy dropdown. `Shell` does not mount it. Layout ownership: [composable starter contract](../../docs/composable-starter-contract.md). Migration: [Migrating from DOM overrides](../../docs/ui.md#migrating-from-dom-overrides).
 
 ### UI Components
 

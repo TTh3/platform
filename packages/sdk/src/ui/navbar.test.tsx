@@ -212,7 +212,7 @@ describe('Shell navigation (#88)', () => {
       auth: { user: null, init: async () => {}, onChange: () => () => {} },
     } as unknown as FreeAppStore;
     await mount(
-      <Shell app={app} nav={ITEMS} requireAuth>
+      <Shell app={app} nav={ITEMS} requireAuth signIn>
         <p>content</p>
       </Shell>,
     );

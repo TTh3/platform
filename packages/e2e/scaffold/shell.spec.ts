@@ -21,8 +21,8 @@ test('fresh scaffold resolves a published SDK with preference/auth lifecycle fix
   ).toBe(true);
 });
 
-// The starter's defaults (#885): standalone apps have no sign-in (Settings
-// instead of Profile), and up to four icon + word nav items stay in the bar on
+// The starter's defaults (#885, #896): apps are account-less (a settings icon,
+// Settings without Account), and up to four icon + word nav items stay in the bar on
 // phones. Most of this suite exercises Shell's account and phone-menu behaviour,
 // which apps still get when they turn sign-in on or have more screens. Run it on
 // that shape, and check the real starter defaults in their own tests below.
@@ -35,10 +35,10 @@ async function served(marker: (source: string) => boolean) {
 test.beforeAll(async () => {
   starter = await readFile(appFile, 'utf8');
   const accountShape = starter
-    .replace(' signIn={false}>', '>')
+    .replace('about={ABOUT}>', 'about={ABOUT} signIn>')
     .replace(/, icon: <Icon d="[^"]*" \/>/g, '');
   await writeFile(appFile, accountShape);
-  await served((source) => !source.includes('signIn: false') && !source.includes('icon: /'));
+  await served((source) => source.includes('signIn: true') && !source.includes('icon: /'));
 });
 test.afterAll(async () => {
   if (starter) await writeFile(appFile, starter);
@@ -77,11 +77,11 @@ test.describe('starter defaults (#885)', () => {
     await expect(bar.getByRole('button', { name: 'Save to home screen' })).toBeVisible();
   });
 
-  test(`${connected ? 'connected apps keep Profile sign-in' : 'standalone apps get Settings without sign-in'}`, async ({
+  test(`${connected ? 'connected apps get Settings → Account' : 'standalone apps get Settings without an account'}`, async ({
     page,
   }) => {
     await page.goto('/');
-    const label = connected ? 'Profile' : 'Settings';
+    const label = 'Settings';
     await page.locator(`header a[aria-label="${label}"]`).click();
     await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Dark', exact: true })).toBeVisible();
@@ -158,7 +158,7 @@ for (const theme of ['light', 'dark'] as const) {
           return getComputedStyle(el).backgroundColor === expected;
         }),
       ).toBe(true);
-      await expect(page.getByRole('link', { name: 'Profile', exact: true }).last()).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Settings', exact: true }).last()).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(menu).toBeFocused();
       await expect(drawer).toBeHidden();
@@ -166,7 +166,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(menu).toBeHidden();
       await expect(page.locator('.fas-nav__list')).toHaveCSS('display', 'flex');
     }
-    await page.getByRole('link', { name: 'Profile', exact: true }).last().click();
+    await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
     const profile = page
       .getByRole('button', { name: 'Manage API Keys', exact: true })
       .locator('..');
@@ -227,7 +227,7 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('fresh scaffold: public screens, feature-level sign-in and Profile preferences', async ({
+test('fresh scaffold: public screens, feature-level sign-in and Settings preferences', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -253,7 +253,7 @@ test('fresh scaffold: public screens, feature-level sign-in and Profile preferen
   await expect(
     page.getByRole('navigation').getByRole('link', { name: 'Home', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
-  // About is never a screen or nav item: it lives at the bottom of Profile (#722).
+  // About is never a screen or nav item: it lives at the bottom of Settings (#722).
   await expect(page.getByRole('navigation').getByRole('link', { name: 'About' })).toHaveCount(0);
   const menu = page.getByRole('button', { name: 'Menu', exact: true });
   if (await menu.isVisible()) {
@@ -262,10 +262,10 @@ test('fresh scaffold: public screens, feature-level sign-in and Profile preferen
     await expect(menu).toBeFocused();
     await expect(menu).toHaveCSS('outline-style', 'solid');
   }
-  await page.locator('header a[aria-label="Profile"]').click();
-  await expect(page).toHaveURL(/\/profile(?:\?|$)/);
+  await page.locator('header a[aria-label="Settings"]').click();
+  await expect(page).toHaveURL(/\/settings(?:\?|$)/);
   await expect(
-    page.getByRole('main').getByRole('heading', { name: 'Profile', exact: true }),
+    page.getByRole('main').getByRole('heading', { name: 'Settings', exact: true }),
   ).toBeFocused();
   await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
@@ -497,11 +497,11 @@ for (const provider of ['github', 'google']) {
     const avatar = page
       .locator('header > div')
       .last()
-      .getByRole('link', { name: 'Profile', exact: true });
+      .getByRole('link', { name: 'Settings', exact: true });
     await expect(page.locator('header').getByRole('button', { name: /Sign in/ })).toHaveCount(0);
     await avatar.click();
-    await expect(page).toHaveURL(/\/profile(?:\?|$)/);
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeFocused();
+    await expect(page).toHaveURL(/\/settings(?:\?|$)/);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
     expect(starts).toEqual([]);
     if (provider === 'github')
       await page.screenshot({
@@ -511,7 +511,7 @@ for (const provider of ['github', 'google']) {
     await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await avatar.click();
@@ -520,7 +520,7 @@ for (const provider of ['github', 'google']) {
       .getByRole('button', { name: `Sign in with ${provider === 'github' ? 'GitHub' : 'Google'}` })
       .click();
     const url = new URL((await request).url());
-    expect(new URL(url.searchParams.get('return_to')!).pathname).toBe('/profile');
+    expect(new URL(url.searchParams.get('return_to')!).pathname).toBe('/settings');
   });
 }
 
@@ -540,12 +540,12 @@ test('signed-in avatar opens account page and sign-out keeps profile available',
   await page
     .locator('header > div')
     .last()
-    .getByRole('link', { name: 'Profile', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true })
     .click();
-  await expect(page).toHaveURL(/\/profile(?:\?|$)/);
+  await expect(page).toHaveURL(/\/settings(?:\?|$)/);
   await expect(page.getByRole('main')).toContainText('browser-test');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page).toHaveURL(/\/profile(?:\?|$)/);
+  await expect(page).toHaveURL(/\/settings(?:\?|$)/);
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
 });
@@ -554,7 +554,7 @@ test('profile returns to the originating URL after reload and OAuth preserves it
   page,
 }) => {
   await page.goto('/?view=recent#entry');
-  await page.locator('header').getByRole('link', { name: 'Profile', exact: true }).last().click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).last().click();
   await page.reload();
   await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute(
     'href',
@@ -580,7 +580,7 @@ test('long account names fit narrow screens (#338)', async ({ page }) => {
       }),
     ),
   );
-  await page.goto('/profile');
+  await page.goto('/settings');
   await expect(page.getByText('a'.repeat(200), { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -593,9 +593,9 @@ test('profile returns to the originating URL after reload and OAuth', async ({ p
   await page
     .locator('header > div')
     .last()
-    .getByRole('link', { name: 'Profile', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe(origin);
   await page.reload();
   await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', origin);
@@ -606,7 +606,7 @@ test('profile returns to the originating URL after reload and OAuth', async ({ p
   await page
     .locator('header > div')
     .last()
-    .getByRole('link', { name: 'Profile', exact: true })
+    .getByRole('link', { name: 'Settings', exact: true })
     .click();
   const request = page.waitForRequest((req) => req.url().includes('/v1/auth/google/start'));
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
@@ -615,7 +615,7 @@ test('profile returns to the originating URL after reload and OAuth', async ({ p
   expect(callback.searchParams.get('returnTo')).toBe(origin);
 });
 
-test('query and hash navigation keeps the current screen after Profile return (#387)', async ({
+test('query and hash navigation keeps the current screen after Settings return (#387)', async ({
   page,
 }) => {
   const original = await readFile(appFile, 'utf8');
@@ -638,8 +638,8 @@ test('query and hash navigation keeps the current screen after Profile return (#
     await page.getByRole('link', { name: 'Notes', exact: true }).click();
     await expect(page).toHaveURL(/\/notes\?sort=recent#saved$/);
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
-    await page.locator('header a[aria-label="Profile"]').click();
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+    await page.locator('header a[aria-label="Settings"]').click();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     const close = page.getByRole('link', { name: 'Close profile', exact: true });
     await expect(close).toHaveAttribute('href', '/notes?sort=recent#saved');
     await expect(close.locator('svg')).toHaveAttribute('width', '24');
@@ -654,7 +654,7 @@ test('query and hash navigation keeps the current screen after Profile return (#
     await expect(page).toHaveURL(/\/notes\?sort=recent#saved$/);
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
     await page.goBack();
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await page.goForward();
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
   } finally {
@@ -682,11 +682,11 @@ test('profile contains long names and keyboard navigation closes the drawer', as
   const avatar = page
     .locator('header > div')
     .last()
-    .getByRole('link', { name: 'Profile', exact: true });
+    .getByRole('link', { name: 'Settings', exact: true });
   await avatar.focus();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
   const name = page.getByText(login, { exact: true });
   await expect(name).toBeVisible();
   const right = await name.evaluate((el) => {
@@ -726,14 +726,14 @@ test('profile without a router preserves native navigation and browser scroll ow
     await page
       .locator('header > div')
       .last()
-      .getByRole('link', { name: 'Profile', exact: true })
+      .getByRole('link', { name: 'Settings', exact: true })
       .click();
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.dataset.nativeProbe)).toBeUndefined();
     expect(await page.evaluate(() => history.scrollRestoration)).toBe('auto');
     await page.goBack();
     await expect(page.getByRole('main')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => history.scrollRestoration)).toBe('auto');
   } finally {
     await writeFile(appFile, original);
@@ -768,8 +768,8 @@ test('query/hash navigation preserves profile return destination (#339)', async 
     await openMenu(page);
     await page.getByRole('link', { name: 'Filtered', exact: true }).click();
     await expect(page).toHaveURL(/\?filter=new#results$/);
-    const profile = page.locator('header a[aria-label="Profile"]');
-    await expect(profile).toHaveAttribute('href', '/profile?returnTo=%2F%3Ffilter%3Dnew%23results');
+    const profile = page.locator('header a[aria-label="Settings"]');
+    await expect(profile).toHaveAttribute('href', '/settings?returnTo=%2F%3Ffilter%3Dnew%23results');
     await profile.click();
     await page.reload();
     await page.getByRole('link', { name: 'Close profile', exact: true }).click();
@@ -813,16 +813,16 @@ test('hash navigation keeps its anchor and updates the avatar return URL (#339)'
   await expect(target).toBeInViewport();
   await expect(target).toBeFocused();
   await expect(
-    page.locator('header').getByRole('link', { name: 'Profile', exact: true }).last(),
-  ).toHaveAttribute('href', '/profile?returnTo=%2F%23sweep-details');
+    page.locator('header').getByRole('link', { name: 'Settings', exact: true }).last(),
+  ).toHaveAttribute('href', '/settings?returnTo=%2F%23sweep-details');
 });
 
 test('query-only history changes refresh the profile return link (#339)', async ({ page }) => {
-  await page.goto('/profile?returnTo=%2Fabout');
+  await page.goto('/settings?returnTo=%2Fabout');
   await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', '/about');
   // Seed another same-document entry, as an app-owned router can do.
   await page.evaluate(() => {
-    history.pushState(null, '', '/profile?returnTo=%2Fnotes');
+    history.pushState(null, '', '/settings?returnTo=%2Fnotes');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', '/notes');
@@ -850,7 +850,7 @@ for (const blocked of [false, true]) {
         };
       }
     }, blocked);
-    await page.goto('/profile');
+    await page.goto('/settings');
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -870,7 +870,7 @@ for (const blocked of [false, true]) {
     );
     await expect(page.locator('html')).toHaveAttribute('data-text', 'sm');
     await page.getByRole('link', { name: 'Close profile', exact: true }).click();
-    await page.locator('header a[aria-label="Profile"]').click();
+    await page.locator('header a[aria-label="Settings"]').click();
     await expect(page.getByRole('button', { name: 'Small', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -899,7 +899,7 @@ test('preference changes synchronize across tabs (#340)', async ({ page, context
       }),
     ),
   );
-  await page.goto('/profile');
+  await page.goto('/settings');
   const other = await context.newPage();
   try {
     await other.route('https://api.freeappstore.online/**', (route) =>
@@ -907,7 +907,7 @@ test('preference changes synchronize across tabs (#340)', async ({ page, context
         ? route.fulfill({ contentType: 'application/javascript', body: '' })
         : route.fulfill({ json: { value: null, friends: [], requests: [] } }),
     );
-    await other.goto('/profile');
+    await other.goto('/settings');
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await expect(other.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute(
       'aria-pressed',

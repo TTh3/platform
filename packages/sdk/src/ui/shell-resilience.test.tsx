@@ -87,7 +87,7 @@ describe('app-owned profile navigation (#336)', () => {
       </Shell>,
     );
     expect($('button[aria-label="Profile menu"]')).toBeNull();
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe('/profile?returnTo=%2F');
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe('/settings?returnTo=%2F');
   });
 
   it('routes avatar clicks through the shell and focuses the profile heading', async () => {
@@ -109,7 +109,7 @@ describe('app-owned profile navigation (#336)', () => {
       );
     }
     await mount(<Example />);
-    const link = $<HTMLAnchorElement>('a[aria-label="Profile"]')!;
+    const link = $<HTMLAnchorElement>('a[aria-label="Settings"]')!;
     expect(link.getAttribute('href')).toBe('/profile');
     expect($('button[aria-label="Profile menu"]')).toBeNull();
     await act(async () => link.click());
@@ -136,7 +136,7 @@ describe('app-owned profile navigation (#336)', () => {
     );
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers });
     await act(async () => {
-      $('a[aria-label="Profile"]')!.dispatchEvent(event);
+      $('a[aria-label="Settings"]')!.dispatchEvent(event);
     });
     expect(navigate).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
@@ -149,7 +149,7 @@ describe('app-owned profile navigation (#336)', () => {
         <p>Content</p>
       </Shell>,
     );
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe('/profile');
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe('/profile');
   });
 
   it('keeps signed-out browsing and sign-in available', async () => {
@@ -160,7 +160,7 @@ describe('app-owned profile navigation (#336)', () => {
       </Shell>,
     );
     expect($('main')?.textContent).toContain('Public library');
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe('/profile');
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe('/profile');
     expect($('header')?.textContent).not.toContain('Sign in');
   });
 });
@@ -171,19 +171,24 @@ describe('built-in profile navigation (#337)', () => {
     async (signedIn) => {
       const { app } = fakeApp(signedIn);
       await mount(
-        <Shell app={app} appName="Demo" onNavigate={(href) => history.pushState(null, '', href)}>
+        <Shell
+          app={app}
+          appName="Demo"
+          signIn
+          onNavigate={(href) => history.pushState(null, '', href)}
+        >
           <p>App content</p>
         </Shell>,
       );
       await act(async () =>
-        $('a[aria-label="Profile"]')!.dispatchEvent(
+        $('a[aria-label="Settings"]')!.dispatchEvent(
           new MouseEvent('click', { bubbles: true, cancelable: true }),
         ),
       );
       await nextFrame();
-      expect(location.pathname).toBe('/profile');
-      expect(document.title).toBe('Profile — Demo');
-      expect(document.activeElement?.textContent).toBe('Profile');
+      expect(location.pathname).toBe('/settings');
+      expect(document.title).toBe('Settings — Demo');
+      expect(document.activeElement?.textContent).toBe('Settings');
       expect($('main')?.textContent).not.toContain('App content');
       expect(app.auth.signIn).not.toHaveBeenCalled();
       if (signedIn) {
@@ -209,11 +214,12 @@ describe('built-in profile navigation (#337)', () => {
       history.replaceState(null, '', path);
       const { app } = fakeApp(false);
       await mount(
-        <Shell app={app} requireAuth>
+        <Shell app={app} requireAuth signIn>
           <p>Private content</p>
         </Shell>,
       );
-      expect($('h1')?.textContent).toBe('Profile');
+      expect($('h1')?.textContent).toBe('Settings');
+      expect(location.pathname).toBe('/settings');
       expect(byText('button', 'Sign in with Google')).toBeDefined();
       expect(container.textContent).not.toContain('Private content');
     },
@@ -255,7 +261,7 @@ describe('profile review regressions (#338)', () => {
       );
     }
     await mount(<AppRouter />);
-    expect($('h1')?.textContent).toBe('Profile');
+    expect($('h1')?.textContent).toBe('Settings');
     await act(async () => byText('button', 'App router link')!.click());
     expect($('h1')?.textContent).toBe('Notes');
   });
@@ -277,7 +283,7 @@ describe('profile review regressions (#338)', () => {
     expect($('button[aria-label="Menu"]')?.getAttribute('aria-expanded')).toBe('true');
     // Keyboard-generated click has no preceding pointerdown outside the drawer.
     await act(async () =>
-      $('a[aria-label="Profile"]')!.dispatchEvent(
+      $('a[aria-label="Settings"]')!.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true }),
       ),
     );
@@ -292,21 +298,21 @@ describe('profile review regressions (#338)', () => {
     'https://outside.test',
     'javascript:alert(1)',
   ])('rejects unsafe or circular return destinations: %s', async (target) => {
-    history.replaceState(null, '', `/profile?returnTo=${encodeURIComponent(target)}`);
+    history.replaceState(null, '', `/settings?returnTo=${encodeURIComponent(target)}`);
     const { app } = fakeApp(false);
     await mount(
       <Shell app={app}>
         <p>App</p>
       </Shell>,
     );
-    expect($('a[aria-label="Close profile"]')?.getAttribute('href')).toBe('/');
+    expect($('a[aria-label="Close settings"]')?.getAttribute('href')).toBe('/');
     expect(byText('a', 'Back to app')).toBeUndefined();
   });
 
   it.each([false, true])(
     'uses an accessible close link on built-in Profile, signedIn=%s',
     async (signedIn) => {
-      history.replaceState(null, '', '/profile?returnTo=%2Fnotes%3Fsort%3Dnew%23saved');
+      history.replaceState(null, '', '/settings?returnTo=%2Fnotes%3Fsort%3Dnew%23saved');
       const { app } = fakeApp(signedIn);
       const navigate = vi.fn((href: string) => history.pushState(null, '', href));
       await mount(
@@ -314,7 +320,7 @@ describe('profile review regressions (#338)', () => {
           <p>App</p>
         </Shell>,
       );
-      const close = $<HTMLAnchorElement>('a[aria-label="Close profile"]')!;
+      const close = $<HTMLAnchorElement>('a[aria-label="Close settings"]')!;
       expect(close.getAttribute('href')).toBe('/notes?sort=new#saved');
       expect(close.querySelector('svg')?.getAttribute('width')).toBe('24');
       expect(close.className).toContain('focus-visible:outline');
@@ -326,7 +332,7 @@ describe('profile review regressions (#338)', () => {
   );
 
   it('preserves native modified close-link navigation', async () => {
-    history.replaceState(null, '', '/profile?returnTo=%2Fnotes%23saved');
+    history.replaceState(null, '', '/settings?returnTo=%2Fnotes%23saved');
     const { app } = fakeApp(false);
     const navigate = vi.fn();
     await mount(
@@ -335,13 +341,13 @@ describe('profile review regressions (#338)', () => {
       </Shell>,
     );
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
-    await act(async () => $('a[aria-label="Close profile"]')!.dispatchEvent(event));
+    await act(async () => $('a[aria-label="Close settings"]')!.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
   });
 
   it('leaves an unmodified close link to native navigation without a router', async () => {
-    history.replaceState(null, '', '/profile?returnTo=%2Fnotes%23saved');
+    history.replaceState(null, '', '/settings?returnTo=%2Fnotes%23saved');
     const { app } = fakeApp(false);
     await mount(
       <Shell app={app}>
@@ -349,7 +355,7 @@ describe('profile review regressions (#338)', () => {
       </Shell>,
     );
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-    await act(async () => $('a[aria-label="Close profile"]')!.dispatchEvent(event));
+    await act(async () => $('a[aria-label="Close settings"]')!.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(false);
   });
 
@@ -366,13 +372,13 @@ describe('profile review regressions (#338)', () => {
       </Shell>,
     );
     await act(async () =>
-      $('a[aria-label="Profile"]')!.dispatchEvent(
+      $('a[aria-label="Settings"]')!.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true }),
       ),
     );
     expect($('h1')?.textContent).toBe('Custom profile');
     expect(location.search).toBe('?tab=login');
-    expect($('a[aria-label="Profile"]')?.getAttribute('aria-current')).toBe('page');
+    expect($('a[aria-label="Settings"]')?.getAttribute('aria-current')).toBe('page');
   });
 
   it('shows deletion failures, prevents repeat requests while pending, and permits retry', async () => {
@@ -390,7 +396,7 @@ describe('profile review regressions (#338)', () => {
         }),
     );
     await mount(
-      <Shell app={app}>
+      <Shell app={app} signIn>
         <p>App</p>
       </Shell>,
     );
@@ -420,7 +426,7 @@ describe('profile review regressions (#338)', () => {
     const pop = vi.fn();
     window.addEventListener('popstate', pop);
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    await act(async () => $('a[aria-label="Profile"]')!.dispatchEvent(click));
+    await act(async () => $('a[aria-label="Settings"]')!.dispatchEvent(click));
     window.removeEventListener('popstate', pop);
     expect(click.defaultPrevented).toBe(false);
     expect(pop).not.toHaveBeenCalled();
@@ -429,16 +435,16 @@ describe('profile review regressions (#338)', () => {
   it('preserves the originating URL through a profile reload', async () => {
     history.replaceState(null, '', '/notes?sort=recent#saved');
     const { app } = fakeApp(false);
-    const href = `/profile?returnTo=${encodeURIComponent('/notes?sort=recent#saved')}`;
+    const href = `/settings?returnTo=${encodeURIComponent('/notes?sort=recent#saved')}`;
     await mount(
       <Shell app={app}>
         <p>Notes</p>
       </Shell>,
     );
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe(href);
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe(href);
     history.replaceState(null, '', href);
     await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
-    expect($('a[aria-label="Close profile"]')?.getAttribute('href')).toBe(
+    expect($('a[aria-label="Close settings"]')?.getAttribute('href')).toBe(
       '/notes?sort=recent#saved',
     );
   });
@@ -965,7 +971,7 @@ describe('backward compatibility', () => {
   it('keeps the frame and profile link available while protecting app content', async () => {
     const { app } = fakeApp(false);
     await mount(
-      <Shell app={app} requireAuth>
+      <Shell app={app} requireAuth signIn>
         <p>content</p>
       </Shell>,
     );
@@ -989,8 +995,8 @@ describe('profile edge cases (#338)', () => {
         <p>Notes</p>
       </Shell>,
     );
-    const link = $('a[aria-label="Profile"]')!;
-    expect(link.getAttribute('href')).toBe('/profile?returnTo=%2Fnotes%2F42%3Fq%3Dtest%23details');
+    const link = $('a[aria-label="Settings"]')!;
+    expect(link.getAttribute('href')).toBe('/settings?returnTo=%2Fnotes%2F42%3Fq%3Dtest%23details');
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     await act(async () => link.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(false);
@@ -1007,7 +1013,7 @@ describe('profile edge cases (#338)', () => {
     '/profile',
     'https://evil.example',
   ])('validates the return URL after reload: %s', async (target) => {
-    history.replaceState(null, '', `/profile?returnTo=${encodeURIComponent(target)}`);
+    history.replaceState(null, '', `/settings?returnTo=${encodeURIComponent(target)}`);
     const { app } = fakeApp(false);
     const navigate = vi.fn();
     await mount(
@@ -1015,7 +1021,7 @@ describe('profile edge cases (#338)', () => {
         <p>App</p>
       </Shell>,
     );
-    const back = $<HTMLAnchorElement>('a[aria-label="Close profile"]')!;
+    const back = $<HTMLAnchorElement>('a[aria-label="Close settings"]')!;
     const expected = target === '/notes/42?q=test#details' ? target : '/';
     expect(back.getAttribute('href')).toBe(expected);
     await act(async () => back.click());
@@ -1037,7 +1043,7 @@ describe('profile edge cases (#338)', () => {
         }),
     );
     await mount(
-      <Shell app={app}>
+      <Shell app={app} signIn>
         <p>App</p>
       </Shell>,
     );
@@ -1071,8 +1077,8 @@ describe('navigation and account actions (#339)', () => {
       </Shell>,
     );
     await act(async () => byText('a', 'Filter')?.click());
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe(
-      '/profile?returnTo=%2F%3Ffilter%3Dnew%23results',
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe(
+      '/settings?returnTo=%2F%3Ffilter%3Dnew%23results',
     );
   });
   it('follows custom profile queries even on the same pathname', async () => {
@@ -1084,7 +1090,7 @@ describe('navigation and account actions (#339)', () => {
         <p>App</p>
       </Shell>,
     );
-    await act(async () => $('a[aria-label="Profile"]')?.click());
+    await act(async () => $('a[aria-label="Settings"]')?.click());
     expect(navigate).toHaveBeenCalledWith('/account?tab=profile#settings');
   });
   it.each(['https://external.invalid/account', 'mailto:help@example.com'])(
@@ -1102,7 +1108,7 @@ describe('navigation and account actions (#339)', () => {
           <p>App</p>
         </Shell>,
       );
-      for (const link of [$('a[aria-label="Profile"]')!, byText('a', 'External')!]) {
+      for (const link of [$('a[aria-label="Settings"]')!, byText('a', 'External')!]) {
         const event = new MouseEvent('click', { bubbles: true, cancelable: true });
         let intercepted = false;
         document.addEventListener(
@@ -1168,8 +1174,8 @@ describe('URL state regressions (#339)', () => {
     );
     await act(async () => byText('a', 'Account')?.click());
     expect(navigate).toHaveBeenCalledWith('/account?tab=profile#settings');
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe(
-      '/profile?returnTo=%2Faccount%3Ftab%3Dprofile%23settings',
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe(
+      '/settings?returnTo=%2Faccount%3Ftab%3Dprofile%23settings',
     );
   });
   it('tracks hashchange events without changing the pathname', async () => {
@@ -1183,8 +1189,8 @@ describe('URL state regressions (#339)', () => {
       history.replaceState(null, '', '/#details');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe(
-      '/profile?returnTo=%2F%23details',
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe(
+      '/settings?returnTo=%2F%23details',
     );
   });
   it.each([false, true])(
@@ -1205,19 +1211,19 @@ describe('URL state regressions (#339)', () => {
 
 describe('shell and profile sweep (#339)', () => {
   it('refreshes the return destination on same-path history navigation', async () => {
-    history.replaceState(null, '', '/profile?returnTo=%2Fnotes');
+    history.replaceState(null, '', '/settings?returnTo=%2Fnotes');
     const { app } = fakeApp(false);
     await mount(
       <Shell app={app}>
         <p>App</p>
       </Shell>,
     );
-    expect($('a[aria-label="Close profile"]')?.getAttribute('href')).toBe('/notes');
+    expect($('a[aria-label="Close settings"]')?.getAttribute('href')).toBe('/notes');
     await act(async () => {
-      history.replaceState(null, '', '/profile?returnTo=%2Fsettings');
+      history.replaceState(null, '', '/settings?returnTo=%2Fsettings');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
-    expect($('a[aria-label="Close profile"]')?.getAttribute('href')).toBe('/settings');
+    expect($('a[aria-label="Close settings"]')?.getAttribute('href')).toBe('/');
   });
 
   it('captures native hash changes in the profile return destination', async () => {
@@ -1231,8 +1237,8 @@ describe('shell and profile sweep (#339)', () => {
       history.replaceState(null, '', '/#details');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect($('a[aria-label="Profile"]')?.getAttribute('href')).toBe(
-      '/profile?returnTo=%2F%23details',
+    expect($('a[aria-label="Settings"]')?.getAttribute('href')).toBe(
+      '/settings?returnTo=%2F%23details',
     );
   });
 
@@ -1245,7 +1251,7 @@ describe('shell and profile sweep (#339)', () => {
         <p>Account</p>
       </Shell>,
     );
-    await act(async () => $('a[aria-label="Profile"]')!.click());
+    await act(async () => $('a[aria-label="Settings"]')!.click());
     expect(navigate).toHaveBeenCalledWith('/account?tab=profile');
   });
 
@@ -1267,7 +1273,7 @@ describe('shell and profile sweep (#339)', () => {
       { once: true },
     );
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-    await act(async () => $('a[aria-label="Profile"]')!.dispatchEvent(event));
+    await act(async () => $('a[aria-label="Settings"]')!.dispatchEvent(event));
     expect(intercepted).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -1447,7 +1453,7 @@ for (const signedIn of [false, true]) {
           <p>App content</p>
         </Shell>,
       );
-      history.replaceState(null, '', '/profile');
+      history.replaceState(null, '', '/settings');
       await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
       const sections = container.querySelectorAll('main .bg-panel.border.rounded.p-5');
       const last = sections[sections.length - 1];
@@ -1463,18 +1469,17 @@ for (const signedIn of [false, true]) {
 }
 
 describe('apps without sign-in (#885)', () => {
-  it('signIn={false} turns Profile into Settings with no sign-in or account sections', async () => {
+  it('by default the topbar shows only the settings icon and Settings has no account section', async () => {
     history.replaceState(null, '', '/');
     const { app } = fakeApp(false);
     await mount(
-      <Shell app={app} appName="Notes" signIn={false}>
+      <Shell app={app} appName="Notes">
         <p>Notes</p>
       </Shell>,
     );
-    expect($('a[aria-label="Profile"]')).toBeNull();
     const settings = $('a[aria-label="Settings"]');
     expect(settings?.querySelector('svg')).not.toBeNull();
-    history.replaceState(null, '', settings?.getAttribute('href') ?? '/profile');
+    history.replaceState(null, '', settings?.getAttribute('href') ?? '/settings');
     await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
     expect($('main h1')?.textContent).toBe('Settings');
     expect(document.title).toBe('Settings — Notes');
@@ -1496,9 +1501,9 @@ describe('apps without sign-in (#885)', () => {
   });
 
   it('a signed-in session still shows no account sections when the app has no sign-in', async () => {
-    history.replaceState(null, '', '/profile');
+    history.replaceState(null, '', '/settings');
     const { app } = fakeApp(true);
-    await mount(<ProfilePage app={app} signIn={false} />);
+    await mount(<ProfilePage app={app} />);
     expect($('main, div')?.textContent).not.toMatch(/alice|Sign out|Manage API Keys/);
   });
 });

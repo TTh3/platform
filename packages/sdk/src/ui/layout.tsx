@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../hooks.js';
 import type { FreeAppStore } from '../index.js';
 import { Spinner, StatusBar } from './components.js';
-import { Avatar, TextSizeToggle, ThemeToggle } from './core.js';
+import { TextSizeToggle, ThemeToggle } from './core.js';
 import { activeHref, NavBar, type NavItem } from './navbar.js';
 import {
   canFollowLink,
@@ -20,6 +20,7 @@ import {
   useCurrentLocation,
 } from './navigation.js';
 import { ProfilePage } from './profile.js';
+import { type SettingDefinition, SettingsContext } from './settings.js';
 import {
   OfflineBanner,
   ShellErrorBoundary,
@@ -29,8 +30,13 @@ import {
   useRouteChangeEffects,
 } from './shell-resilience.js';
 
-export type { AccountSectionProps, ProfileMenuProps, ProfilePageProps } from './profile.js';
-export { AccountSection, ProfileMenu, ProfilePage } from './profile.js';
+export type {
+  AccountSectionProps,
+  ProfileMenuProps,
+  ProfilePageProps,
+  SignInPromptProps,
+} from './profile.js';
+export { AccountSection, ProfileMenu, ProfilePage, SignInPrompt } from './profile.js';
 
 // ---------------------------------------------------------------------------
 // Shell (also exported as FasShell for backwards compatibility)
@@ -61,10 +67,10 @@ export interface ShellProps {
   /** Replace the built-in NavBar (still placed in the topbar) with your own. */
   renderNav?: (ctx: ShellNavContext) => ReactNode;
   /**
-   * Header control slot. Rendered in the topbar beside the profile avatar,
+   * Header control slot. Rendered in the topbar beside the settings icon,
    * inside `[data-fas-header-actions]`. Put app buttons here instead of
-   * patching the header DOM. The avatar links to Profile, then becomes its
-   * close control while the built-in Profile screen is open.
+   * patching the header DOM. The settings icon opens Settings, then becomes its
+   * close control while the built-in Settings screen is open.
    */
   headerActions?: ReactNode;
   /**
@@ -72,8 +78,18 @@ export interface ShellProps {
    * Without it, nav items are ordinary links (full page load).
    */
   onNavigate?: (href: string) => void;
-  /** App-owned profile route for both auth states. Omit to use the built-in /profile page. */
+  /** App-owned settings route. Omit to use the built-in /settings page (`/profile` redirects there). */
   profileHref?: string;
+  /**
+   * The app's preferences, declared once. Shell renders them at the top of
+   * Settings and saves each value on the device (and across tabs) with no app
+   * code; read one with `useSetting(key)`.
+   *
+   * ```tsx
+   * <Shell settings={[{ key: 'autoplay', label: 'Autoplay', type: 'toggle', default: true }]} />
+   * ```
+   */
+  settings?: SettingDefinition[];
   /**
    * Replace the fallback shown when a screen throws while rendering. The error
    * is already recorded via `app.log`; call `reset` to retry.
@@ -84,11 +100,10 @@ export interface ShellProps {
   /** Ignored with `signIn={false}`: an app without accounts cannot require one. */
   requireAuth?: boolean;
   /**
-   * Whether the app offers sign-in. Default `true`. Apps that keep everything on
-   * the device and only need preferences pass `false`: the Profile route becomes
-   * Settings (appearance, install, About, your `ProfilePage` children) with no
-   * sign-in or account sections, and the topbar shows a settings icon instead
-   * of the avatar.
+   * Whether the app uses accounts. Default `false`: the topbar's settings icon
+   * opens Settings with no Account section. `true` adds Settings → Account (sign
+   * in with GitHub or Google, sign out, delete account) and lets `requireAuth`
+   * work. The topbar never shows sign-in or an avatar either way.
    */
   signIn?: boolean;
   showThemeToggle?: boolean;
@@ -99,7 +114,7 @@ export interface ShellProps {
    */
   headerAppearance?: boolean;
   /**
-   * What the app is. Shown at the bottom of the built-in Profile page, above a
+   * What the app is. Shown at the bottom of the built-in Settings page, above a
    * link to the app's FreeAppStore listing. Don't give About its own screen or
    * nav item.
    */
@@ -131,10 +146,11 @@ export function Shell({
   headerActions,
   onNavigate,
   profileHref,
+  settings,
   renderError,
   renderLoading,
   requireAuth = false,
-  signIn = true,
+  signIn = false,
   showThemeToggle = true,
   headerAppearance = true,
   statusBar = true,
@@ -146,25 +162,27 @@ export function Shell({
   const mainRef = useRef<HTMLElement>(null);
   const initialTitle = useRef(typeof document === 'undefined' ? '' : document.title);
   const beforeNavigate = useRouteChangeEffects(currentLocation, mainRef, !!onNavigate);
-  const profileTarget = routeUrl(profileHref ?? '/profile');
+  const profileTarget = routeUrl(profileHref ?? '/settings');
+  // `/profile` was the built-in route before #896: redirect it to Settings.
+  const legacyProfile = !profileHref && routePath(currentPath) === '/profile';
   const isProfile =
-    isLocalRoute(profileTarget) &&
-    routePath(currentPath) === routePath(profileTarget.pathname) &&
-    (!profileHref ||
-      ((!profileTarget.search || routeUrl(currentLocation)?.search === profileTarget.search) &&
-        (!profileTarget.hash || routeUrl(currentLocation)?.hash === profileTarget.hash)));
+    legacyProfile ||
+    (isLocalRoute(profileTarget) &&
+      routePath(currentPath) === routePath(profileTarget.pathname) &&
+      (!profileHref ||
+        ((!profileTarget.search || routeUrl(currentLocation)?.search === profileTarget.search) &&
+          (!profileTarget.hash || routeUrl(currentLocation)?.hash === profileTarget.hash))));
   const builtInProfile = !profileHref && isProfile;
   const profileLink =
     (profileHref && profileTarget ? routeHref(profileTarget) : profileHref) ??
     (isProfile
       ? currentLocation
       : typeof window === 'undefined'
-        ? '/profile'
-        : `/profile?returnTo=${encodeURIComponent(currentLocation)}`);
+        ? '/settings'
+        : `/settings?returnTo=${encodeURIComponent(currentLocation)}`);
   const returnHref = profileReturnHref(currentLocation);
   const displayAppName = normalizeShellAppName(appName);
-  // Without sign-in the profile route is a Settings page (#885).
-  const accountLabel = signIn ? 'Profile' : 'Settings';
+  const accountLabel = 'Settings';
   // A nav item's `title` becomes the tab title on its route. A layout effect
   // runs before every passive effect, so a screen's own useDocumentTitle wins.
   const navItems = nav ?? [];
@@ -172,6 +190,15 @@ export function Shell({
     ? `${accountLabel}${displayAppName ? ` — ${displayAppName}` : ''}`
     : (navItems.find((item) => item.href === activeHref(navItems, currentLocation))?.title ??
       (!profileHref ? displayAppName || initialTitle.current : undefined));
+  useLayoutEffect(() => {
+    if (!legacyProfile) return;
+    const url = routeUrl(currentLocation);
+    if (!url) return;
+    url.pathname = '/settings';
+    const href = routeHref(url);
+    window.history.replaceState(window.history.state, '', href);
+    setCurrentLocation(href);
+  }, [legacyProfile, currentLocation, setCurrentLocation]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-apply on every route change, even when two routes share a title.
   useLayoutEffect(() => {
     if (navTitle !== undefined) document.title = navTitle;
@@ -233,58 +260,56 @@ export function Shell({
   );
 
   return (
-    <ToastProvider>
-      {/* The status bar pads for the bottom safe area itself. */}
-      <div
-        className={`min-h-[100dvh] flex flex-col${statusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
-      >
-        <SkipLink mainRef={mainRef} />
-        <header className="flex flex-wrap items-center justify-between gap-2 p-[0.5rem_1rem] border-b border-line bg-panel sticky top-0 z-[50]">
-          {navNode}
-          <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
-            {/* Built-in Profile owns appearance settings. Custom profile routes retain header access. */}
-            {profileHref && headerAppearance && <TextSizeToggle />}
-            {profileHref && headerAppearance && showThemeToggle && <ThemeToggle />}
-            {headerActions ? (
-              <div
-                data-fas-header-actions=""
-                className="flex max-w-full min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"
-              >
-                {headerActions}
-              </div>
-            ) : null}
-            {builtInProfile ? (
-              <a
-                href={returnHref}
-                aria-label={`Close ${accountLabel.toLowerCase()}`}
-                className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                onClick={closeProfile}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+    <SettingsContext.Provider value={{ appId: app.appId, settings: settings ?? [] }}>
+      <ToastProvider>
+        {/* The status bar pads for the bottom safe area itself. */}
+        <div
+          className={`min-h-[100dvh] flex flex-col${statusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
+        >
+          <SkipLink mainRef={mainRef} />
+          <header className="flex flex-wrap items-center justify-between gap-2 p-[0.5rem_1rem] border-b border-line bg-panel sticky top-0 z-[50]">
+            {navNode}
+            <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
+              {/* Built-in Profile owns appearance settings. Custom profile routes retain header access. */}
+              {profileHref && headerAppearance && <TextSizeToggle />}
+              {profileHref && headerAppearance && showThemeToggle && <ThemeToggle />}
+              {headerActions ? (
+                <div
+                  data-fas-header-actions=""
+                  className="flex max-w-full min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"
                 >
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-                <span className="sr-only">Close {accountLabel.toLowerCase()}</span>
-              </a>
-            ) : (
-              <a
-                href={profileLink}
-                aria-label={accountLabel}
-                aria-current={isProfile ? 'page' : undefined}
-                className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                onClick={openProfile}
-              >
-                {signIn ? (
-                  <Avatar user={user} size={user ? 32 : 24} />
-                ) : (
+                  {headerActions}
+                </div>
+              ) : null}
+              {builtInProfile ? (
+                <a
+                  href={returnHref}
+                  aria-label={`Close ${accountLabel.toLowerCase()}`}
+                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  onClick={closeProfile}
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                  <span className="sr-only">Close {accountLabel.toLowerCase()}</span>
+                </a>
+              ) : (
+                <a
+                  href={profileLink}
+                  aria-label={accountLabel}
+                  aria-current={isProfile ? 'page' : undefined}
+                  className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  onClick={openProfile}
+                >
                   <svg
                     aria-hidden="true"
                     width="22"
@@ -299,41 +324,43 @@ export function Shell({
                     <circle cx="12" cy="12" r="3" />
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                   </svg>
-                )}
-              </a>
-            )}
-          </div>
-        </header>
-        <OfflineBanner />
-        <main id="main" ref={mainRef} tabIndex={-1} className="fas-main flex-1 flex flex-col">
-          <ShellErrorBoundary app={app} renderError={renderError} resetKey={currentLocation}>
-            <Suspense fallback={loadingNode}>
-              {builtInProfile ? (
-                <ProfilePage
-                  app={app}
-                  showThemeToggle={showThemeToggle}
-                  appName={displayAppName}
-                  about={about}
-                  signIn={signIn}
-                />
-              ) : requireAuth && signIn && !user && !isProfile ? (
-                <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                  <h1 className="text-2xl font-bold text-ink mb-2">
-                    {displayAppName || 'Welcome'}
-                  </h1>
-                  <p className="text-muted mb-4">Sign in to continue.</p>
-                  <a href={profileLink} className="text-accent underline" onClick={openProfile}>
-                    Open profile to sign in
-                  </a>
-                </div>
-              ) : (
-                children
+                  <span className="sr-only">{accountLabel}</span>
+                </a>
               )}
-            </Suspense>
-          </ShellErrorBoundary>
-        </main>
-        {statusBar && <StatusBar appName={displayAppName} />}
-      </div>
-    </ToastProvider>
+            </div>
+          </header>
+          <OfflineBanner />
+          <main id="main" ref={mainRef} tabIndex={-1} className="fas-main flex-1 flex flex-col">
+            <ShellErrorBoundary app={app} renderError={renderError} resetKey={currentLocation}>
+              <Suspense fallback={loadingNode}>
+                {builtInProfile ? (
+                  <ProfilePage
+                    app={app}
+                    showThemeToggle={showThemeToggle}
+                    appName={displayAppName}
+                    about={about}
+                    signIn={signIn}
+                    {...(settings ? { settings } : {})}
+                  />
+                ) : requireAuth && signIn && !user && !isProfile ? (
+                  <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+                    <h1 className="text-2xl font-bold text-ink mb-2">
+                      {displayAppName || 'Welcome'}
+                    </h1>
+                    <p className="text-muted mb-4">Sign in to continue.</p>
+                    <a href={profileLink} className="text-accent underline" onClick={openProfile}>
+                      Open Settings to sign in
+                    </a>
+                  </div>
+                ) : (
+                  children
+                )}
+              </Suspense>
+            </ShellErrorBoundary>
+          </main>
+          {statusBar && <StatusBar appName={displayAppName} />}
+        </div>
+      </ToastProvider>
+    </SettingsContext.Provider>
   );
 }

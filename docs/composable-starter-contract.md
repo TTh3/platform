@@ -12,12 +12,12 @@ Builder capability changes use the `install_capabilities` chat tool and the sess
 
 | Starter | Default data/auth behavior | Generated product example |
 | --- | --- | --- |
-| `standalone` | No sign-in gate; device-local app | Public Home screen; About at the bottom of Profile |
-| `connected` | Auth is available, but public screens stay public; private draft data is gated at its feature boundary | Public Home, About at the bottom of Profile, and a signed-in private draft |
+| `standalone` | Account-less (the default): device-local app, settings icon, no Account section | Public Home screen; About at the bottom of Settings |
+| `connected` | Opts in to accounts with `signIn` (Settings → Account); public screens stay public; private draft data is gated at its feature boundary | Public Home, About at the bottom of Settings, and a signed-in private draft |
 
-An app's About is never its own screen or nav item. It goes in `Shell`'s `about` and shows at the bottom of Profile, which always adds a link to the app's FreeAppStore listing (#722).
+An app's About is never its own screen or nav item. It goes in `Shell`'s `about` and shows at the bottom of Settings, which always adds a link to the app's FreeAppStore listing (#722).
 
-`connected` does not make every screen private. The Profile route remains reachable while signed out. Game templates are separate from these app presets.
+`connected` does not make every screen private. The Settings route remains reachable while signed out. Game templates are separate from these app presets.
 
 ## Ownership and safe changes
 
@@ -41,7 +41,7 @@ Adapt this narrowly to the app's router; keep query parameters and fragments in 
 The following are behavior requirements, not layout or markup templates:
 
 - Keep public content reachable without signing in. Gate only features that require a particular account or data permission.
-- Provide a reachable Profile/account path in signed-out and signed-in states. The generated compact avatar opens Profile and does not itself start OAuth. Appearance preferences are available from Profile in both auth states and persist across the app's controls.
+- Provide a reachable Settings page in signed-out and signed-in states. The generated settings icon opens Settings and does not itself start OAuth; accounts live in Settings → Account when the app opts in with `signIn`. Appearance preferences are available from Settings in both auth states and persist across the app's controls.
 - Preserve keyboard operation, visible focus, meaningful labels, loading/error feedback, and a way to skip repeated navigation. Keep interactive targets usable (the default Shell uses 44px targets). Keep browser page zoom enabled; do not set `user-scalable=no` or a `maximum-scale` restriction. Support enlarged text and narrow screens.
 - Keep the generated MIT license notice when distributing substantial portions of the starter. Store attribution is optional; apps do not have to add a footer or store mark.
 - Do not add payments, ads, direct tracking, secrets in client code, or credentials in `VITE_*` values. Ensure `initApp` uses the deployed app id. Do not describe public data as private.
