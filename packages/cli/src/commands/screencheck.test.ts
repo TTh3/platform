@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { REFERENCE_VIEWPORTS } from '@freeappstore/quality';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pathLookupCommand } from '../one-shot/doctor.js';
-import { blockingFailures, computeCoverage, pickMatrix, readManifest } from './screencheck.js';
+import {
+  blockingFailures,
+  computeCoverage,
+  isPhonePortrait,
+  mobileWarningLines,
+  pickMatrix,
+  readManifest,
+} from './screencheck.js';
 
 describe('pickMatrix', () => {
   it('is the /quality dashboard matrix (#281)', () => {
@@ -169,5 +176,30 @@ describe('pathLookupCommand (#281)', () => {
     expect(pathLookupCommand('win32')).toBe('where');
     expect(pathLookupCommand('darwin')).toBe('which');
     expect(pathLookupCommand('linux')).toBe('which');
+  });
+});
+
+describe('mobile layout warnings (#902)', () => {
+  it('checks portrait phones only', () => {
+    const checked = pickMatrix(320, 'any')
+      .filter(isPhonePortrait)
+      .map((t) => t.width);
+    expect(checked).toEqual([320, 360, 393, 414]);
+  });
+
+  it('reports each finding once with the widths it was seen at', () => {
+    const w = {
+      rule: 'second-top-bar' as const,
+      selector: 'div.toolbar',
+      message: '3 controls in a row under the top bar',
+    };
+    expect(
+      mobileWarningLines([
+        { width: 320, mobileWarnings: [w] },
+        { width: 393, mobileWarnings: [w] },
+        { width: 600, mobileWarnings: [] },
+      ]),
+    ).toEqual(['<div.toolbar> 3 controls in a row under the top bar (at 320, 393px wide)']);
+    expect(mobileWarningLines([{ width: 320, mobileWarnings: [] }])).toEqual([]);
   });
 });

@@ -6,7 +6,13 @@ import { createRequire } from 'node:module';
 import { extname, join, normalize, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractInlineManifest } from '@freeappstore/compliance';
-import { computeQualityIndex, REFERENCE_VIEWPORTS, viewportKey } from '@freeappstore/quality';
+import {
+  checkMobileLayout,
+  computeQualityIndex,
+  type MobileLayoutWarning,
+  REFERENCE_VIEWPORTS,
+  viewportKey,
+} from '@freeappstore/quality';
 import { Command } from 'commander';
 
 /**
@@ -71,6 +77,8 @@ interface MeasureResult {
    * inside a `100vw` flex container).
    */
   clippingElements: ClippingElement[];
+  /** Mobile-first layout warnings (#902); checked at portrait phone sizes only. */
+  mobileWarnings: MobileLayoutWarning[];
 }
 
 const DEFAULT_PORT = 4571;
@@ -132,6 +140,7 @@ export const screencheckCommand = new Command('screencheck')
       // For --url, skip the manifest read and use safe defaults.
       let minWidth: number;
       let orientation: string;
+      let appName: string | undefined;
       if (opts.url) {
         minWidth = 320;
         orientation = 'any';
@@ -147,6 +156,8 @@ export const screencheckCommand = new Command('screencheck')
         minWidth =
           typeof manifest.min_viewport_width === 'number' ? manifest.min_viewport_width : 320;
         orientation = typeof manifest.orientation === 'string' ? manifest.orientation : 'any';
+        const name = manifest.short_name ?? manifest.name;
+        appName = typeof name === 'string' ? name : undefined;
         process.stdout.write(`\nManifest: orientation=${orientation} · min ${minWidth}px wide\n`);
       }
 
@@ -191,7 +202,7 @@ export const screencheckCommand = new Command('screencheck')
         const results: MeasureResult[] = [];
         const passing = new Set<string>();
         for (const t of matrix) {
-          const r = await measure(browser, url, t, opts.screenshots ? shotsDir : null);
+          const r = await measure(browser, url, t, opts.screenshots ? shotsDir : null, appName);
           results.push(r);
           renderResult(r);
           // Pass = no document scroll AND no inner clipping.
@@ -200,6 +211,7 @@ export const screencheckCommand = new Command('screencheck')
           }
         }
         await browser.close();
+        renderMobileWarnings(results);
 
         const cov = computeCoverage(matrix, passing);
         const failed = results.filter(
@@ -308,12 +320,13 @@ async function measure(
   url: string,
   t: ViewportTest,
   shotsDir: string | null,
+  appName: string | undefined,
 ): Promise<MeasureResult> {
   // Cast through unknown — we only call a tiny subset of the Page API
   // and don't want to take a Playwright type dep at module load time.
   const page = (await browser.newPage({ viewport: { width: t.width, height: t.height } })) as {
     goto: (u: string, o?: unknown) => Promise<unknown>;
-    evaluate: <T>(fn: () => T) => Promise<T>;
+    evaluate: <T, A = undefined>(fn: (arg: A) => T, arg?: A) => Promise<T>;
     screenshot: (opts: { path: string; fullPage?: boolean }) => Promise<unknown>;
     close: () => Promise<void>;
   };
@@ -369,6 +382,10 @@ async function measure(
     },
   );
 
+  const mobileWarnings = isPhonePortrait(t)
+    ? await page.evaluate(checkMobileLayout, appName ? { appName } : {})
+    : [];
+
   if (shotsDir) {
     const safe = t.label.replace(/[^a-z0-9-]+/gi, '-').toLowerCase();
     await page.screenshot({ path: join(shotsDir, `${safe}.png`) });
@@ -387,7 +404,45 @@ async function measure(
     scrollsX: dim.scrollWidth > dim.clientWidth + TOLERANCE,
     scrollsY: dim.scrollHeight > dim.clientHeight + TOLERANCE,
     clippingElements: dim.clipping,
+    mobileWarnings,
   };
+}
+
+/** Portrait phones, where the one-top-bar rule applies. */
+export function isPhonePortrait(t: { width: number; height: number }): boolean {
+  return t.width < 600 && t.height > t.width;
+}
+
+/**
+ * Mobile-first layout warnings (#902), once per finding with the sizes it was
+ * seen at. Warnings never change the exit code.
+ */
+export function mobileWarningLines(
+  results: ReadonlyArray<{ width: number; mobileWarnings: MobileLayoutWarning[] }>,
+): string[] {
+  const seen = new Map<string, { w: MobileLayoutWarning; sizes: number[] }>();
+  for (const r of results) {
+    for (const w of r.mobileWarnings) {
+      const key = `${w.rule} ${w.selector} ${w.message}`;
+      const entry = seen.get(key) ?? { w, sizes: [] };
+      entry.sizes.push(r.width);
+      seen.set(key, entry);
+    }
+  }
+  return [...seen.values()].map(
+    ({ w, sizes }) => `<${w.selector}> ${w.message} (at ${sizes.join(', ')}px wide)`,
+  );
+}
+
+function renderMobileWarnings(results: MeasureResult[]): void {
+  const lines = mobileWarningLines(results);
+  if (lines.length === 0) return;
+  const isTTY = Boolean(process.stdout.isTTY) && process.env.NO_COLOR !== '1';
+  const warn = (s: string) => (isTTY ? `\x1b[33m${s}\x1b[39m` : s);
+  process.stdout.write(
+    `\n${warn('⚠')} Mobile layout (warnings, see https://docs.freeappstore.online/ui/#phones-one-top-bar-content-first):\n`,
+  );
+  for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
 }
 
 function renderCoverage(

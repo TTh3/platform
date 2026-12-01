@@ -20,6 +20,12 @@
  * badge — opt-out is allowed but visible.
  */
 
+export {
+  checkMobileLayout,
+  type MobileLayoutOptions,
+  type MobileLayoutWarning,
+} from './mobile-layout.js';
+
 export interface ViewportReport {
   type: 'fas:quality';
   schema: 1;
