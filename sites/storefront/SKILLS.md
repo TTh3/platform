@@ -740,6 +740,7 @@ Props:
 - `nav` -- the app's screens: `{ label, href, icon?, title? }[]`
 - `onNavigate` -- client-side navigation for nav clicks (without it, nav items are ordinary links; the host serves the app for any path)
 - `renderNav` -- replace the built-in navbar (still placed in the topbar)
+- `headerActions` -- the screen's own controls, rendered in the topbar beside the settings icon (inside `[data-fas-header-actions]`): tabs, new, import, edit, export, back
 - `requireAuth` -- if `true`, shows a sign-in screen instead of the app when not authenticated. Only for apps where everything needs an account; there is no paid tier or upgrade screen. The frame and profile route stay reachable
 - `profileHref` -- optional app-owned settings route. Omit it to use the built-in `/settings` page (`ProfilePage`)
 - `settings` -- the app's preferences, declared once: `{ key, label, type: 'toggle' | 'select' | 'number' | 'slider' | 'text', default, options?, min?, max?, step? }[]`. Rendered first on Settings and saved on the device (`@freeappstore/sdk/persist`, `fas:<appId>.settings:<key>`) across sessions and tabs with no app code. Read one with `const [value, setValue] = useSetting<T>('key')`
@@ -748,7 +749,9 @@ Props:
 - `statusBar` -- the narrow bottom strip: "Install app" (per device: "Add to Home Screen", "Add to Dock") in a browser tab, the app's address once installed (default `true`)
 - `renderError` / `renderLoading` -- replace the error / loading fallback
 
-Each screen starts with `<PageHeader title description? actions? />` (its single h1, and the focus target after navigation). `useToast()` raises feedback, `useDocumentTitle()` sets a screen's tab title, `useOnline()` reports the connection. Full guide: https://docs.freeappstore.online/getting-started/#build-your-app-on-the-shell
+Each screen has one h1, the focus target after navigation: `<PageHeader title description? actions? />`, or on phones a visually hidden `<h1 className="sr-only" tabIndex={-1} data-fas-page-heading="">`. `useToast()` raises feedback, `useDocumentTitle()` sets a screen's tab title, `useOnline()` reports the connection. Full guide: https://docs.freeappstore.online/getting-started/#build-your-app-on-the-shell
+
+**Phones: one top bar, content first.** Apps are mobile-first PWAs. On a phone the Shell topbar is the only bar at the top: screen tabs and screen actions (new, import, edit, export, back) go into it through `nav`, `renderNav` or `headerActions`, as icon buttons with an `aria-label` and a 44px target. No second toolbar, tab row or logo strip under it, no app name or logo repeated in the page, no per-screen action bar above the content. When space is short, tabs and actions win over the app name. A detail screen puts back, its title and its actions in the topbar (render them from deep in the tree with `createPortal` into a header slot). A media-player-style bottom transport on a playing screen is fine. Content starts right under the top bar: no big marketing-style heading ("Your songbook", "Find your next song", hero intros); keep the h1 visually hidden. `fas screencheck` warns about both at phone widths. Example and details: https://docs.freeappstore.online/ui/#phones-one-top-bar-content-first
 
 ### Individual components
 
@@ -822,6 +825,7 @@ import { useAuth, useTheme } from '@freeappstore/sdk/hooks'
 - Do NOT mount `SignInButton` or `ProfileMenu` in the header. The settings icon opens `ProfilePage` or the `profileHref` route.
 - Do NOT write persistence code for app preferences. Declare them in `Shell`'s `settings` and read them with `useSetting(key)`.
 - Do NOT add a compulsory store attribution bar. `Footer` is opt-in.
+- Do NOT add a second bar under the topbar on phones (tab row, action row, logo or app-name strip) or a big decorative screen heading. Put tabs and actions in `headerActions`; start with content.
 - Do NOT give About its own screen, route or nav item. Pass the app's description as `Shell`'s `about`; it appears at the bottom of Settings with the link to the app's FreeAppStore listing.
 - Do NOT handle sign-out or account deletion by bypassing the SDK account actions. `ProfilePage` covers that lifecycle, including data cleanup.
 - Do NOT build custom modals, spinners, tabs, badges, or search inputs. Use the SDK components.

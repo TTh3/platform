@@ -145,8 +145,9 @@ controls as `children`. Apps that use accounts add `signIn`; features that need 
   nav item. A custom frame, sidebar, or bottom nav is allowed under the
   [composable starter contract](composable-starter-contract.md). Keep a labelled
   navigation landmark, keyboard access, and visible focus.
-- **Start each primary screen with `PageHeader`.** `<PageHeader title description? actions? />`
-  renders the screen's single `<h1>`, and it is where focus lands after navigation.
+- **Give each screen one `<h1>`.** `<PageHeader title description? actions? />`
+  renders it, and it is where focus lands after navigation. On phones keep it plain
+  or visually hidden (see [Phones](#phones-one-top-bar-content-first)).
 - **Raise feedback with `useToast`.** `Shell` provides it. A custom frame mounts `ToastProvider`.
 
 ```tsx
@@ -182,6 +183,56 @@ useEffect(() => {
 custom layouts. A sidebar, bottom nav, or focused canvas should compose the
 exported providers instead of patching Shell's DOM. See
 [Migrating from DOM overrides](#migrating-from-dom-overrides).
+
+### Phones: one top bar, content first
+
+Apps are mobile-first PWAs. On a phone:
+
+- **One top bar.** The Shell topbar is the only bar at the top. Screen tabs and
+  screen actions (new, import, edit, export, back) go into it through `nav`,
+  `renderNav` or `headerActions`, as icon buttons with an `aria-label` and a 44px
+  target. No second toolbar, tab row or logo strip under it, no app name or logo
+  repeated in the page, no per-screen action bar above the content. When space is
+  short, tabs and actions win over the app name: an older frame that still shows the
+  name in the topbar hides it on phones.
+- **Detail screens** put back, the title and that screen's actions in the topbar. A
+  component deeper in the tree can render its actions into a header slot with
+  `createPortal`. A media-player-style bottom transport on a playing screen is fine.
+- **Content first.** No big marketing-style screen heading ("Your songbook", "Find
+  your next song", hero intros). Content starts right under the top bar. Keep the
+  `<h1>` for screen readers and focus, visually hidden.
+
+```tsx
+<Shell
+  app={fas}
+  nav={NAV}
+  onNavigate={navigate}
+  headerActions={
+    song ? (
+      <>
+        <button type="button" aria-label="Back to songs" className="grid size-11 place-items-center" onClick={closeSong}>
+          <ArrowLeft size={20} aria-hidden />
+        </button>
+        <button type="button" aria-label="Edit song" className="grid size-11 place-items-center" onClick={editSong}>
+          <Pencil size={20} aria-hidden />
+        </button>
+      </>
+    ) : (
+      <button type="button" aria-label="New song" className="grid size-11 place-items-center" onClick={newSong}>
+        <Plus size={20} aria-hidden />
+      </button>
+    )
+  }
+>
+  <h1 className="sr-only" tabIndex={-1} data-fas-page-heading="">Songs</h1>
+  <SongList />
+</Shell>
+```
+
+`data-fas-page-heading` is what the Shell focuses after a client-side move. A
+real app: [chordbook 68f996e](https://github.com/freeappstore-online/chordbook/commit/68f996e6d924b0dcf1e547ea6bc68530bdb68f23).
+`fas screencheck` warns at phone widths about a row of controls under the topbar
+and a first heading over 28px.
 
 ### Migrating to the Shell
 

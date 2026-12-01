@@ -37,6 +37,11 @@ Exercise one representative flow with synthetic data:
    both the URL and the correct app screen. Also test direct Profile entry.
 8. At 320px and enlarged text, inspect actual controls, not only scrollWidth. Cropped
    inputs, overlapping actions and focus loss can all occur without horizontal overflow.
+9. At 390px wide, check every screen, including detail screens, against the
+   [one-top-bar rule](ui.md#phones-one-top-bar-content-first): exactly one bar at the
+   top; no logo or title strip, tab row or action row under it; the first content is
+   visible without scrolling past a big decorative heading. `fas screencheck` warns
+   about the first screen only.
 
 If browser execution is unavailable, say which flows were not exercised. Do not label
 the app “tested” on the strength of a build alone.

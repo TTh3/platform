@@ -258,6 +258,23 @@ Five steps: small, default, large, extra large, huge. The topbar button cycles d
 - Nav links collapse into a hamburger-triggered dropdown below the header, as shipped by the FAS and PAS SDKs, with opaque `--popover` background. A right-slide drawer is not required
 - Controls cluster stays visible in header (no hamburger)
 
+### Apps and games on phones: one top bar, content first
+
+Apps and games published on every store are mobile-first PWAs. On a phone:
+
+- **One top bar.** The SDK frame's topbar (FAS/PAS `Shell`, FGS `GameTopbar`) is the only bar at the
+  top. Screen tabs and screen actions (new, import, edit, export, back) go into it as icon buttons with
+  an accessible name and a 44px target (FAS/PAS: `Shell` `headerActions`, `nav` or `renderNav`). No
+  second toolbar, tab row or logo strip under it, no app name or logo repeated in the page, no
+  per-screen action bar above the content. When space is short, tabs and actions win over the app name.
+- **Detail screens** show back, the title and that screen's actions in the topbar. A media-player-style
+  bottom transport on a playing screen is fine.
+- **Content first.** No big marketing-style screen heading or hero intro; content starts right under
+  the top bar. Keep the screen's `h1` for screen readers and focus, visually hidden.
+
+FAS details and example: [`docs/ui.md`](https://github.com/freeappstore-online/platform/blob/main/docs/ui.md#phones-one-top-bar-content-first).
+`fas screencheck` warns about a row of controls under the topbar and a first heading over 28px.
+
 ## 6. Tailwind 4 token mapping
 
 Vendor this CSS mapping into each React UI's CSS entry point alongside its light
@@ -389,6 +406,7 @@ Every change touching CSS or UI components must answer:
 - [ ] No custom font-family — uses `var(--font-*)` or Tailwind `font-*`
 - [ ] Dark mode via `[data-theme="dark"]`, not `.dark`
 - [ ] Standard controls present in header (theme, text size, avatar)
+- [ ] Apps on phones: one top bar holding tabs and actions, nothing under it, no big decorative heading
 
 ### 4. Migration plan
 

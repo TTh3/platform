@@ -180,6 +180,10 @@ This source is app-owned after scaffolding. Keep existing screens, layouts and d
 The SDK Shell is the supported default; a custom accessible frame is supported.
 Navigate with the Shell topbar: one icon + word NavItem per primary screen.
 The app's name shows only in the 16px bottom bar, never in the topbar.
+Mobile-first: the topbar is the only bar at the top. Put screen tabs and actions
+(new, edit, export, back) in Shell headerActions as 44px icon buttons with aria-label;
+no second row, logo strip or action bar under it. Content starts right under the
+topbar: no big decorative screen title; keep a visually hidden h1.
 Apps are account-less by default: the topbar shows only a settings icon that opens
 Settings (your preferences, Appearance, Install, About). Declare preferences with
 Shell's settings prop and read them with useSetting(key); they are saved on the device.
