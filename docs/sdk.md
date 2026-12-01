@@ -300,6 +300,20 @@ const isFriend = await fas.friends.isFriend(userId);
 const matches = await fas.friends.search('alice');
 ```
 
+## Content reporting (`fas.reports`)
+
+Users report an item an app shows; the app's owner reviews reports in the Creator Console (app > **Reports**). Apps build no admin UI. Reporting needs a signed-in user: signed-out users are asked to sign in first, never reported anonymously. Reports are moderation records, not app data (ADR-004).
+
+```tsx
+import { ReportButton } from '@freeappstore/sdk/ui';
+<ReportButton app={fas} contentId="the-enchiridion/4" contentType="recording" />   // one line
+
+await fas.reports.submit({ contentId, contentType: 'recording', reason: 'poor_quality', note: 'crackly' });
+// reason: 'wrong' | 'poor_quality' | 'offensive' | 'other'; note: at most 500 characters
+```
+
+`contentId` is the app's own stable id for the item, such as an asset key or a generation job key (`contentType` is an optional label shown to the owner). One open report per user and item (a repeat resolves with `{ duplicate: true }`); at most 20 new reports per user and app per hour (`429` with `Retry-After`). The owner sees open reports grouped by item with counts, reasons and notes, and the reporter's GitHub login, never an email. They resolve or dismiss each item. When the `contentId` is the key of an accepted [community generation](#community-generation-fasgeneration) asset, the owner can also reject it: the artifact is withdrawn and its job reopens for regeneration. Deleting an account deletes the reports it filed.
+
 ## Email (`fas.email`)
 
 Send transactional email via Cloudflare Email Service. 100/day per app, 50/day per sender and a platform-wide daily cap; requires sign-in and a configured sending service. The app owner can send to any recipient; any other signed-in user must have a role in the app and can only send to their own verified address (so an app can mail its users, but a user can't relay through it).

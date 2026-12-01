@@ -94,7 +94,7 @@ Anyone can publish. Provisioning is self-service; there is no application or app
 | **Store repo** | freeappstore-online/platform (`sites/storefront`) | freegamestore-online/platform (`sites/freegamestore`) |
 | **Registry file** | `sites/storefront/registry.json` in platform repo | `sites/freegamestore/registry.json` in platform repo |
 | **Templates** | template-standalone, template-connected | template-game-{canvas, 3d, grid, cards, phaser, kaplay, pixi, babylon, excalibur, littlejs} |
-| **SDK (connected apps)** | `@freeappstore/sdk` (auth, device-local persistence and backup, counters, rooms, roles, friends, proxy, keys, email, voice) | — |
+| **SDK (connected apps)** | `@freeappstore/sdk` (auth, device-local persistence and backup, counters, rooms, roles, friends, reports, proxy, keys, email, voice) | — |
 | **Accent color** | Blue (#2563eb) | Emerald (#10b981) |
 | **Logo** | Free **Apps** | Free **Games** |
 | **Admin** | admin.freeappstore.online | admin.freegamestore.online |
@@ -271,6 +271,7 @@ const fas = initApp({ appId: 'my-app' })
 // fas.collections — deprecated for app data (ADR-004); existing apps only
 // fas.rooms    — real-time WebSocket rooms
 // fas.friends  — platform-level friend relationships
+// fas.reports  — report content to the app owner (signed-in users)
 // fas.proxy    — secret-injecting API proxy
 // fas.push     — scheduled push-notification reminders
 // fas.native   — locked-phone locations from the FreeAppStore phone app (reviewed apps only)
@@ -438,6 +439,19 @@ await fas.friends.search('username')               // search users
 import { useFriends } from '@freeappstore/sdk/hooks'
 const { friends, incoming, outgoing, request, accept, remove } = useFriends(fas)
 ```
+
+### Content reporting
+
+Where the app shows content a user may find wrong, poor or offensive (generated, user-written or fetched items), add one line. Signed-out users are asked to sign in first; reports are never anonymous. The owner reviews them in the Creator Console (app > Reports): do not build a report form or admin screen.
+
+```tsx
+import { ReportButton } from '@freeappstore/sdk/ui'
+<ReportButton app={fas} contentId="the-enchiridion/4" contentType="recording" />
+
+await fas.reports.submit({ contentId, reason: 'wrong' | 'poor_quality' | 'offensive' | 'other', note })  // note optional, max 500 chars
+```
+
+`contentId` is the app's stable id for the item. One open report per user and item; 20 new reports per user and app per hour. See `docs/sdk.md`.
 
 ### Voice Input
 
@@ -759,6 +773,7 @@ import {
 | `ProfileMenu` | Legacy dropdown (username, theme, API keys, sign out, delete account). `Shell` does not mount it | `app`, `showThemeToggle` |
 | `ProfilePage` | The Settings page `Shell` renders at `/settings` unless `profileHref` is set: `settings` and children, Appearance, Install, Account (only with `signIn`: identity, sign out, delete account), then About with the app's FreeAppStore listing link | `app`, `showThemeToggle`, `appName`, `about`, `signIn`, `settings` |
 | `SignInPrompt` | In-place prompt for a feature that needs an account; links to Settings → Account, hidden when signed in | `app`, `action`, `onNavigate` |
+| `ReportButton` | One-line Report control for content the app shows; dialog with reason and note, asks signed-out users to sign in first. The owner reviews reports in the console | `app`, `contentId`, `contentType`, `label`, `onNavigate` |
 
 **Reusable building blocks:**
 
@@ -818,7 +833,7 @@ import { useAuth, useTheme } from '@freeappstore/sdk/hooks'
 |---|---|
 | `@freeappstore/sdk` | `initApp`, `FreeAppStore`, types, roles, keys |
 | `@freeappstore/sdk/hooks` | `useAuth`, `useTheme`, `useFriends`, `useVoiceInput` |
-| `@freeappstore/sdk/ui` | `Shell` (alias `FasShell`), `PageHeader`, `NavBar`, `useToast`, `useDocumentTitle`, `useOnline`, `Avatar`, `SignInButton`, `ThemeToggle`, `TextSizeToggle`, `ProfileMenu`, `ProfilePage`, `SignInPrompt`, `useSetting`, `Spinner`, `Badge`, `Card`, `Tabs`, `Modal`, `ConfirmDialog`, `EmptyState`, `ProgressBar`, `SearchInput`, `ListRow`, `ErrorBoundary`, `KeyPrompt`, `VoiceTextArea` |
+| `@freeappstore/sdk/ui` | `Shell` (alias `FasShell`), `PageHeader`, `NavBar`, `useToast`, `useDocumentTitle`, `useOnline`, `Avatar`, `SignInButton`, `ThemeToggle`, `TextSizeToggle`, `ProfileMenu`, `ProfilePage`, `SignInPrompt`, `ReportButton`, `useSetting`, `Spinner`, `Badge`, `Card`, `Tabs`, `Modal`, `ConfirmDialog`, `EmptyState`, `ProgressBar`, `SearchInput`, `ListRow`, `ErrorBoundary`, `KeyPrompt`, `VoiceTextArea` |
 
 ## Games SDK (`@freegamestore/games`)
 

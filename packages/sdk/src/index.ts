@@ -11,6 +11,7 @@ import { Native } from './native.js';
 import { Photos } from './photos.js';
 import { ApiProxy } from './proxy.js';
 import { Push } from './push.js';
+import { Reports } from './reports.js';
 import { Roles } from './roles.js';
 import { Rooms } from './rooms.js';
 import type { FasInitOptions } from './types.js';
@@ -100,6 +101,7 @@ export {
   PushNotSupportedError,
   PushPermissionDeniedError,
 } from './push.js';
+export type { ReportInput, ReportReason, ReportResult } from './reports.js';
 export type { DefaultRole, RoleAssignment } from './roles.js';
 export { DEFAULT_ROLES } from './roles.js';
 export type { ConnectionState, JoinOptions, Room, RoomMessage, RoomPeer } from './rooms.js';
@@ -130,6 +132,7 @@ export class FreeAppStore {
   readonly photos: Photos;
   readonly native: Native;
   readonly generation: Generation;
+  readonly reports: Reports;
 
   constructor(opts: FasInitOptions) {
     const apiBase = opts.apiBase ?? 'https://api.freeappstore.online';
@@ -150,6 +153,7 @@ export class FreeAppStore {
     this.photos = new Photos(opts.appId, apiBase, this.auth);
     this.native = new Native(opts.appId, apiBase, this.auth);
     this.generation = new Generation(opts.appId, apiBase, this.auth);
+    this.reports = new Reports(opts.appId, apiBase, this.auth);
   }
 }
 

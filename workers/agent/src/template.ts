@@ -134,6 +134,7 @@ root unless the user asks for a custom frame. Shell provides:
   feature shows \`<SignInPrompt app={fas} action="..." />\`. Gate only that feature. The built-in
   Settings uses a close X in the settings-icon slot. Do not mount SignInButton or ProfileMenu
   in the header. There is no store logo and no attribution bar.
+- Wherever the app shows content the user can judge as wrong, poor or offensive (generated, user-written or fetched items), put \`<ReportButton app={fas} contentId="<stable item id>" contentType="…" />\` from "@freeappstore/sdk/ui" next to it. Signed-out users are asked to sign in first; the owner reviews reports in the Creator Console. Do not build your own report form or admin screen.
 - The main navigation from the \`nav\` prop: a <nav aria-label="Main"> with the current screen
   highlighted. Declare each primary screen in \`NAV\` with label + href + an \`icon\` (a small aria-hidden
   SVG, like the starter's \`<Icon d=… />\`) and a \`title\` for the browser tab: up to four icon + word items

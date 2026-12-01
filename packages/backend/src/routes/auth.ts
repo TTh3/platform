@@ -1123,6 +1123,7 @@ authRoutes.delete('/auth/me', async (c) => {
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM push_schedules WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM app_votes WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM content_reports WHERE reporter_id = ?').bind(user.id),
     db.prepare('DELETE FROM idea_builders WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM agent_sessions WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM complimentary_grants WHERE user_id = ?').bind(user.id),

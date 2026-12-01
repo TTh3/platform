@@ -153,6 +153,7 @@ so they follow the app's light/dark theme. Prefer them to hand-rolled equivalent
 - \`AccountSection\` — embeddable account block for a custom frame. Signed out it offers GitHub and Google and a link to Settings. Signed in, the avatar and name link to Settings. \`children\` is app-specific settings. The link never signs in. Props: app, profileHref?, onNavigate?, location?, children?
 - \`useSetting\` — (key). Hook returning [value, setValue] for a setting declared on Shell's \`settings\`; saved on the device and synced across tabs.
 - \`SignInPrompt\` — app, action?, onNavigate?. In-place prompt for a feature that needs an account; links to Settings > Account. Hidden when signed in.
+- \`ReportButton\` — app, contentId, contentType?, label?, onNavigate?, className?. One-line Report control for content the app shows; opens a dialog (reason + note). Signed-out users are asked to sign in first. The owner reviews reports in the Creator Console.
 - \`SignInButton\` — app, label?, provider?. Used in the Account section of \`ProfilePage\` for GitHub and Google. Not the Shell header.
 - \`Avatar\` — user, size?. The compact profile link.
 - \`ProfileMenu\` — app, showThemeToggle?, children?. Legacy dropdown. Shell does not mount it.
@@ -353,6 +354,16 @@ await fas.generation.openWork()                 // this app's sets the user coul
 const artifacts = await fas.generation.manifest(set.id)  // [{ key, url, metaUrl?, contentType, durationMs, sha256, ... }]
 \`\`\`
 \`submit(job, file, { meta?, attestation? })\` uploads one result against the job's lease. Uploads stay private until verified (format, size, duration, optional replicas; no AI compute).`,
+  reports: `## Content reporting (fas.reports)
+\`\`\`tsx
+import { ReportButton } from '@freeappstore/sdk/ui'
+<ReportButton app={fas} contentId="the-enchiridion/4" contentType="recording" />   // one line next to any user-visible item
+
+// Or call it yourself (signed-in users only; reports are never anonymous):
+await fas.reports.submit({ contentId: 'the-enchiridion/4', contentType: 'recording', reason: 'poor_quality', note: 'crackly' })
+// reason: 'wrong' | 'poor_quality' | 'offensive' | 'other'; note: at most 500 characters
+\`\`\`
+\`contentId\` is the app's own stable id for the item (an asset key, a generation job key). One open report per user and item, 20 new reports per user and app per hour. The owner reviews reports grouped by item in the Creator Console (app > Reports) and resolves or dismisses them; for community-generated assets they can also reject the asset and requeue its job. The owner sees the reporter's GitHub login, never an email. Show Report wherever user-visible content (generated or user-submitted) is displayed.`,
   hooks: `## React Hooks
 \`\`\`tsx
 import { useAuth, useTheme } from '@freeappstore/sdk/hooks'

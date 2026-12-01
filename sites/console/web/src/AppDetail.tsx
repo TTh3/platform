@@ -5,6 +5,7 @@ import { useIsAdmin } from './SiteNav'
 import { SecretsManager } from './SecretsManager'
 import { WebhooksManager } from './WebhooksManager'
 import { GenerationManager } from './GenerationManager'
+import { ReportsManager } from './ReportsManager'
 import { LogsViewer } from './LogsViewer'
 import { useModalDialog } from './useModalDialog'
 import {
@@ -31,9 +32,9 @@ interface AppAnalytics {
   unique_paths: number
 }
 
-type AppTab = 'overview' | 'generation' | 'data'
+type AppTab = 'overview' | 'reports' | 'generation' | 'data'
 
-const TAB_LABELS: Record<AppTab, string> = { overview: 'Overview', generation: 'Generation', data: 'Admin' }
+const TAB_LABELS: Record<AppTab, string> = { overview: 'Overview', reports: 'Reports', generation: 'Generation', data: 'Admin' }
 
 export function AppDetail({ appId, appName, getToken, onBack, onOpenInVibeCode }: Props) {
   const [appTab, setAppTab] = useState<AppTab>('overview')
@@ -108,7 +109,7 @@ export function AppDetail({ appId, appName, getToken, onBack, onOpenInVibeCode }
         <button onClick={onBack} className="text-sm text-accent font-medium hover:underline min-h-[44px] flex items-center">&larr; Back</button>
         <div className="flex gap-1 ml-auto">
           {/* The Admin data browser reads platform-admin endpoints; to an owner it showed "no data" (#591). */}
-          {(admin ? ['overview', 'generation', 'data'] as const : ['overview', 'generation'] as const).map(t => (
+          {(admin ? ['overview', 'reports', 'generation', 'data'] as const : ['overview', 'reports', 'generation'] as const).map(t => (
             <button
               key={t}
               onClick={() => setAppTab(t)}
@@ -126,6 +127,8 @@ export function AppDetail({ appId, appName, getToken, onBack, onOpenInVibeCode }
 
       {appTab === 'data' ? (
         <AppDataView appId={appId} getToken={getToken} />
+      ) : appTab === 'reports' ? (
+        <ReportsManager appId={appId} getToken={getToken} />
       ) : appTab === 'generation' ? (
         <GenerationManager appId={appId} getToken={getToken} />
       ) : (

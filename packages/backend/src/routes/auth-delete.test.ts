@@ -77,6 +77,7 @@ describe('DELETE /v1/auth/me', () => {
       'DELETE FROM push_subscriptions',
       'DELETE FROM push_schedules',
       'DELETE FROM app_votes',
+      'DELETE FROM content_reports',
       'DELETE FROM idea_builders',
       'DELETE FROM agent_sessions',
       'DELETE FROM complimentary_grants',
