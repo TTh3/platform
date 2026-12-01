@@ -169,7 +169,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('link', { name: 'Settings', exact: true }).last().click();
     const profile = page
       .getByRole('button', { name: 'Manage API Keys', exact: true })
-      .locator('..');
+      .locator('xpath=ancestor::div[contains(@class, "bg-panel")][1]');
     const opaque = async (locator: typeof profile) =>
       locator.evaluate((el) => {
         const context = document.createElement('canvas').getContext('2d')!;
@@ -556,7 +556,7 @@ test('profile returns to the originating URL after reload and OAuth preserves it
   await page.goto('/?view=recent#entry');
   await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).last().click();
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
     'href',
     '/?view=recent#entry',
   );
@@ -566,7 +566,7 @@ test('profile returns to the originating URL after reload and OAuth preserves it
   const callback = new URL(start.searchParams.get('return_to')!);
   expect(callback.searchParams.get('returnTo')).toBe('/?view=recent#entry');
   await page.goto(callback.pathname + callback.search);
-  await page.getByRole('link', { name: 'Close profile' }).click();
+  await page.getByRole('link', { name: 'Close settings' }).click();
   await expect(page).toHaveURL(/\/\?view=recent#entry$/);
 });
 test('long account names fit narrow screens (#338)', async ({ page }) => {
@@ -598,8 +598,8 @@ test('profile returns to the originating URL after reload and OAuth', async ({ p
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe(origin);
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', origin);
-  await page.getByRole('link', { name: 'Close profile' }).click();
+  await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute('href', origin);
+  await page.getByRole('link', { name: 'Close settings' }).click();
   await expect(page).toHaveURL(/\/notes\?sort=recent#saved$/);
   // Unknown paths show Home in the starter.
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
@@ -640,17 +640,17 @@ test('query and hash navigation keeps the current screen after Settings return (
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
     await page.locator('header a[aria-label="Settings"]').click();
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-    const close = page.getByRole('link', { name: 'Close profile', exact: true });
+    const close = page.getByRole('link', { name: 'Close settings', exact: true });
     await expect(close).toHaveAttribute('href', '/notes?sort=recent#saved');
     await expect(close.locator('svg')).toHaveAttribute('width', '24');
     await expect(close.locator('svg')).toHaveAttribute('height', '24');
     await expect(page.getByRole('link', { name: 'Back to app' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
       'href',
       '/notes?sort=recent#saved',
     );
     await page.reload();
-    await page.getByRole('link', { name: 'Close profile' }).click();
+    await page.getByRole('link', { name: 'Close settings' }).click();
     await expect(page).toHaveURL(/\/notes\?sort=recent#saved$/);
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
     await page.goBack();
@@ -775,7 +775,7 @@ test('query/hash navigation preserves profile return destination (#339)', async 
     );
     await profile.click();
     await page.reload();
-    await page.getByRole('link', { name: 'Close profile', exact: true }).click();
+    await page.getByRole('link', { name: 'Close settings', exact: true }).click();
     await expect(page).toHaveURL(/\?filter=new#results$/);
     await expect(page).toHaveTitle('Filtered');
     await landmarks(page);
@@ -822,15 +822,24 @@ test('hash navigation keeps its anchor and updates the avatar return URL (#339)'
 
 test('query-only history changes refresh the profile return link (#339)', async ({ page }) => {
   await page.goto('/settings?returnTo=%2Fabout');
-  await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', '/about');
+  await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
+    'href',
+    '/about',
+  );
   // Seed another same-document entry, as an app-owned router can do.
   await page.evaluate(() => {
     history.pushState(null, '', '/settings?returnTo=%2Fnotes');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', '/notes');
+  await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
+    'href',
+    '/notes',
+  );
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Close profile' })).toHaveAttribute('href', '/about');
+  await expect(page.getByRole('link', { name: 'Close settings' })).toHaveAttribute(
+    'href',
+    '/about',
+  );
 });
 
 for (const blocked of [false, true]) {
@@ -872,7 +881,7 @@ for (const blocked of [false, true]) {
       'true',
     );
     await expect(page.locator('html')).toHaveAttribute('data-text', 'sm');
-    await page.getByRole('link', { name: 'Close profile', exact: true }).click();
+    await page.getByRole('link', { name: 'Close settings', exact: true }).click();
     await page.locator('header a[aria-label="Settings"]').click();
     await expect(page.getByRole('button', { name: 'Small', exact: true })).toHaveAttribute(
       'aria-pressed',

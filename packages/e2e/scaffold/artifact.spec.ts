@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const connected = process.env.SCAFFOLD_TEMPLATE === 'connected';
 
-test('installation belongs to Profile without a promotion footer or OAuth', async ({ page }) => {
+test('installation belongs to Settings without a promotion footer or OAuth', async ({ page }) => {
   await page.route('https://api.freeappstore.online/**', (route) =>
     route.fulfill({ json: { value: null, friends: [], requests: [] } }),
   );
@@ -77,7 +77,7 @@ test('produced artifact renders navigation and persists a real theme change', as
   const account = 'Settings';
   await page.locator(`header a[aria-label="${account}"]`).click();
   await expect(page.getByRole('heading', { name: account, exact: true })).toBeVisible();
-  // About lives at the bottom of Profile with the store listing link (#722).
+  // About lives at the bottom of Settings with the store listing link (#722).
   await expect(page.getByRole('link', { name: /on FreeAppStore$/ })).toHaveAttribute(
     'href',
     /^https:\/\/freeappstore\.online\/apps\//,
@@ -89,7 +89,7 @@ test('produced artifact renders navigation and persists a real theme change', as
     connected ? 1 : 0,
   );
   if (connected) {
-    await page.getByRole('link', { name: 'Close profile', exact: true }).click();
+    await page.getByRole('link', { name: 'Close settings', exact: true }).click();
     const homeMenu = page.getByRole('button', { name: 'Menu', exact: true });
     if (await homeMenu.isVisible()) await homeMenu.click();
     await page.getByRole('navigation').getByRole('link', { name: 'Home', exact: true }).click();
