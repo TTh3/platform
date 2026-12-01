@@ -255,9 +255,7 @@ describe("apps scaffold: the SDK Shell with real navigation from first render (#
     expect(app).toMatch(/import \{[^}]*\bShell\b[^}]*\} from "@freeappstore\/sdk\/ui"/);
     expect(app).toMatch(/const fas = initApp\(\{ appId: "APPID" \}\)/);
     // Standalone apps are account-less: a settings icon and a Settings page (#896).
-    expect(app).toMatch(
-      /<Shell app=\{fas\} appName=\{"APPNAME_JS"\} nav=\{NAV\} onNavigate=\{navigate\} about=\{ABOUT\}>/,
-    );
+    expect(app).toMatch(/<Shell app=\{fas\} appName=\{"APPNAME_JS"\} nav=\{NAV\} onNavigate=\{navigate\} about=\{ABOUT\}>/);
     expect(app).not.toMatch(/from "\.\/components\/Shell"/);
   });
 

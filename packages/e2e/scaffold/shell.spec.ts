@@ -769,7 +769,10 @@ test('query/hash navigation preserves profile return destination (#339)', async 
     await page.getByRole('link', { name: 'Filtered', exact: true }).click();
     await expect(page).toHaveURL(/\?filter=new#results$/);
     const profile = page.locator('header a[aria-label="Settings"]');
-    await expect(profile).toHaveAttribute('href', '/settings?returnTo=%2F%3Ffilter%3Dnew%23results');
+    await expect(profile).toHaveAttribute(
+      'href',
+      '/settings?returnTo=%2F%3Ffilter%3Dnew%23results',
+    );
     await profile.click();
     await page.reload();
     await page.getByRole('link', { name: 'Close profile', exact: true }).click();
