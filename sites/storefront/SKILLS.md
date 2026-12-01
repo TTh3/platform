@@ -735,7 +735,7 @@ function Settings() {
 
 Props:
 - `app` -- the `FreeAppStore` instance from `initApp()`
-- `appName` -- shown in the 16px bottom status bar (with "Save to home screen" in a browser tab, or the app's address once installed), never in the topbar
+- `appName` -- shown in the 16px bottom status bar (with "Install app" in a browser tab -- "Add to Home Screen" on iPhone/iPad, "Add to Dock" in Safari on a Mac, or the app's address once installed), never in the topbar
 - `signIn` -- default `false`: no accounts, so Settings has no Account section. `true` when the app uses accounts: adds Settings → Account (sign in with GitHub or Google, sign out, delete account) and lets `requireAuth` work. It never changes the topbar. `fas init` and VibeCode start account-less; the connected starter sets it
 - `nav` -- the app's screens: `{ label, href, icon?, title? }[]`
 - `onNavigate` -- client-side navigation for nav clicks (without it, nav items are ordinary links; the host serves the app for any path)
@@ -745,7 +745,7 @@ Props:
 - `settings` -- the app's preferences, declared once: `{ key, label, type: 'toggle' | 'select' | 'number' | 'slider' | 'text', default, options?, min?, max?, step? }[]`. Rendered first on Settings and saved on the device (`@freeappstore/sdk/persist`, `fas:<appId>.settings:<key>`) across sessions and tabs with no app code. Read one with `const [value, setValue] = useSetting<T>('key')`
 - `showThemeToggle` -- offer the theme choice in Settings → Appearance (default `true`)
 - `about` -- what the app is. Shown at the very bottom of the built-in Settings page, followed by an always-present link to the app's FreeAppStore listing (`https://freeappstore.online/apps/<app-id>`)
-- `statusBar` -- the narrow bottom strip: "Save to home screen" in a browser tab, the app's address once installed (default `true`)
+- `statusBar` -- the narrow bottom strip: "Install app" (per device: "Add to Home Screen", "Add to Dock") in a browser tab, the app's address once installed (default `true`)
 - `renderError` / `renderLoading` -- replace the error / loading fallback
 
 Each screen starts with `<PageHeader title description? actions? />` (its single h1, and the focus target after navigation). `useToast()` raises feedback, `useDocumentTitle()` sets a screen's tab title, `useOnline()` reports the connection. Full guide: https://docs.freeappstore.online/getting-started/#build-your-app-on-the-shell
@@ -791,11 +791,11 @@ import {
 | `ListRow` | Clickable list row with icon/title/subtitle/trailing | `icon`, `title`, `subtitle`, `trailing`, `onClick` |
 | `ErrorBoundary` | Catches render errors, shows fallback | `children`, `fallback` |
 | `KeyPrompt` | Prompt when app needs a user's API key | `app`, `provider`, `providerName`, `message` |
-| `StatusBar` | Narrow bottom strip: "Save to home screen" in a browser tab, the app's address once installed. Rendered by `Shell` | -- |
+| `StatusBar` | Narrow bottom strip: "Install app" (per device: "Add to Home Screen", "Add to Dock") in a browser tab, the app's address once installed. Rendered by `Shell` | -- |
 | `Footer` | PWA footer with safe-area padding (standalone only) | `text` (default: "Part of FreeAppStore") |
 | `BuildInfo` | Debug overlay (Alt+click or 5-tap to reveal) | `version`, `commit`, `buildDate`, `extra` |
 
-**Status bar behavior:** `Shell` ends with a narrow status bar (SDK 0.19.0+). In a browser tab it says **Save to home screen** and opens the browser's install prompt, or the steps for that device (iPhone/iPad: Share → Add to Home Screen). Installed to the home screen, it shows the app's address (e.g. `timer.freeappstore.online`) as a link that opens the app in a browser tab. It pads for the home indicator. Keep it in normal apps; pass `statusBar={false}` only for a full-bleed canvas or an app with its own bottom bar, and render `StatusBar` below `main` in a custom frame.
+**Status bar behavior:** `Shell` ends with a narrow status bar (SDK 0.19.0+). In a browser tab it says **Install app**, worded for the device (**Add to Home Screen** on iPhone/iPad, **Add to Dock** in Safari on a Mac), and opens the browser's install prompt, or the steps for that device and browser (iPhone/iPad: Share → Add to Home Screen; desktop Chrome/Edge: the browser's install menu). Installed to the home screen, it shows the app's address (e.g. `timer.freeappstore.online`) as a link that opens the app in a browser tab. It pads for the home indicator. Keep it in normal apps; pass `statusBar={false}` only for a full-bleed canvas or an app with its own bottom bar, and render `StatusBar` below `main` in a custom frame.
 
 **Footer behavior:** Only renders when the app is installed to the home screen (PWA standalone mode). Hidden in regular browser tabs where the browser provides its own bottom chrome. This prevents iPhone users from accidentally triggering Siri when tapping near the bottom of the screen. The Footer adds `env(safe-area-inset-bottom)` padding automatically to keep content out of the home indicator zone. Footer is opt-in; Shell does not include it automatically. Shell's status bar (or, with `statusBar={false}`, the frame) pads for the bottom safe area. Import `Footer` explicitly when an app chooses store attribution. Use `useStandalone()` hook if you need to detect standalone mode in custom layouts.
 
@@ -812,7 +812,7 @@ import { useAuth, useTheme } from '@freeappstore/sdk/hooks'
 
 ### When to use Shell vs individual components
 
-- **Supported default:** Use `Shell` with `nav` for primary screens. It handles the topbar, navigation, auth gate, theme, error boundary, toasts and the bottom status bar (Save to home screen / app address). It does not add store attribution. Both `fas init` presets start inside it.
+- **Supported default:** Use `Shell` with `nav` for primary screens. It handles the topbar, navigation, auth gate, theme, error boundary, toasts and the bottom status bar (Install app / app address). It does not add store attribution. Both `fas init` presets start inside it.
 - **Custom navigation:** Keep `Shell` and pass `renderNav`, use the exported `NavBar`, or replace the frame under the composable starter contract. A sidebar or bottom nav is allowed. Detail routes stay off `nav`.
 - **Older apps** with a local shell or `FasShell` without `nav`: move to `Shell` with `nav`, or keep a custom frame that meets the contract. See https://docs.freeappstore.online/ui/#migrating-to-the-shell
 

@@ -10,7 +10,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FreeAppStore } from '../index.js';
 import { getRecord, openStore, putRecord } from '../persist/index.js';
-import { Footer } from './components.js';
+import { Footer, installGuide } from './components.js';
 import { ProfileMenu, ProfilePage, Shell } from './layout.js';
 import type { NavItem } from './navbar.js';
 import { PageHeader, useDocumentTitle } from './page.js';
@@ -482,11 +482,12 @@ describe('status bar (#718) and optional store footer (#331)', () => {
       const bar = $('footer[data-fas-status-bar]');
       expect(bar?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]')).toBe(true);
       if (mode === 'browser') {
-        expect(bar?.querySelector('button')?.textContent).toBe('Save to home screen');
+        // jsdom is a desktop browser: no home screen, so it offers to install the app.
+        expect(bar?.querySelector('button')?.textContent).toBe('Install app');
         expect(bar?.querySelector('a')).toBeNull();
         // No install prompt in this browser: the button explains the steps.
         await act(async () => bar?.querySelector('button')?.click());
-        expect($('[role="dialog"]')?.textContent).toContain('Add to Home Screen');
+        expect($('[role="dialog"]')?.textContent).toContain('Install page as app');
         expect($('[role="dialog"]')?.textContent).toContain(location.host);
       } else {
         expect(bar?.querySelector('a')?.textContent).toBe(location.host);
@@ -1505,5 +1506,37 @@ describe('apps without sign-in (#885)', () => {
     const { app } = fakeApp(true);
     await mount(<ProfilePage app={app} />);
     expect($('main, div')?.textContent).not.toMatch(/alice|Sign out|Manage API Keys/);
+  });
+});
+
+describe('installGuide', () => {
+  const agents = {
+    iphone:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+    android:
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    macSafari:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+    macChrome:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+    firefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  };
+
+  it.each([
+    ['iphone', 0, 'Add to Home Screen', 'Tap Share', 'home screen'],
+    ['ipad', 5, 'Add to Home Screen', 'Tap Share', 'home screen'],
+    ['android', 5, 'Install app', 'Install app or Add to Home screen', 'home screen'],
+    ['macSafari', 0, 'Add to Dock', 'Add to Dock', 'the Dock'],
+    ['macChrome', 0, 'Install app', 'Install page as app', 'its own window'],
+    ['edge', 0, 'Install app', 'Install this site as an app', 'its own window'],
+    ['firefox', 0, 'Install app', 'Firefox can’t install web apps', null],
+  ] as const)('words install for %s', (agent, touch, label, steps, after) => {
+    const guide = installGuide(agents[agent], touch);
+    expect(guide.label).toBe(label);
+    expect(guide.steps).toContain(steps);
+    if (after === null) expect(guide.after).toBeNull();
+    else expect(guide.after?.('notes.freeappstore.online')).toContain(after);
   });
 });

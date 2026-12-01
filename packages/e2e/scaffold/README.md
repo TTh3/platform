@@ -33,7 +33,7 @@ online/offline events. One worker keeps edits isolated across browser projects.
 Use disposable scaffolds for this test.
 
 The Shell ends with a status bar (#718), not a store attribution footer. The
-ordinary tab asserts it offers **Save to home screen**; a separate browser test
+ordinary tab asserts it offers installation (**Install app** on desktop, **Add to Home Screen** on iPhone); a separate browser test
 emulates iOS `navigator.standalone` and `display-mode: standalone` and verifies
 that installed mode shows the app's address instead, with no attribution bar.
 It does not install a PWA

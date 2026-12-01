@@ -803,20 +803,59 @@ function isStandalone(): boolean {
 // StatusBar
 // ---------------------------------------------------------------------------
 
-function installSteps(): string {
-  const ua = navigator.userAgent;
+interface InstallGuide {
+  /** The status bar button and the steps dialog title. */
+  label: string;
+  steps: string;
+  /** Where the installed app is found afterwards; null when this browser can't install. */
+  after: ((host: string) => string) | null;
+}
+
+/** Install wording for this device and browser: a desktop has no home screen. */
+export function installGuide(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): InstallGuide {
+  const homeScreen = (host: string) => `Then open ${host} from your home screen like any other app.`;
+  const ownWindow = (host: string) => `${host} then opens in its own window, with your other apps.`;
   // iPadOS reports a Mac user agent; touch points tell them apart.
-  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
-    return 'In Safari, tap Share, then Add to Home Screen, then Add.';
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1))
+    return { label: 'Add to Home Screen', steps: 'Tap Share, then Add to Home Screen, then Add.', after: homeScreen };
   if (/Android/.test(ua))
-    return 'Open the browser menu (⋮), then tap Install app or Add to Home screen.';
-  return 'Use your browser’s Install app or Add to Home Screen option, or open this address on your phone and add it there.';
+    return {
+      label: 'Install app',
+      steps: 'Open the browser menu (⋮), then tap Install app or Add to Home screen.',
+      after: homeScreen,
+    };
+  if (/Firefox\//.test(ua))
+    return {
+      label: 'Install app',
+      steps: 'Firefox can’t install web apps. Open this address in Chrome, Edge or Safari, or on your phone.',
+      after: null,
+    };
+  if (/Edg\//.test(ua))
+    return {
+      label: 'Install app',
+      steps: 'Open the browser menu (…), then Apps, then Install this site as an app.',
+      after: ownWindow,
+    };
+  if (/Macintosh/.test(ua) && /Version\/[\d.]+.*Safari\//.test(ua) && !/Chrome|Chromium/.test(ua))
+    return {
+      label: 'Add to Dock',
+      steps: 'Open the File menu (or Share), then choose Add to Dock.',
+      after: (host) => `Then open ${host} from the Dock like any other app.`,
+    };
+  return {
+    label: 'Install app',
+    steps:
+      'Click the install icon at the right of the address bar, or open the browser menu (⋮), then Cast, save and share, then Install page as app.',
+    after: ownWindow,
+  };
 }
 
 /**
  * A 16px strip (15px + its top border) at the very bottom of the app, and the one place the app's name
- * shows. In a browser tab it reads "Name · Save to home screen" (the browser's
- * install prompt where one exists, else the steps for this device). Installed
+ * shows. In a browser tab it reads "Name · Install app" (worded for the device:
+ * "Add to Home Screen" on iPhone and iPad, "Add to Dock" in Safari on a Mac),
+ * opening the browser's install prompt where one exists, else the steps for this
+ * device and browser. Installed
  * to the home screen it reads "Name · address", the address a link that opens
  * the app in a browser tab. It pads for the bottom safe area itself. `Shell`
  * renders it by default (`statusBar={false}` opts out).
@@ -831,6 +870,7 @@ export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
   const [stepsOpen, setStepsOpen] = useState(false);
   if (typeof window === 'undefined') return null;
   const { host, origin } = window.location;
+  const guide = installGuide();
   const className =
     'min-w-0 truncate text-[10px] leading-4 no-underline bg-transparent border-0 p-0 rounded-sm cursor-pointer font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
@@ -871,16 +911,14 @@ export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
               );
             }}
           >
-            Save to home screen
+            {guide.label}
           </button>
         )}
       </footer>
       {/* Outside the sticky footer so the dialog is not confined to its stacking context. */}
-      <Modal open={stepsOpen} onClose={() => setStepsOpen(false)} title="Save to home screen">
-        <p className="m-0 text-ink">{installSteps()}</p>
-        <p className="mt-3 mb-0 text-muted text-[0.85rem]">
-          Then open {host} from your home screen like any other app.
-        </p>
+      <Modal open={stepsOpen} onClose={() => setStepsOpen(false)} title={guide.label}>
+        <p className="m-0 text-ink">{guide.steps}</p>
+        {guide.after && <p className="mt-3 mb-0 text-muted text-[0.85rem]">{guide.after(host)}</p>}
       </Modal>
     </>
   );

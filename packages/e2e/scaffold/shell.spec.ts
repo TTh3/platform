@@ -74,7 +74,8 @@ test.describe('starter defaults (#885)', () => {
     const name = (await bar.locator('span').first().textContent())?.trim() ?? '';
     expect(name).not.toBe('');
     await expect(page.locator('header')).not.toContainText(name);
-    await expect(bar.getByRole('button', { name: 'Save to home screen' })).toBeVisible();
+    // Worded per device (#900): desktop Chrome installs the app, the iPhone project adds it to the Home Screen.
+    await expect(bar.getByRole('button', { name: /^(Install app|Add to Home Screen)$/ })).toBeVisible();
   });
 
   test(`${connected ? 'connected apps get Settings → Account' : 'standalone apps get Settings without an account'}`, async ({
@@ -243,7 +244,7 @@ test('fresh scaffold: public screens, feature-level sign-in and Settings prefere
     ).toBeVisible();
   }
   // The standard Shell ends with a status bar offering installation, not store attribution.
-  await expect(page.getByRole('contentinfo').getByRole('button')).toHaveText('Save to home screen');
+  await expect(page.getByRole('contentinfo').getByRole('button')).toHaveText(/^(Install app|Add to Home Screen)$/);
   await expect(page.getByRole('link', { name: 'Part of FreeAppStore' })).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();

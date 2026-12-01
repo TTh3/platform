@@ -121,7 +121,7 @@ export interface ShellProps {
   about?: ReactNode;
   /**
    * The 16px strip at the bottom of the app, and the only place the app's name
-   * shows: the name plus "Save to home screen" in a browser tab, the name plus
+   * shows: the name plus "Install app" (worded per device) in a browser tab, the name plus
    * the app's address once installed. Default `true`.
    */
   statusBar?: boolean;

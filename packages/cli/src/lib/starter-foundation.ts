@@ -437,8 +437,8 @@ export default function App() {
   // No account: the topbar's settings icon opens Settings (your preferences, theme,
   // text size, install, About). Declare preferences with the settings prop and read
   // them with useSetting(key). Add signIn only when a feature needs an account.
-  // The 16px bottom bar shows the app's name with "Save to home screen" in a
-  // browser tab, and with the app's address once installed.
+  // The 16px bottom bar shows the app's name with "Install app" (worded per
+  // device) in a browser tab, and with the app's address once installed.
   return (
     <Shell app={fas} appName={"APPNAME_JS"} nav={NAV} onNavigate={navigate} about={ABOUT}>
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">

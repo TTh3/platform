@@ -121,12 +121,15 @@ does not prove installation succeeded. Installed/unsupported browsers do not get
 nonfunctional button. Browser-specific manual installation remains available through
 the browser's own menu.
 
-## Status bar: save to home screen
+## Status bar: install
 
 Requires SDK `0.19.0` or later (#718). `Shell` ends with a narrow status bar. In a browser tab it
-says **Save to home screen**: a tap opens the browser's install prompt when the runtime holds an
-offer, otherwise a short dialog with the steps for that device (iPhone/iPad: Share → Add to Home
-Screen; Android: browser menu → Install app). Once the app runs from the home screen, the bar shows
+says **Install app**, worded for the device: **Add to Home Screen** on iPhone and iPad, **Add to Dock** in Safari on a Mac (#900). A tap opens the browser's install prompt when the runtime holds an
+offer, otherwise a short dialog with the steps for that device and browser (iPhone/iPad: Share →
+Add to Home Screen; Android: browser menu → Install app; Safari on Mac: File → Add to Dock; Edge:
+menu → Apps → Install this site as an app; Chrome: the address bar's install icon, or menu → Cast,
+save and share → Install page as app; Firefox can't install, so it points to another browser or the
+phone). Once the app runs installed, the bar shows
 the app's address (for example `timer.freeappstore.online`) as a link that opens it in a browser
 tab, so people can find, share, or reinstall it. The bar pads for the home indicator. Pass
 `statusBar={false}` to `Shell` to remove it; custom frames can render `StatusBar` from
