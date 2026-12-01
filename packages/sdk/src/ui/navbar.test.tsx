@@ -74,7 +74,7 @@ describe('NavBar markup', () => {
 
   it('ships 44px targets, visible focus and the small-screen collapse, on tokens only', () => {
     const html = renderToStaticMarkup(<NavBar items={ITEMS} />);
-    expect(html).toContain('min-h-11');
+    expect(html).toContain('h-[44px]');
     expect(html).toContain('focus-visible:outline-accent');
     expect(html).toContain('sm:hidden');
     expect(html).toContain('hidden translate-x-full sm:flex');

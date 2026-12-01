@@ -67,6 +67,8 @@ test.describe('starter defaults (#885)', () => {
     await nav.getByRole('link', { name: 'Stats', exact: true }).click();
     await expect(page).toHaveURL(/\/stats$/);
     await expect(page.getByRole('heading', { name: 'Stats', exact: true })).toBeVisible();
+    // Fixed px chrome: 44px targets + 2px padding + border (#908).
+    expect((await page.locator('header').boundingBox())?.height).toBe(49);
     // A browser tab has its own bottom bars: the status bar shows only once installed (#904).
     await expect(page.locator('footer[data-fas-status-bar]')).toHaveCount(0);
   });
@@ -409,8 +411,9 @@ for (const mode of ['ios', 'display-mode'] as const) {
     await page.goto('/');
     await landmarks(page);
     const bar = page.locator('footer[data-fas-status-bar]');
-    // Fixed size: the Huge text size must not grow it.
+    // Fixed size: the Huge text size must not grow it, or the topbar (#908).
     expect((await bar.boundingBox())?.height).toBe(16);
+    expect((await page.locator('header').boundingBox())?.height).toBe(49);
     await expect(bar.locator('span').first()).not.toHaveText('');
     await expect(page.locator('header')).not.toContainText(
       (await bar.locator('span').first().textContent()) ?? '',

@@ -134,15 +134,15 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
   return inline ? (
     <nav
       aria-label="Main"
-      className="fas-nav fas-nav--inline mx-0 flex min-w-0 flex-auto items-center sm:mx-2"
+      className="fas-nav fas-nav--inline mx-0 flex min-w-0 flex-auto items-center"
     >
-      <ul className="fas-nav__list m-0 flex min-w-0 flex-auto list-none items-center gap-1 p-0">
+      <ul className="fas-nav__list m-0 flex min-w-0 flex-auto list-none items-center gap-[4px] p-0">
         {items.map((item) => (
           <li key={item.href} className="min-w-0 flex-1 sm:flex-none">
             <a
               href={item.href}
               aria-current={item.href === current ? 'page' : undefined}
-              className="fas-nav__link flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-sm px-2 text-[0.7rem] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:flex-row sm:gap-[0.4rem] sm:whitespace-nowrap sm:px-3 sm:text-[0.9rem]"
+              className="fas-nav__link flex h-[44px] flex-col items-center justify-center gap-[2px] rounded-sm px-[8px] text-[11px] leading-[13px] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:flex-row sm:gap-[6px] sm:whitespace-nowrap sm:px-[12px] sm:text-[14px] sm:leading-[20px]"
               onClick={(e) => follow(e, item.href)}
             >
               {item.icon}
@@ -156,13 +156,13 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
     <nav
       ref={navRef}
       aria-label="Main"
-      className="fas-nav relative mx-0 flex min-w-0 flex-none items-center sm:mx-2 sm:flex-auto"
+      className="fas-nav relative mx-0 flex min-w-0 flex-none items-center sm:flex-auto"
       data-open={open ? 'true' : 'false'}
     >
       <button
         ref={toggleRef}
         type="button"
-        className="fas-nav__toggle inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm border border-line bg-transparent p-0 text-ink cursor-pointer sm:hidden focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+        className="fas-nav__toggle inline-flex h-[44px] w-[44px] items-center justify-center rounded-sm border border-line bg-transparent p-0 text-ink cursor-pointer sm:hidden focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         aria-expanded={open}
         aria-controls={listId}
         aria-label="Menu"
@@ -183,14 +183,14 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
       </button>
       <ul
         id={listId}
-        className={`fas-nav__list fixed right-0 top-14 z-60 m-0 h-[calc(100dvh-3.5rem)] w-72 max-w-[calc(100vw-1rem)] flex-col items-stretch gap-1 overflow-y-auto border-l border-line bg-popover p-3 text-ink shadow-lg motion-safe:transition-transform motion-safe:duration-200 sm:static sm:h-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-x-auto sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none ${open ? 'flex translate-x-0 motion-safe:animate-sdk-drawer sm:animate-none' : 'hidden translate-x-full sm:flex'}`}
+        className={`fas-nav__list fixed right-0 top-[49px] z-60 m-0 h-[calc(100dvh-49px)] w-72 max-w-[calc(100vw-1rem)] flex-col items-stretch gap-1 overflow-y-auto border-l border-line bg-popover p-3 text-ink shadow-lg motion-safe:transition-transform motion-safe:duration-200 sm:static sm:h-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-x-auto sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none ${open ? 'flex translate-x-0 motion-safe:animate-sdk-drawer sm:animate-none' : 'hidden translate-x-full sm:flex'}`}
       >
         {items.map((item) => (
-          <li key={item.href}>
+          <li key={item.href} className="flex">
             <a
               href={item.href}
               aria-current={item.href === current ? 'page' : undefined}
-              className="fas-nav__link inline-flex min-h-11 items-center gap-[0.4rem] whitespace-nowrap rounded-sm px-3 text-[0.9rem] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+              className="fas-nav__link inline-flex h-[44px] items-center gap-[6px] whitespace-nowrap rounded-sm px-[12px] text-[14px] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
               onClick={(e) => follow(e, item.href)}
             >
               {item.icon}

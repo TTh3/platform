@@ -269,16 +269,17 @@ export function Shell({
           className={`min-h-[100dvh] flex flex-col${showStatusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
         >
           <SkipLink mainRef={mainRef} />
-          <header className="flex flex-wrap items-center justify-between gap-2 p-[0.5rem_1rem] border-b border-line bg-panel sticky top-0 z-[50]">
+          {/* Fixed px chrome: 44px targets + 2px padding + border = 49px at every text size (#908). */}
+          <header className="flex flex-wrap items-center justify-between gap-[8px] px-[8px] py-[2px] border-b border-line bg-panel sticky top-0 z-[50]">
             {navNode}
-            <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
+            <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-[8px] [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
               {/* Built-in Profile owns appearance settings. Custom profile routes retain header access. */}
               {profileHref && headerAppearance && <TextSizeToggle />}
               {profileHref && headerAppearance && showThemeToggle && <ThemeToggle />}
               {headerActions ? (
                 <div
                   data-fas-header-actions=""
-                  className="flex max-w-full min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"
+                  className="flex max-w-full min-w-0 flex-wrap items-center gap-[8px] [overflow-wrap:anywhere]"
                 >
                   {headerActions}
                 </div>

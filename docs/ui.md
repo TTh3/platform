@@ -71,7 +71,7 @@ What you get, with nothing to enable:
 
 | Part | What it does |
 |------|--------------|
-| **Topbar** | `<header>` for navigation only: the main navigation and a 44px settings icon linking to Settings, in every mode. No avatar and no sign-in button. The app's name is not shown here; it lives in the status bar. On the built-in Settings page, the icon position becomes a 24px X close link. |
+| **Topbar** | `<header>` for navigation only: the main navigation and a 44px settings icon linking to Settings, in every mode. No avatar and no sign-in button. The app's name is not shown here; it lives in the status bar. On the built-in Settings page, the icon position becomes a 24px X close link.  A fixed 49px (44px targets, 2px padding, border) at every text size: only page content follows the text-size setting. |
 | **Main navigation** | From `nav`: a `<nav aria-label="Main">` in the topbar, the current screen marked `aria-current="page"` (`/tags/42` marks `/tags`), 44px targets and visible focus. Up to four items that all have an `icon` stay in the bar on phones as compact icon-over-word buttons; otherwise below 640px they fold into a menu button (Escape or a click outside closes it). Give every item an icon. |
 | **`<main id="main">`** | Your screens render here. |
 | **Error boundary** | A screen that throws while rendering shows **Try again** instead of a white page; the topbar stays. The error is recorded in `fas.log` (category `react.error-boundary`). Moving to another screen clears it. |
