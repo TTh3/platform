@@ -3594,6 +3594,22 @@
       "discoveryRequestedAt": "2026-11-29T02:00:11.983Z",
       "creatorGithub": "serge-ivo",
       "permissions": []
+    },
+    {
+      "id": "sub-track",
+      "name": "SubTrack — Subscription Tracker",
+      "category": "Finance",
+      "icon": "💰",
+      "iconBg": "#fef9c3",
+      "description": "An app that helps you keep track of your subscriptions and trial end dates.",
+      "appUrl": "https://sub-track.freeappstore.online",
+      "repo": "freeappstore-online/sub-track",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-01T12:08:49.701Z",
+      "creatorGithub": "aymanzs-3184"
     }
   ]
 }
