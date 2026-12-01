@@ -52,7 +52,7 @@ For APIs that need an **end-user-owned** API key (OpenAI, Anthropic, etc.). User
 2. App checks if the user has a key: `await fas.keys.has('openai')`
 3. If not, prompt them: `<KeyPrompt app={fas} provider="openai" providerName="OpenAI" />`
 4. The app owner declares the provider host once: `fas proxy allow "https://api.openai.com/" --user-key --methods POST`
-5. App calls `fas.proxy.fetch('api.openai.com/v1/...', options)` (or another supported provider host). The proxy maps the host to the user's provider key and injects it automatically. Without the `--user-key` rule from step 4 the proxy answers 403 and names `fas proxy allow`.
+5. App calls `fas.proxy.fetch('api.openai.com/v1/...', options)` (or another supported provider host). The proxy maps the host to the user's provider key and injects it automatically. Without the `--user-key` rule from step 4 the proxy answers 403 and names `fas proxy allow`. For Anthropic the proxy also sends `anthropic-version: 2023-06-01`; browsers cannot send that header through CORS.
 
 ### SDK
 

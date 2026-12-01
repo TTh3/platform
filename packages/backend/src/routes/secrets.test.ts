@@ -1312,6 +1312,7 @@ describe('proxy: ANY /v1/apps/:appId/proxy/<host>/<path>', () => {
         const expected = header === 'authorization' ? 'Bearer user-key-1' : 'user-key-1';
         expect(fwd.get(header)).toBe(expected);
         if (header !== 'authorization') expect(fwd.get('authorization')).toBeNull();
+        expect(fwd.get('anthropic-version')).toBe(provider === 'anthropic' ? '2023-06-01' : null);
       },
     );
 

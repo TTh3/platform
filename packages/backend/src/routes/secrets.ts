@@ -38,6 +38,8 @@ const DAILY_USER_KEY_REQUESTS = 1_000;
 const DAILY_PROXY_REQUESTS_PER_USER = 5_000;
 const MAX_REQUEST_BODY_BYTES = 100 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 100 * 1024;
+/** Sent to Anthropic when the app sends none (#897). */
+const ANTHROPIC_VERSION = '2023-06-01';
 const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/; // uppercase + underscore convention
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -511,6 +513,10 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         }
       }
       forwardHeaders.set(...userKeyHeader(provider, plaintext));
+      // Anthropic rejects a request without a version, and CORS keeps the browser from sending one (#897).
+      if (provider === 'anthropic' && !forwardHeaders.has('anthropic-version')) {
+        forwardHeaders.set('anthropic-version', ANTHROPIC_VERSION);
+      }
       injectedUrl = upstreamUrl;
       injectedHeaders = forwardHeaders;
     } else {
