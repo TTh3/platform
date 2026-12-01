@@ -630,7 +630,7 @@ Banned aliases are resolved from the app's own CSS; conflicting light/dark defin
 
 The default Settings page also offers app installation when the shared PWA controller
 has a browser install offer (SDK >=0.16.37). It works in both auth states; see
-[PWA installation](pwa-lifecycle.md#installation-in-profile) for custom frame APIs.
+[PWA installation](pwa-lifecycle.md#installation-in-settings) for custom frame APIs.
 
 ## Editable forms
 
