@@ -8,6 +8,8 @@ import UIKit
 final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     let repository: CompanionRepository
     let collector: LocationCollector
+    /// Places (#895): created with the model so a relaunch for a region crossing finds its delegate.
+    let places = PlaceMonitor()
     private var local: LocalStore { repository.local }
 
     @Published private(set) var signedIn = false

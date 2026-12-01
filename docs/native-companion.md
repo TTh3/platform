@@ -147,6 +147,35 @@ memory (Account page; header and tray menu). **Sign out** revokes this device's 
   credentials). **Open** goes to the app at `?install=1`. The host then adds `/.fas/install.js`, which shows an
   **Install** button when Chrome offers to install the app. Without the parameter, apps are served unchanged.
 
+## Places (#895)
+
+Per-app places (geofences) that notify the user to open a web app. This is **phone-only**: there is no SDK API, no
+server route and no event stream, and a web app cannot create, read or learn about a place.
+
+- **Setup** is in the app's page in the **Store** tab, under **Places**, on both platforms. A place has a name, a
+  point, a radius (100 to 5,000 m, default 200), a trigger (arrive, leave or both) and optional notification text
+  (default `<App name>: you arrived at <place>`, or `left`). It can be edited, paused with its switch or deleted.
+  The point comes from **Use my current location**; iOS also lets you tap a MapKit map. Android has no map SDK, so
+  it takes `latitude, longitude` pasted from any map app.
+- **Cap:** 20 places in total across all apps, the iOS per-app region limit, enforced on both platforms.
+- **Android:** `GeofencingClient` (Play services location library, `play-services-location`) registers the active
+  places with a broadcast `PendingIntent` to `PlaceReceiver`. No initial trigger, so standing inside a new place
+  does not notify. Geofences do not survive a reboot or an update, so `PlaceBootReceiver` registers them again on
+  `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`, and the app does it on every open. It needs the same precise and
+  background location as route recording (`ACCESS_BACKGROUND_LOCATION`, no new permission apart from
+  `RECEIVE_BOOT_COMPLETED`) and notifications (Android 13+).
+- **iOS:** `CLLocationManager` region monitoring (`CLCircularRegion`, entry and exit), in `PlaceMonitor`, which
+  exists from launch so a background relaunch for a crossing reaches it. iOS keeps the regions across restarts and
+  updates. It needs **Always** and Precise Location; the app asks for While Using and then Always when the first
+  place is saved, and the list says when access is not enough.
+- **On a crossing** the phone posts a local notification. Tapping it opens `https://<appId>.freeappstore.online/`
+  in the browser (the companions have no web view). No server round trip.
+- **Privacy:** places and crossings stay on the phone, in their own store that **Sign out**, **Disconnect** and
+  **Clear sharing history** do not touch (Android `native-places` preferences, iOS `UserDefaults` key `places`).
+  Uninstalling removes them. Nothing is uploaded or shared with the app. Places work without signing in.
+- **Store declarations:** the Play background-location declaration (#654) and the iOS Always usage string cover it
+  (see the readiness docs); the iOS privacy manifest is unchanged because nothing leaves the device.
+
 ## Contribute (Android, #731)
 
 Part of community generation ([#727](https://github.com/freeappstore-online/platform/issues/727)). A paired phone can

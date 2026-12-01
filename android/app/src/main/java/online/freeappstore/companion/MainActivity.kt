@@ -70,6 +70,8 @@ data class CompanionState(
     val contributions: List<Contribution> = emptyList(), val contributedToday: Map<String, Int> = emptyMap(),
     /** The signed-in account and this phone's connection (#829), null until `/native/me` answered. */
     val profile: Profile? = null,
+    /** Places the user set up (#895), all apps; on the phone only. */
+    val places: List<Place> = emptyList(),
 )
 
 data class CatalogueState(val apps: List<CatalogueApp> = emptyList(), val stale: Boolean = false, val loading: Boolean = false,
@@ -107,6 +109,8 @@ data class CompanionActions(
     val shareRecord: (Contribution) -> Unit = {},
     /** Copies the capability report and the latest jobs' records to the clipboard for a bug report (#813). */
     val copyDiagnostics: () -> Unit = {},
+    /** Places (#895): add or change one, delete one, and read one fix for "use my current location". */
+    val savePlace: (Place) -> Unit = {}, val deletePlace: (String) -> Unit = {}, val currentLocation: suspend () -> Pair<Double, Double>? = { null },
 )
 
 enum class Tab(val label: String, val icon: Int) {
@@ -220,6 +224,15 @@ class MainActivity : ComponentActivity() {
                     try { startActivity(Intent.createChooser(send, "Share record")) } catch (_: RuntimeException) { error = "Nothing on this phone can share the record." }
                 }
             },
+            savePlace = { place ->
+                if (graph.places.save(place)) {
+                    askNotificationsOnce()
+                    if (PlaceGeofences.allowed(this)) PlaceGeofences.sync(this, graph.places) else permissionExplanation = true
+                } else error = "You can have up to ${Place.MAX} places."
+                refresh()
+            },
+            deletePlace = { id -> graph.places.delete(id); PlaceGeofences.sync(this, graph.places); refresh() },
+            currentLocation = { withContext(Dispatchers.IO) { currentFix() } },
             copyDiagnostics = {
                 lifecycleScope.launch {
                     val text = withContext(Dispatchers.IO) {
@@ -243,7 +256,7 @@ class MainActivity : ComponentActivity() {
                 if (permissionExplanation) AlertDialog(onDismissRequest = { permissionExplanation = false },
                     title = { Text("Allow background location") },
                     // Google's prominent-disclosure template (#650), and the system's own name for the option.
-                    text = { Text("FreeAppStore collects location data to enable route recording for apps you enable, even when the app is closed or not in use. Updates go to FreeAppStore and only your enabled apps. On the next screen, choose Precise location, then “${state.backgroundOption}”. You can pause or revoke access here.") },
+                    text = { Text("FreeAppStore collects location data to enable route recording for apps you enable, and to notify you when you arrive at or leave places you set up, even when the app is closed or not in use. Route updates go to FreeAppStore and only your enabled apps; places and their alerts stay on this phone. On the next screen, choose Precise location, then “${state.backgroundOption}”. You can pause or revoke access here.") },
                     confirmButton = { TextButton(onClick = { permissionExplanation = false; requestLocation() }) { Text("Continue") } },
                     dismissButton = { TextButton(onClick = { permissionExplanation = false }) { Text("Not now") } })
                 linkedContribute?.takeIf { state.signedIn }?.let { id ->
@@ -262,6 +275,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh(); maybeStart(); refreshCatalogue()
+        PlaceGeofences.sync(this, graph.places) // location may have been allowed since the places were saved
         refreshJob?.cancel()
         refreshJob = lifecycleScope.launch {
             try {
@@ -339,7 +353,7 @@ class MainActivity : ComponentActivity() {
             model = models.values.maxOrNull() ?: ModelState.NONE, models = models,
             contributing = ContributeWorker.status, modelDownloaded = ContributeWorker.downloaded, modelDownloading = ContributeWorker.downloading, contributions = local.contributions(),
             contributedToday = local.contributeApps().associateWith { local.contributedSince(it, SharingTimeline.today().first) },
-            profile = Profile.parse(local.profile))
+            profile = Profile.parse(local.profile), places = graph.places.all())
         if (state.expired && LocationService.running) stopService(Intent(this, LocationService::class.java))
     }
     /** Foreground only: no background budget is spent on the catalogue. */
@@ -396,6 +410,25 @@ class MainActivity : ComponentActivity() {
     /** The localised name of the "Allow all the time" option (API 30+); API 29 shows that label in its own prompt. */
     private fun backgroundOption(): String =
         if (Build.VERSION.SDK_INT >= 30) packageManager.backgroundPermissionOptionLabel.toString() else "Allow all the time"
+    /** One fix for a place: the freshest the phone has, from any provider. Null without location access or a fix. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun currentFix(): Pair<Double, Double>? {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            withContext(Dispatchers.Main) { permissionRequest.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            return null
+        }
+        val manager = getSystemService(LocationManager::class.java)
+        val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { manager.allProviders.contains(it) && manager.isProviderEnabled(it) } ?: return null
+        val fix = withTimeoutOrNull(15_000) {
+            suspendCancellableCoroutine { k ->
+                val cancel = android.os.CancellationSignal()
+                k.invokeOnCancellation { cancel.cancel() }
+                androidx.core.location.LocationManagerCompat.getCurrentLocation(manager, provider, cancel, ContextCompat.getMainExecutor(this@MainActivity)) { k.resumeWith(Result.success(it)) }
+            }
+        } ?: manager.getLastKnownLocation(provider)
+        return fix?.let { it.latitude to it.longitude }
+    }
     private fun open(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: RuntimeException) { error = "No browser is available to open $url." }
     }

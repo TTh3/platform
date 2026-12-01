@@ -164,6 +164,8 @@ private fun AppDetail(
         if (catalogue.shortcutError.isNotEmpty()) Text(catalogue.shortcutError, color = MaterialTheme.colorScheme.error)
         if (app.description.isNotEmpty()) Text(app.description)
         state.apps.find { it.id == app.id }?.let { connected -> CompanionCard(connected, state, actions, askConsent) }
+        PlacesCard(app, state.places.filter { it.appId == app.id }, state.places.size, state.permission == "always", actions.savePlace, actions.deletePlace,
+            actions.permissions, actions.currentLocation)
         if (state.signedIn) Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ContributeSwitch(app.id, app.name, state, actions.contribute)

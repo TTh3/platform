@@ -90,6 +90,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    // Places (#895): GeofencingClient. The OS watches the fences; only this client library is from Play services.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    // play-services-base pulls fragment 1.0, which lint rejects for the activity-result API MainActivity uses.
+    implementation("androidx.fragment:fragment:1.8.9")
     // Scan a code (#845): CameraX frames decoded by ZXing's QR reader, all on the phone. No ML Kit, no Play services.
     val cameraX = "1.4.2"
     implementation("androidx.camera:camera-camera2:$cameraX")

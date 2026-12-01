@@ -31,6 +31,7 @@ struct AppDetailView: View {
                 if !catalogue.shortcutError.isEmpty { Text(catalogue.shortcutError).foregroundStyle(.red) }
                 if !app.description.isEmpty { Text(app.description) }
                 if let connected = model.apps.first(where: { $0.id == app.id }) { companion(connected) }
+                PlacesSection(app: app, monitor: model.places)
                 if model.signedIn {
                     GroupBox {
                         VStack(alignment: .leading, spacing: 8) {

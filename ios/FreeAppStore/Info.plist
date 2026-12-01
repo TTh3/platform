@@ -31,7 +31,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>FreeAppStore records your route for the FAS apps you enable, such as Run, including while your phone is locked. Location goes only to FreeAppStore and the apps you turn on.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Allow FreeAppStore to resume recording for the FAS apps you enable after iOS restarts it. You can pause or turn off any app inside FreeAppStore.</string>
+	<string>Allow FreeAppStore to resume recording for the FAS apps you enable after iOS restarts it, and to notify you when you arrive at or leave places you set up. Places stay on this phone. You can pause or turn off any app or place inside FreeAppStore.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>RouteRecording</key>

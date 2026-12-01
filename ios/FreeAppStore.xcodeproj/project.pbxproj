@@ -13,6 +13,7 @@
 		20878833206840E00B89780E /* SharingMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D077F1DACB3618876A49BD88 /* SharingMapView.swift */; };
 		23F27F1E99D351731FB7DCA3 /* FreeAppStoreApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF779FB8F919D8E2133DAD6 /* FreeAppStoreApp.swift */; };
 		286977505BFB5BBCEC71E1B1 /* ContributeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70B69B7936740D00DF16CA75 /* ContributeView.swift */; };
+		29DE05B6CB8E57704B75E5BB /* PlacesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6F5AD21C752D96A0E3906C /* PlacesView.swift */; };
 		2ECEBA724960FFC170481BDF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 41F2105F60C81C04BA8EF0A9 /* Assets.xcassets */; };
 		31F3F588CDDD72C6FABF2395 /* SharingTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 012FC4D683009C7395DC4F63 /* SharingTimeline.swift */; };
 		3521D8DC529AFE7ACA399005 /* ContributeActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2970526770B61CB1A5A5E4E /* ContributeActivityView.swift */; };
@@ -27,6 +28,7 @@
 		597BC251695A264435486A48 /* TrackShapeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35675F5DA846A01F1B50F2CA /* TrackShapeTests.swift */; };
 		59C5331CD3E96EF488B7C919 /* Kokoro.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07CFD12E61602CA2A644D19 /* Kokoro.swift */; };
 		5A3F2F7CABBF0C745F9ABAD2 /* InstallGuideSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A07EB69701D7012FBF98FB4 /* InstallGuideSheet.swift */; };
+		62BD62C8F24E83829D8D3A10 /* Places.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55B3FE7C252D86E332E16831 /* Places.swift */; };
 		648ACE2744100AC42501A829 /* CatalogueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64B1BE80F3F69129A8057D3 /* CatalogueStore.swift */; };
 		6978ABDE79B552E0E428C771 /* ActivityLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86F064E7BC5502B8DE3ABE14 /* ActivityLogView.swift */; };
 		6C8E283178C56C9D82071651 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E5E8E88490B25F3BFDF198 /* ContentView.swift */; };
@@ -59,6 +61,7 @@
 		E3AE2B03303EEFEBE44C5653 /* AppSharingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 234EF81AAE905652AC071062 /* AppSharingView.swift */; };
 		EABDE526DE7D0C9BD4AF9E90 /* ContributeConditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8F4361F399361D45DB6EE2A /* ContributeConditions.swift */; };
 		EEAB120B72EEED21093BB96A /* ContributeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A44B55BC17D9586960A6C6 /* ContributeTests.swift */; };
+		F38B0751EE213D8843246DC5 /* PlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58D539BA94A779C43902A318 /* PlacesTests.swift */; };
 		F45CCA0FD15B05D37120764C /* LocationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6827FA0CE0DB51C452714CDC /* LocationPolicyTests.swift */; };
 		F76B3944F97911C22313CF07 /* StorefrontView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A919F65147A6BF431BFF6D /* StorefrontView.swift */; };
 		FF2E1F53117A530AF249E69A /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB7C382F0C8941C5158B9DA /* LocalStore.swift */; };
@@ -115,6 +118,8 @@
 		454EEECFB09A5AC2C0312837 /* CatalogueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueTests.swift; sourceTree = "<group>"; };
 		523FCF4A887CDE7C448C3581 /* libbz2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libbz2.tbd; path = usr/lib/libbz2.tbd; sourceTree = SDKROOT; };
 		54625211FEFC0EE1B0FDB02B /* AppDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDetailView.swift; sourceTree = "<group>"; };
+		55B3FE7C252D86E332E16831 /* Places.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Places.swift; sourceTree = "<group>"; };
+		58D539BA94A779C43902A318 /* PlacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesTests.swift; sourceTree = "<group>"; };
 		616C69E6B65E528E13AB1C36 /* CompanionModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionModelTests.swift; sourceTree = "<group>"; };
 		65C7C1B68E32AED9170743E0 /* FreeAppStore-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "FreeAppStore-Bridging-Header.h"; sourceTree = "<group>"; };
 		6827FA0CE0DB51C452714CDC /* LocationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPolicyTests.swift; sourceTree = "<group>"; };
@@ -126,6 +131,7 @@
 		86F064E7BC5502B8DE3ABE14 /* ActivityLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLogView.swift; sourceTree = "<group>"; };
 		8A07EB69701D7012FBF98FB4 /* InstallGuideSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallGuideSheet.swift; sourceTree = "<group>"; };
 		8A1F4F404A494EC2442E811E /* CatalogueStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueStoreTests.swift; sourceTree = "<group>"; };
+		8F6F5AD21C752D96A0E3906C /* PlacesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesView.swift; sourceTree = "<group>"; };
 		94ADA07DC53DFB421A85B2F0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		9CAACE10399C9DE04E2F5B4A /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStore.swift; sourceTree = "<group>"; };
 		A2970526770B61CB1A5A5E4E /* ContributeActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContributeActivityView.swift; sourceTree = "<group>"; };
@@ -183,6 +189,7 @@
 				DA5572D2C658E774DA06812E /* InstallGuideTests.swift */,
 				3E91B66D91089D0171DBF7D8 /* LocalStoreTests.swift */,
 				6827FA0CE0DB51C452714CDC /* LocationPolicyTests.swift */,
+				58D539BA94A779C43902A318 /* PlacesTests.swift */,
 				14EB27762396BF711FCE2A95 /* ScreenshotTests.swift */,
 				E8E908BA8B599C0B59B9EE0B /* SecureStoreTests.swift */,
 				AAB844F869D8B99793C4FE01 /* SettingsViewTests.swift */,
@@ -225,6 +232,8 @@
 				2EE76641B6D5E0E8736DD1E9 /* LocationPolicy.swift */,
 				DC9AC58599AF6E09E165A7F7 /* Models.swift */,
 				71D3F2F9DCB4815DCBF9BE27 /* PairByCode.swift */,
+				55B3FE7C252D86E332E16831 /* Places.swift */,
+				8F6F5AD21C752D96A0E3906C /* PlacesView.swift */,
 				94ADA07DC53DFB421A85B2F0 /* PrivacyInfo.xcprivacy */,
 				9CAACE10399C9DE04E2F5B4A /* SecureStore.swift */,
 				41A3FA907AC48C850C01C7EF /* SettingsView.swift */,
@@ -396,6 +405,8 @@
 				CECFFCB93DD8AE582313280D /* LocationPolicy.swift in Sources */,
 				CBC384DE2AF7093D7191884F /* Models.swift in Sources */,
 				6C9DE1A13D5BEABF9A5961E1 /* PairByCode.swift in Sources */,
+				62BD62C8F24E83829D8D3A10 /* Places.swift in Sources */,
+				29DE05B6CB8E57704B75E5BB /* PlacesView.swift in Sources */,
 				0427E320E3C07E333CAA930F /* SecureStore.swift in Sources */,
 				6E29FFB0FDB731295A92196B /* SettingsView.swift in Sources */,
 				16E8969429BB19B8BB3605F2 /* SharingDashboardView.swift in Sources */,
@@ -420,6 +431,7 @@
 				1252122DC7D5D7BD8B32791F /* InstallGuideTests.swift in Sources */,
 				E164F34F9446E75EFB6A469A /* LocalStoreTests.swift in Sources */,
 				F45CCA0FD15B05D37120764C /* LocationPolicyTests.swift in Sources */,
+				F38B0751EE213D8843246DC5 /* PlacesTests.swift in Sources */,
 				460D64DD2D4C434599FF2241 /* ScreenshotTests.swift in Sources */,
 				D3A20FD477F54A869A5F6791 /* SecureStoreTests.swift in Sources */,
 				D9A2F4D29045FAAD886446C5 /* SettingsViewTests.swift in Sources */,

@@ -9,6 +9,8 @@
     <!-- Contribute (#731): WorkManager's foreground service while generating and uploading. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Places (#895): geofences are registered again after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Scan a code (#845): asked only when scanning. A phone without a camera types the code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -36,6 +38,14 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
         </provider>
+        <!-- Places (#895): geofence crossings arrive through our own PendingIntent; the boot broadcast comes from the system. -->
+        <receiver android:name=".PlaceReceiver" android:exported="false" />
+        <receiver android:name=".PlaceBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".LocationService" android:exported="false" android:foregroundServiceType="location" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
     </application>

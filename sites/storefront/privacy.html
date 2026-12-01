@@ -34,7 +34,7 @@
       <p>What stays on your device, what platform features store, and what you control.</p>
     </div>
     <div class="page-content">
-      <p class="legal-date">Last updated: November 28, 2026</p>
+      <p class="legal-date">Last updated: December 1, 2026</p>
       <h2>Using apps without an account</h2>
       <p>Standalone apps can save progress in localStorage or IndexedDB on your device. Clearing browser storage removes that local copy. Features that fetch information, sync data, or call external services require network requests; an app being free does not mean all of its data stays on your device.</p>
       <h2>Accounts and connected apps</h2>
@@ -59,6 +59,8 @@
         <li><strong>A device label</strong> sent when you connect the phone: the manufacturer and model on Android, or the device type and iOS version on iPhone. It is shown on the connection page and in the companion.</li>
         <li><strong>Account identifiers</strong>: your FreeAppStore account and profile from the sign-in provider (see Accounts and connected apps above), and a device credential that expires after 90 days.</li>
       </ul>
+      <h3>Places</h3>
+      <p>In the companion you can set up places (up to 20) for an app, each with a point, a radius and whether to notify you when you arrive, leave or both. When you cross one, the phone shows a notification that opens that app. Places are set up only in the companion; apps cannot create or read them. They and the crossings are watched by Android or iOS on the phone, and are <strong>never uploaded to FreeAppStore or shared with the app</strong>. This needs location access set to always (background location on Android), and the companion asks for it before you can use places. Turn a place off or delete it in the companion; uninstalling the companion removes them. On iPhone, the map you pick a place on uses Apple Maps, so Apple receives the map area you view.</p>
       <h3>Who receives it</h3>
       <p>Location goes only to the apps you turn on in the companion. The current list is Run, which uses it to record runs and walks. An app reads your points only through your own signed-in session in that app, and only your points. FreeAppStore gives an app's creator no way to read your location outside the app. What the app does with the points is described in its disclosure: Run adds them only to an activity you are recording, and runs you save stay in Run until you delete them.</p>
       <p>The companion does not use advertising, analytics or crash-reporting SDKs, and we do not sell or share your location for advertising. Your account and location traffic goes over HTTPS to api.freeappstore.online. The Store tab loads the public app list from freeappstore.online without your credentials, and your avatar image comes from your sign-in provider. On iPhone, the sharing map uses Apple Maps for backgrounds, so Apple receives the map area you view, not your track. On iPhone, <strong>Scan a code</strong> uses the camera only to read the pairing code; no image is kept or sent.</p>

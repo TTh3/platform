@@ -12,6 +12,8 @@ class FasApplication : Application() {
     /** Contribute (#731, #887): the voice packages in no-backup storage, and the contributor routes with the device credential. */
     val voices by lazy { VoiceModels(noBackupFilesDir) }
     val generation by lazy { GenerationClient(api, repository::token) }
+    /** Places (#895): their own file, so signing out keeps them. */
+    val places by lazy { PlaceStore(this) }
     val kept get() = local.kept
     /** Outside LocalStore, so pairing and disconnect keep the Store tab's cache. */
     val catalogue by lazy { CatalogueStore(java.io.File(noBackupFilesDir, "fas-catalogue")) }

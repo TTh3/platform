@@ -18,6 +18,10 @@ tools. Protocol and deep links: [docs/native-companion.md](../docs/native-compan
   `/v1/native/`). Featured, Yours, category rows, search, All apps and an app page. Icons are the registry's emoji on
   its `iconBg`. **Open** goes to `<appUrl>/?install=1`, where the host shows an Install button (`workers/host`).
 
+- **Places** (#895): on an app's Store page, set up to 20 places (point, radius, arrive/leave/both, optional text) that
+  notify you to open the app. `GeofencingClient`, re-registered after reboot and update; phone-only, never uploaded.
+  [docs/native-companion.md](../docs/native-companion.md#places-895).
+
 - **Contribute tab** (#731): opt in per app to generate its published jobs (narration) on the phone with Kokoro via
   sherpa-onnx, then upload them for the server to verify. The voice model downloads on demand (pinned URL and SHA-256,
   no-backup storage, deletable); WorkManager runs it while plugged in on an unmetered network by default, with a

@@ -130,5 +130,6 @@ before it runs.
 
 ## Location (phones)
 
-Unchanged: see [Native companion: data lifecycle](native-companion.md#data-lifecycle) and the
-[privacy policy](https://freeappstore.online/privacy#companion).
+See [Native companion: data lifecycle](native-companion.md#data-lifecycle) and the
+[privacy policy](https://freeappstore.online/privacy#companion). **Places** (#895), the geofences you set up for an app
+in the companion, stay on the phone and are never uploaded: see [Places](native-companion.md#places-895).
