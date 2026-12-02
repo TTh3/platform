@@ -421,6 +421,8 @@ for (const mode of ['ios', 'display-mode'] as const) {
     const address = page.getByRole('contentinfo').getByRole('link');
     await expect(address).toHaveText(new URL(page.url()).host);
     await expect(address).toHaveAttribute('target', '_blank');
+    // The app's store page, not its own address, which would stay in the installed app (#909).
+    await expect(address).toHaveAttribute('href', /^https:\/\/freeappstore\.online\/apps\/[^/]+$/);
     await expect(page.getByRole('link', { name: 'Part of FreeAppStore' })).toHaveCount(0);
     // The status bar owns the bottom safe area.
     const frame = page.getByRole('contentinfo');

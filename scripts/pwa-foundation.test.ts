@@ -15,7 +15,9 @@ it('builder foundation provides installed navigation metadata, safe areas and lo
   expect(files['web/index.html']).not.toMatch(/maximum-scale|user-scalable/);
   const css = files['web/src/index.css']!;
   expect(css).toContain('safe-area-inset-top');
-  expect(css).toContain('safe-area-inset-bottom');
+  expect(css).toContain('safe-area-inset-left');
+  // The Shell pads the bottom inset itself (status bar or frame); body must not double it (#909).
+  expect(css).not.toContain('safe-area-inset-bottom');
   expect(css).toContain('overflow-wrap: anywhere');
   expect(css).not.toMatch(/touch-action:\s*none/);
   expect(files['web/src/App.tsx']).toContain('popstate');
