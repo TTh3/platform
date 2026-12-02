@@ -3632,6 +3632,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-02T05:52:13.487Z",
       "creatorGithub": "liutkwilliam"
+    },
+    {
+      "id": "learn-asl",
+      "name": "Learn ASL",
+      "category": "Learning",
+      "icon": "🎓",
+      "iconBg": "#dbeafe",
+      "description": "Learn the alphabets of American Sign Language (ASL)",
+      "appUrl": "https://learn-asl.freeappstore.online",
+      "repo": "freeappstore-online/learn-asl",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-02T12:28:08.789Z",
+      "creatorGithub": "TTh3"
     }
   ]
 }
