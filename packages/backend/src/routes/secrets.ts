@@ -513,6 +513,10 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         }
       }
       forwardHeaders.set(...userKeyHeader(provider, plaintext));
+      // A server-to-server call with the key injected here. A forwarded Origin
+      // makes Anthropic treat it as a direct browser call and answer 401 (#911).
+      forwardHeaders.delete('origin');
+      forwardHeaders.delete('referer');
       // Anthropic rejects a request without a version, and CORS keeps the browser from sending one (#897).
       if (provider === 'anthropic' && !forwardHeaders.has('anthropic-version')) {
         forwardHeaders.set('anthropic-version', ANTHROPIC_VERSION);

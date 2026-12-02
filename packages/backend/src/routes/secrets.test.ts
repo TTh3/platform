@@ -1304,11 +1304,21 @@ describe('proxy: ANY /v1/apps/:appId/proxy/<host>/<path>', () => {
         }) as typeof fetch;
         const res = await app.request(
           `/v1/apps/weather/proxy/${host}/v1/x`,
-          { method: 'POST', headers: { Authorization: await ownerAuth('weather') } },
+          {
+            method: 'POST',
+            headers: {
+              Authorization: await ownerAuth('weather'),
+              Origin: 'https://weather.freeappstore.online',
+              Referer: 'https://weather.freeappstore.online/page',
+            },
+          },
           baseEnv(fakeDB(data)),
         );
         expect(res.status).toBe(200);
         const fwd = new Headers(captured.init?.headers);
+        // The page's origin would make Anthropic answer 401 to a server call (#911).
+        expect(fwd.get('origin')).toBeNull();
+        expect(fwd.get('referer')).toBeNull();
         const expected = header === 'authorization' ? 'Bearer user-key-1' : 'user-key-1';
         expect(fwd.get(header)).toBe(expected);
         if (header !== 'authorization') expect(fwd.get('authorization')).toBeNull();
