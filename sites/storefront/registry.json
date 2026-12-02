@@ -3616,6 +3616,22 @@
           "reason": "Send reminders before subscriptions renew or free trials end"
         }
       ]
+    },
+    {
+      "id": "counters",
+      "name": "Counters",
+      "category": "Utilities",
+      "icon": "🧰",
+      "iconBg": "#e2e8f0",
+      "description": "Tally, tasbeeh & score counters",
+      "appUrl": "https://counters.freeappstore.online",
+      "repo": "freeappstore-online/counters",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-02T05:52:13.487Z",
+      "creatorGithub": "liutkwilliam"
     }
   ]
 }
