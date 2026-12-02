@@ -3610,6 +3610,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-01T12:08:49.701Z",
       "creatorGithub": "aymanzs-3184"
+    },
+    {
+      "id": "e2e-canary-mx5jpq3oyo99",
+      "name": "E2e Canary Mx5jpq3oyo99",
+      "category": "Utilities",
+      "icon": "🧰",
+      "iconBg": "#e2e8f0",
+      "description": "Automated production platform e2e canary — auto-removed at end of run.",
+      "appUrl": "https://e2e-canary-mx5jpq3oyo99.freeappstore.online",
+      "repo": "freeappstore-online/e2e-canary-mx5jpq3oyo99",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-02T03:08:00.786Z",
+      "creatorGithub": "serge-the-dev"
     }
   ]
 }
