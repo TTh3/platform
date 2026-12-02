@@ -3609,7 +3609,13 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-01T12:08:49.701Z",
-      "creatorGithub": "aymanzs-3184"
+      "creatorGithub": "aymanzs-3184",
+      "permissions": [
+        {
+          "name": "notifications",
+          "reason": "Send reminders before subscriptions renew or free trials end"
+        }
+      ]
     }
   ]
 }
