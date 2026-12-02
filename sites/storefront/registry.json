@@ -3607,9 +3607,10 @@
       "hostedOn": "r2",
       "type": "standalone",
       "developer": "FreeAppStore",
-      "discoveryStatus": "pending",
+      "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-01T12:08:49.701Z",
-      "creatorGithub": "aymanzs-3184"
+      "creatorGithub": "aymanzs-3184",
+      "discoveryDeliveryPending": "d1741928-cbf1-4a51-96f6-1b9254957ee3"
     }
   ]
 }
