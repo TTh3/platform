@@ -3631,8 +3631,7 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-02T05:52:13.487Z",
-      "creatorGithub": "liutkwilliam",
-      "discoveryDeliveryPending": "8abe9d51-b3f6-44aa-a270-43317b65d2a4"
+      "creatorGithub": "liutkwilliam"
     },
     {
       "id": "learn-asl",
