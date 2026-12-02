@@ -861,21 +861,30 @@ export function installGuide(
  * A 16px strip (15px + its top border) at the very bottom of an installed app.
  * It keeps app content and buttons out of the curved bottom edge and the home
  * indicator, where a tap starts Siri or the swipe handler, and uses that strip
- * to show "Name · address", the address a link that opens the app in a browser
- * tab. Its size is fixed in px, so the text-size setting doesn't change it. It
+ * to show "Name · address". With `appId` the address links to the app's
+ * FreeAppStore page, which opens in the browser: a link to the app's own
+ * address would stay inside the installed app. Its size is fixed in px, so the
+ * text-size setting doesn't change it. It
  * pads for the bottom safe area itself. Renders nothing in a browser tab, where
  * the browser's own bars already take the bottom. `Shell` renders it by default
  * (`statusBar={false}` opts out).
  */
-export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
+export function StatusBar({
+  appName,
+  appId,
+}: {
+  appName?: string | undefined;
+  appId?: string | undefined;
+} = {}) {
   const standalone = useStandalone();
   if (!standalone || typeof window === 'undefined') return null;
-  const { host, origin } = window.location;
+  const { host } = window.location;
+  const addressClass = 'min-w-0 truncate text-[10px] leading-4 text-muted';
 
   return (
     <footer
       data-fas-status-bar=""
-      className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-1 overflow-hidden border-t border-line bg-panel px-2 pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
+      className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
     >
       {appName && (
         <>
@@ -883,14 +892,19 @@ export function StatusBar({ appName }: { appName?: string | undefined } = {}) {
           <span aria-hidden="true">·</span>
         </>
       )}
-      <a
-        href={`${origin}/`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="min-w-0 truncate rounded-sm text-[10px] leading-4 text-muted no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-      >
-        {host}
-      </a>
+      {appId ? (
+        <a
+          href={`https://freeappstore.online/apps/${encodeURIComponent(appId)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${host}: ${appName ?? 'this app'} on FreeAppStore`}
+          className={`${addressClass} rounded-sm no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent`}
+        >
+          {host}
+        </a>
+      ) : (
+        <span className={addressClass}>{host}</span>
+      )}
     </footer>
   );
 }

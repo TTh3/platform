@@ -121,7 +121,8 @@ export interface ShellProps {
   about?: ReactNode;
   /**
    * The 16px strip at the bottom of an installed app, and the only place the
-   * app's name shows: the name plus the app's address. It keeps buttons out of
+   * app's name shows: the name plus the app's address, a link to the app's
+   * FreeAppStore page. It keeps buttons out of
    * the curved bottom edge and home indicator. Not shown in a browser tab.
    * Default `true`.
    */
@@ -361,7 +362,7 @@ export function Shell({
               </Suspense>
             </ShellErrorBoundary>
           </main>
-          {showStatusBar && <StatusBar appName={displayAppName} />}
+          {showStatusBar && <StatusBar appName={displayAppName} appId={app.appId} />}
         </div>
       </ToastProvider>
     </SettingsContext.Provider>

@@ -493,7 +493,10 @@ describe('status bar (#718) and optional store footer (#331)', () => {
           $('main')?.parentElement?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]'),
         ).toBe(false);
         expect(bar?.querySelector('a')?.textContent).toBe(location.host);
-        expect(bar?.querySelector('a')?.getAttribute('href')).toBe(`${location.origin}/`);
+        // The app's store page, outside its scope, so it opens in the browser (#909).
+        expect(bar?.querySelector('a')?.getAttribute('href')).toBe(
+          `https://freeappstore.online/apps/${app.appId}`,
+        );
         expect(bar?.querySelector('a')?.getAttribute('target')).toBe('_blank');
         expect(bar?.querySelector('button')).toBeNull();
       }

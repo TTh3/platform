@@ -1212,7 +1212,8 @@ export default defineConfig({
     ),
     'web/src/index.css': `${APP_FILES['web/src/index.css']}
 html { overflow-wrap: anywhere; }
-body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* No bottom inset: the Shell pads the bottom itself (its status bar, or the frame). */
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 img, video, canvas { max-width: 100%; }
 `,
     'fas.json': JSON.stringify(
