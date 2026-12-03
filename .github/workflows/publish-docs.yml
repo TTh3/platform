@@ -86,7 +86,6 @@ jobs:
             - SDK: sdk.md
             - UI Components: ui.md
             - UI rules: ui-rules.md
-            - UI rules: ui-rules.md
             - Composable starter: composable-starter-contract.md
             - Starter release: starter-release.md
             - App verification: app-verification.md
