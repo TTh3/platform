@@ -864,8 +864,9 @@ export function installGuide(
  * to show "Name · address". With `appId` the address links to the app's
  * FreeAppStore page, which opens in the browser: a link to the app's own
  * address would stay inside the installed app. Its size is fixed in px, so the
- * text-size setting doesn't change it. It
- * pads for the bottom safe area itself. Renders nothing in a browser tab, where
+ * text-size setting doesn't change it. With a home indicator the strip fills the
+ * bottom safe area, text at its top, instead of adding 16px above it (#916): never
+ * taller than max(16px, safe area). Renders nothing in a browser tab, where
  * the browser's own bars already take the bottom. `Shell` renders it by default
  * (`statusBar={false}` opts out). Hidden on a touch device in landscape.
  */
@@ -879,13 +880,13 @@ export function StatusBar({
   const standalone = useStandalone();
   if (!standalone || typeof window === 'undefined') return null;
   const { host } = window.location;
-  const addressClass = 'min-w-0 truncate text-[10px] leading-4 text-muted';
+  const addressClass = 'min-w-0 truncate text-[10px] leading-[15px] text-muted';
 
   return (
     <footer
       data-fas-status-bar=""
       // Never on a touch device in landscape, where height is short (#913); CSS, so rotating needs no render.
-      className={`landscape:pointer-coarse:hidden sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted`}
+      className={`landscape:pointer-coarse:hidden sticky bottom-0 z-[40] flex h-[max(16px,env(safe-area-inset-bottom,0px))] items-start justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] text-[10px] leading-[15px] text-muted`}
     >
       {appName && (
         <>

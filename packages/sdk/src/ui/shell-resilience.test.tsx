@@ -486,9 +486,12 @@ describe('status bar (#718) and optional store footer (#331)', () => {
       } else {
         // Installed, the app's name shows only in the 16px bottom bar (#885).
         expect($('footer[data-fas-status-bar] span')?.textContent).toBe('Notes');
-        expect(bar?.classList.contains('h-[15px]')).toBe(true);
+        // 16px, or the safe area with the text at its top: never the two added together (#916).
+        expect(bar?.classList.contains('h-[max(16px,env(safe-area-inset-bottom,0px))]')).toBe(true);
+        expect(bar?.classList.contains('items-start')).toBe(true);
+        expect(bar?.classList.contains('box-content')).toBe(false);
+        expect([...(bar?.classList ?? [])].some((c) => c.startsWith('pb-'))).toBe(false);
         expect(bar?.classList.contains('text-[10px]')).toBe(true);
-        expect(bar?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]')).toBe(true);
         expect(
           $('main')?.parentElement?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]'),
         ).toBe(false);
