@@ -492,6 +492,13 @@ describe('status bar (#718) and optional store footer (#331)', () => {
         expect(
           $('main')?.parentElement?.classList.contains('pb-[env(safe-area-inset-bottom,0px)]'),
         ).toBe(false);
+        // Never on a touch device in landscape; the frame pads for the safe area there (#913).
+        expect(bar?.classList.contains('landscape:pointer-coarse:hidden')).toBe(true);
+        expect(
+          $('main')?.parentElement?.classList.contains(
+            'landscape:pointer-coarse:pb-[env(safe-area-inset-bottom,0px)]',
+          ),
+        ).toBe(true);
         expect(bar?.querySelector('a')?.textContent).toBe(location.host);
         // The app's store page, outside its scope, so it opens in the browser (#909).
         expect(bar?.querySelector('a')?.getAttribute('href')).toBe(

@@ -265,9 +265,9 @@ export function Shell({
   return (
     <SettingsContext.Provider value={{ appId: app.appId, settings: settings ?? [] }}>
       <ToastProvider>
-        {/* The status bar pads for the bottom safe area itself. */}
+        {/* The status bar pads for the bottom safe area itself; where it is hidden (touch landscape, #913) the frame does. */}
         <div
-          className={`min-h-[100dvh] flex flex-col${showStatusBar ? '' : ' pb-[env(safe-area-inset-bottom,0px)]'}`}
+          className={`min-h-[100dvh] flex flex-col ${showStatusBar ? 'landscape:pointer-coarse:pb-[env(safe-area-inset-bottom,0px)]' : 'pb-[env(safe-area-inset-bottom,0px)]'}`}
         >
           <SkipLink mainRef={mainRef} />
           {/* Fixed px chrome: 44px targets + 2px padding + border = 49px at every text size (#908). */}

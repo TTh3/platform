@@ -867,7 +867,7 @@ export function installGuide(
  * text-size setting doesn't change it. It
  * pads for the bottom safe area itself. Renders nothing in a browser tab, where
  * the browser's own bars already take the bottom. `Shell` renders it by default
- * (`statusBar={false}` opts out).
+ * (`statusBar={false}` opts out). Hidden on a touch device in landscape.
  */
 export function StatusBar({
   appName,
@@ -884,7 +884,8 @@ export function StatusBar({
   return (
     <footer
       data-fas-status-bar=""
-      className="sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted"
+      // Never on a touch device in landscape, where height is short (#913); CSS, so rotating needs no render.
+      className={`landscape:pointer-coarse:hidden sticky bottom-0 z-[40] box-content flex h-[15px] items-center justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] pb-[env(safe-area-inset-bottom,0px)] text-[10px] leading-4 text-muted`}
     >
       {appName && (
         <>

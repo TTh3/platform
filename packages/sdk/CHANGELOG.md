@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `StatusBar` never shows on a touch device in landscape (platform#913), where the screen is short; the Shell frame pads for the bottom safe area there instead. Desktop windows keep it.
 - `StatusBar` takes `appId` (Shell passes it) and links the address to the app's FreeAppStore page, which opens in the browser (platform#909). The old link to the app's own address stayed inside the installed app, so a tap did nothing. Fresh starters no longer pad `body` by the bottom safe area, which the Shell already pads.
 - Shell topbar is a fixed 49px at every text size (platform#908): 44px targets with 2px vertical / 8px horizontal padding and px label sizes, in place of rem padding that made it 61px at default and up to 164px at Huge. The phone menu drawer opens right under it.
 - `StatusBar` shows only in an installed app (platform#904): the app's name and address in a fixed 16px strip that keeps buttons out of the curved bottom edge and home indicator. A browser tab has no bar and the Shell frame pads for the safe area itself. Settings → Install now always shows: in a browser tab, the install steps for this device (plus **Install app** when the browser offers a prompt) and a link to freeappstore.online/install; installed, "Installed on this device." Both link to freeappstore.online/your-data.
