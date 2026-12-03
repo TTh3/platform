@@ -272,7 +272,7 @@ Apps and games published on every store are mobile-first PWAs. On a phone:
 - **Content first.** No big marketing-style screen heading or hero intro; content starts right under
   the top bar. Keep the screen's `h1` for screen readers and focus, visually hidden.
 
-FAS details and example: [`docs/ui.md`](https://github.com/freeappstore-online/platform/blob/main/docs/ui.md#phones-one-top-bar-content-first).
+FAS details and example: [`docs/ui.md`](https://github.com/freeappstore-online/platform/blob/main/docs/ui.md#phones-top-bar-bottom-tabs-content-first).
 `fas screencheck` warns about a row of controls under the topbar and a first heading over 28px.
 
 ## 6. Tailwind 4 token mapping

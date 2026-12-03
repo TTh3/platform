@@ -1,7 +1,7 @@
 # UI Components
 
-> Building or fixing a screen? Start with the twelve [UI rules](ui-rules.md): each one
-> comes from a bug that shipped in real apps.
+> Building or fixing a screen? Start with the [UI rules](ui-rules.md): short rules, each with
+> why and how to verify it.
 
 See [DESIGN-SYSTEM.md](https://github.com/freeappstore-online/platform/blob/main/DESIGN-SYSTEM.md) for the storefront styling and surface
 contract, including opaque floating UI and opt-in glass.
@@ -150,7 +150,7 @@ controls as `children`. Apps that use accounts add `signIn`; features that need 
   navigation landmark, keyboard access, and visible focus.
 - **Give each screen one `<h1>`.** `<PageHeader title description? actions? />`
   renders it, and it is where focus lands after navigation. On phones keep it plain
-  or visually hidden (see [Phones](#phones-one-top-bar-content-first)).
+  or visually hidden (see [Phones](#phones-top-bar-bottom-tabs-content-first)).
 - **Raise feedback with `useToast`.** `Shell` provides it. A custom frame mounts `ToastProvider`.
 
 ```tsx
@@ -187,17 +187,23 @@ custom layouts. A sidebar, bottom nav, or focused canvas should compose the
 exported providers instead of patching Shell's DOM. See
 [Migrating from DOM overrides](#migrating-from-dom-overrides).
 
-### Phones: one top bar, content first
+### Phones: top bar, bottom tabs, content first
 
 Apps are mobile-first PWAs. On a phone:
 
-- **One top bar.** The Shell topbar is the only bar at the top. Screen tabs and
-  screen actions (new, import, edit, export, back) go into it through `nav`,
-  `renderNav` or `headerActions`, as icon buttons with an `aria-label` and a 44px
-  target. No second toolbar, tab row or logo strip under it, no app name or logo
-  repeated in the page, no per-screen action bar above the content. When space is
-  short, tabs and actions win over the app name: an older frame that still shows the
-  name in the topbar hides it on phones.
+- **One top bar.** The Shell topbar is the only bar at the top. Screen actions
+  (new, import, edit, export, back) go into it through `headerActions`, as icon
+  buttons with an `aria-label` and a 44px target. No second toolbar, tab row or
+  logo strip under it, no app name or logo repeated in the page, no per-screen
+  action bar above the content. The bar keeps a fixed height at every text size.
+- **Tabs at the bottom, opt in.** For three to five primary screens set
+  `navPlacement="bottom"` on `Shell`: below 640px wide the same `nav` renders as a
+  fixed bottom tab bar (icon over a label; the label may grow with the text size up
+  to a cap), the top bar keeps the title area and actions, and the status bar is not
+  rendered because the tab bar owns the bottom safe area. On a touch phone in
+  landscape it stays at the bottom, icon only. From 640px wide, and by default,
+  tabs stay in the top bar. With the default (`navPlacement="top"`) on a phone,
+  tabs and actions win over the app name when space is short.
 - **Detail screens** put back, the title and that screen's actions in the topbar. A
   component deeper in the tree can render its actions into a header slot with
   `createPortal`. A media-player-style bottom transport on a playing screen is fine.

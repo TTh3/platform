@@ -178,23 +178,24 @@ it('uses this scaffold id for synthetic authenticated SDK requests', async () =>
 
 This source is app-owned after scaffolding. Keep existing screens, layouts and data.
 The SDK Shell is the supported default; a custom accessible frame is supported.
-Navigate with the Shell topbar: one icon + word NavItem per primary screen.
-The app's name shows only in the 16px bottom bar, never in the topbar.
-Mobile-first: the topbar is the only bar at the top. Put screen tabs and actions
-(new, edit, export, back) in Shell headerActions as 44px icon buttons with aria-label,
-sized in px (never rem) so the text size setting never thickens the topbar;
-no second row, logo strip or action bar under it. Content starts right under the
-topbar: no big decorative screen title; keep a visually hidden h1.
+Navigate with the Shell nav: one icon + word NavItem per primary screen. For 3-5
+primary screens set Shell navPlacement="bottom": phones get a bottom tab bar, the
+topbar keeps the title and actions. The app's name shows only in the 16px bottom bar.
+Mobile-first: the topbar is the only bar at the top. Put screen actions (new, edit,
+export, back) in Shell headerActions as 44px icon buttons with aria-label; don't
+resize or override the frame. No second row, logo strip or action bar under it.
+Content starts right under the topbar: no big decorative screen title; keep a
+visually hidden h1.
 Apps are account-less by default: the topbar shows only a settings icon that opens
 Settings (your preferences, Appearance, Install, About). Declare preferences with
 Shell's settings prop and read them with useSetting(key); they are saved on the device.
 Add signIn to Shell only when a feature needs an account: it adds Settings > Account.
 Keep a reachable Settings page, shared theme/text preferences,
 keyboard navigation, visible focus, loading/error feedback and page zoom.
-Follow the UI rules (docs/ui-rules.md). The ones most often broken: bars and
-controls in px, content follows the text size; no sideways scroll from 320px at
-Huge text; a bottom bar pads the safe area once and content scrolls clear of it;
-every control is a 44px target; inputs use a 16px font. Run fas screencheck.
+Follow the UI rules (docs/ui-rules.md). The ones most often broken: no sideways
+scroll from 320px at Huge text; dvh/svh, never 100vh; a bottom bar pads the safe area
+once and content scrolls clear of it; touch targets 44px (24px minimum with a mouse);
+inputs use a 16px font; the keyboard never hides the focused field. Run fas screencheck.
 Public screens stay public; gate private features at their data boundary.
 Share the existing SDK/Auth instance with Shell, Settings and connected features.
 

@@ -38,8 +38,8 @@ Exercise one representative flow with synthetic data:
 8. Check the [UI rules](ui-rules.md) and run `fas screencheck`. At 320px and enlarged text, inspect actual controls, not only scrollWidth. Cropped
    inputs, overlapping actions and focus loss can all occur without horizontal overflow.
 9. At 390px wide, check every screen, including detail screens, against the
-   [one-top-bar rule](ui.md#phones-one-top-bar-content-first): exactly one bar at the
-   top; no logo or title strip, tab row or action row under it; the first content is
+   [phone navigation rule](ui.md#phones-top-bar-bottom-tabs-content-first): exactly one bar at the
+   top (plus the bottom tab bar if the app opts in, with no status bar under it); no logo or title strip, tab row or action row under it; the first content is
    visible without scrolling past a big decorative heading. `fas screencheck` warns
    about the first screen only.
 

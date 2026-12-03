@@ -455,7 +455,7 @@ function renderMobileWarnings(results: MeasureResult[]): void {
   const isTTY = Boolean(process.stdout.isTTY) && process.env.NO_COLOR !== '1';
   const warn = (s: string) => (isTTY ? `\x1b[33m${s}\x1b[39m` : s);
   process.stdout.write(
-    `\n${warn('⚠')} Mobile layout (warnings, see https://docs.freeappstore.online/ui/#phones-one-top-bar-content-first):\n`,
+    `\n${warn('⚠')} Mobile layout (warnings, see https://docs.freeappstore.online/ui/#phones-top-bar-bottom-tabs-content-first):\n`,
   );
   for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
 }

@@ -1,7 +1,7 @@
 /**
  * Mobile-first layout check (#902): on a phone the app's top bar is the only
  * bar at the top, and content starts under it without a big decorative
- * heading (docs/ui.md, "Phones: one top bar, content first").
+ * heading (docs/ui.md, "Phones: top bar, bottom tabs, content first").
  *
  * Run it in the page at a phone width. It is a heuristic that reports
  * warnings, not failures. `fas screencheck` sends this function's source to

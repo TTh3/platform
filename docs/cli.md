@@ -228,7 +228,7 @@ fas screencheck --url https://my-app.freeappstore.online
 ```
 
 At portrait phone sizes it also warns, without failing the run, about the
-[one-top-bar rule](ui.md#phones-one-top-bar-content-first): a row of two or more
+[phone navigation rule](ui.md#phones-top-bar-bottom-tabs-content-first): a row of two or more
 controls, or the app's name, in a strip starting within 24px under the top
 `header`, and a first visible `h1`/`h2` in `main` over 28px. It checks the first
 screen only; detail screens need a manual look at 390px.
