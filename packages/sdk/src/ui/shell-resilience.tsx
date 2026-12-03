@@ -168,7 +168,14 @@ function ToastItem({ toast, onDismiss }: { toast: QueuedToast; onDismiss: (id: n
  * arrives (a live region created together with its first message is often not
  * announced). Items have no live role.
  */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({
+  children,
+  aboveBottomNav = false,
+}: {
+  children: ReactNode;
+  /** Sit above the Shell's bottom tab bar (49px plus the bottom safe area). */
+  aboveBottomNav?: boolean;
+}) {
   const [toasts, setToasts] = useState<QueuedToast[]>([]);
   const nextId = useRef(1);
 
@@ -195,7 +202,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="fas-toast-region pointer-events-none fixed bottom-5 left-1/2 z-[1100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2"
+        className={`fas-toast-region pointer-events-none fixed ${aboveBottomNav ? 'bottom-[calc(69px+env(safe-area-inset-bottom,0px))]' : 'bottom-5'} left-1/2 z-[1100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2`}
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />

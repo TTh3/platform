@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shell `navPlacement="bottom"` (platform#924): opt-in bottom tab bar on phones (below 640px) for 3 to 5 primary screens. The same `<nav aria-label="Main" data-fas-bottom-nav>`, fixed, icon over label, 49px plus the bottom safe area (icon-only 44px on a touch device in landscape). While it shows, the status bar is not rendered, `main` reserves its height and toasts sit above it. `NavBar` takes `placement`. Nav labels use `clamp(11px, 0.6875rem, 14px)`: they grow with the text size to a cap, and bar heights never change. The topbar, `main` and the status bar pad `env(safe-area-inset-left/right)` for a notch in landscape.
 - `StatusBar` is never taller than max(16px, the bottom safe area) (platform#916): with a home indicator the strip fills the safe area, text at its top, instead of adding 16px above it (about 50px on a Face ID iPhone, now about 34px).
 - Nothing in the Shell topbar scales with the text size any more (platform#915): the text-size and theme toggles are 44px with a 13px label (they were `h-9`/`0.85rem`, about 63px at Huge, which thickened the 49px bar), and the nav list's gap and drawer are px.
 - `StatusBar` never shows on a touch device in landscape (platform#913), where the screen is short; the Shell frame pads for the bottom safe area there instead. Desktop windows keep it.

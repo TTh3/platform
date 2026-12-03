@@ -36,6 +36,29 @@ export interface NavBarProps {
    * click. Without it the items are ordinary links.
    */
   onNavigate?: (href: string) => void;
+  /**
+   * `'bottom'` renders a fixed bottom tab bar (icon over label, 49px plus the
+   * bottom safe area; icon-only 44px on a touch device in landscape) instead of
+   * the topbar nav. Shell uses it below 640px for `navPlacement="bottom"`.
+   */
+  placement?: 'top' | 'bottom';
+}
+
+/** True below 640px wide (Tailwind's `sm`), following resizes and rotation. */
+export function usePhoneWidth(): boolean {
+  const query = '(max-width: 639.98px)';
+  const [phone, setPhone] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(query);
+    const check = () => setPhone(mq.matches);
+    check();
+    mq.addEventListener('change', check);
+    return () => mq.removeEventListener('change', check);
+  }, []);
+  return phone;
 }
 
 /** The browser's current URL path, query and hash, following back/forward. `initial` wins when given. */
@@ -83,7 +106,7 @@ export function activeHref(items: NavItem[], path: string): string | null {
  * or a click outside closes it, Escape returns focus). Renders nothing when
  * there are no items.
  */
-export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
+export function NavBar({ items, currentPath, onNavigate, placement = 'top' }: NavBarProps) {
   const [location, setLocation] = useCurrentLocation(currentPath);
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -131,6 +154,34 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
     if (currentPath === undefined) setLocation(routeHref(destination));
   };
 
+  if (placement === 'bottom') {
+    return (
+      <nav
+        aria-label="Main"
+        data-fas-bottom-nav=""
+        className="fas-nav fas-nav--bottom fixed inset-x-0 bottom-0 z-[40] border-t border-line bg-panel py-[2px] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] landscape:pointer-coarse:py-0 landscape:pointer-coarse:pb-[env(safe-area-inset-bottom,0px)]"
+      >
+        <ul className="fas-nav__list m-0 flex list-none items-center gap-[4px] p-0 px-[4px]">
+          {items.map((item) => (
+            <li key={item.href} className="min-w-0 flex-1">
+              <a
+                href={item.href}
+                aria-current={item.href === current ? 'page' : undefined}
+                className="fas-nav__link flex h-[44px] min-w-[44px] flex-col items-center justify-center gap-[2px] rounded-sm px-[4px] text-[length:clamp(11px,0.6875rem,14px)] leading-[16px] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                onClick={(e) => follow(e, item.href)}
+              >
+                {item.icon}
+                <span className="max-w-full truncate landscape:pointer-coarse:sr-only">
+                  {item.label}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    );
+  }
+
   return inline ? (
     <nav
       aria-label="Main"
@@ -142,7 +193,7 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
             <a
               href={item.href}
               aria-current={item.href === current ? 'page' : undefined}
-              className="fas-nav__link flex h-[44px] flex-col items-center justify-center gap-[2px] rounded-sm px-[8px] text-[11px] leading-[13px] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:flex-row sm:gap-[6px] sm:whitespace-nowrap sm:px-[12px] sm:text-[14px] sm:leading-[20px]"
+              className="fas-nav__link flex h-[44px] flex-col items-center justify-center gap-[2px] rounded-sm px-[8px] text-[length:clamp(11px,0.6875rem,14px)] leading-[16px] font-semibold text-muted no-underline hover:bg-line hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 sm:flex-row sm:gap-[6px] sm:whitespace-nowrap sm:px-[12px] sm:text-[14px] sm:leading-[20px]"
               onClick={(e) => follow(e, item.href)}
             >
               {item.icon}

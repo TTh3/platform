@@ -152,7 +152,77 @@ describe('Shell navigation (#88)', () => {
         c,
       ),
     );
-    expect(rem).toEqual([]);
+    // Tab labels may grow with the text size up to a cap: exactly this clamp (#924).
+    expect(rem.filter((c) => c !== 'text-[length:clamp(11px,0.6875rem,14px)]')).toEqual([]);
+  });
+
+  describe('navPlacement="bottom" (#924)', () => {
+    const withIcons = ITEMS.map((item) => ({ ...item, icon: <svg aria-hidden="true" /> }));
+    const phone = (matches: boolean) =>
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query) =>
+          ({
+            matches: matches && query === '(max-width: 639.98px)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    const shell = (props: Record<string, unknown> = {}) => (
+      <Shell app={fakeApp()} appName="Notes" nav={withIcons} navPlacement="bottom" {...props}>
+        <p>content</p>
+      </Shell>
+    );
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('below 640px the one Main nav is a fixed bottom bar outside the header, with aria-current', async () => {
+      phone(true);
+      await mount(shell());
+      expect(navs()).toHaveLength(1);
+      const nav = container.querySelector('nav[aria-label="Main"][data-fas-bottom-nav]')!;
+      expect(nav).not.toBeNull();
+      expect(container.querySelector('header nav')).toBeNull();
+      expect(nav.classList.contains('fixed')).toBe(true);
+      expect(nav.querySelectorAll('a')).toHaveLength(3);
+      expect(link('Home').getAttribute('aria-current')).toBe('page');
+      // Own safe areas, and the frame reserves the bar's height.
+      expect(nav.classList.contains('pb-[env(safe-area-inset-bottom,0px)]')).toBe(true);
+      expect(container.querySelector('main')?.parentElement?.className).toContain(
+        'pb-[calc(49px+env(safe-area-inset-bottom,0px))]',
+      );
+      expect(container.querySelector('.fas-toast-region')?.className).toContain(
+        'bottom-[calc(69px+env(safe-area-inset-bottom,0px))]',
+      );
+    });
+
+    it('does not render the status bar while the bottom bar shows', async () => {
+      phone(true);
+      await mount(shell({ statusBar: true }));
+      expect(container.querySelector('footer[data-fas-status-bar]')).toBeNull();
+    });
+
+    it('from 640px up the nav stays in the topbar', async () => {
+      phone(false);
+      await mount(shell());
+      expect(container.querySelector('header nav[aria-label="Main"]')).not.toBeNull();
+      expect(container.querySelector('[data-fas-bottom-nav]')).toBeNull();
+    });
+
+    it('is opt-in: the default keeps the nav in the topbar on a phone', async () => {
+      phone(true);
+      await mount(shell({ navPlacement: undefined }));
+      expect(container.querySelector('[data-fas-bottom-nav]')).toBeNull();
+      expect(container.querySelector('header nav[aria-label="Main"]')).not.toBeNull();
+    });
+
+    it('sizes nothing in the bar in rem except the label clamp', async () => {
+      phone(true);
+      await mount(shell());
+      const nav = container.querySelector('nav')!;
+      const classes = [nav, ...nav.querySelectorAll('*')].flatMap((el) => [...el.classList]);
+      const rem = classes.filter((c) => /rem/.test(c));
+      expect([...new Set(rem)]).toEqual(['text-[length:clamp(11px,0.6875rem,14px)]']);
+    });
   });
 
   it('REGRESSION: the default Shell renders a <nav aria-label="Main"> in its topbar when nav items are supplied', async () => {

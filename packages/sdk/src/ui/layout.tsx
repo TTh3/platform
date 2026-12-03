@@ -9,7 +9,7 @@ import { useAuth } from '../hooks.js';
 import type { FreeAppStore } from '../index.js';
 import { Spinner, StatusBar, useStandalone } from './components.js';
 import { TextSizeToggle, ThemeToggle } from './core.js';
-import { activeHref, NavBar, type NavItem } from './navbar.js';
+import { activeHref, NavBar, type NavItem, usePhoneWidth } from './navbar.js';
 import {
   canFollowLink,
   isLocalRoute,
@@ -66,6 +66,15 @@ export interface ShellProps {
   nav?: NavItem[];
   /** Replace the built-in NavBar (still placed in the topbar) with your own. */
   renderNav?: (ctx: ShellNavContext) => ReactNode;
+  /**
+   * Where the built-in `nav` shows on a phone. `'top'` (default): in the topbar.
+   * `'bottom'`: below 640px wide the same `<nav aria-label="Main"
+   * data-fas-bottom-nav>` is a fixed bottom tab bar (icon over label, 49px plus
+   * the bottom safe area; icon-only 44px on a touch device in landscape) and the
+   * status bar is not rendered. Use it for 3 to 5 primary screens, each with an
+   * icon. From 640px up, and with `renderNav`, the nav stays in the topbar.
+   */
+  navPlacement?: 'top' | 'bottom';
   /**
    * Header control slot. Rendered in the topbar beside the settings icon,
    * inside `[data-fas-header-actions]`. Put app buttons here instead of
@@ -145,6 +154,7 @@ export function Shell({
   appName,
   nav,
   renderNav,
+  navPlacement = 'top',
   headerActions,
   onNavigate,
   profileHref,
@@ -159,7 +169,10 @@ export function Shell({
   about,
 }: ShellProps) {
   const { user, loading } = useAuth(app);
-  const showStatusBar = useStandalone() && statusBar;
+  const phone = usePhoneWidth();
+  // The bottom tab bar owns the bottom safe area, so the status bar is not rendered with it.
+  const bottomNav = navPlacement === 'bottom' && !renderNav && !!nav?.length && phone;
+  const showStatusBar = useStandalone() && statusBar && !bottomNav;
   const [currentLocation, setCurrentLocation] = useCurrentLocation();
   const currentPath = routeUrl(currentLocation)?.pathname ?? '/';
   const mainRef = useRef<HTMLElement>(null);
@@ -251,6 +264,7 @@ export function Shell({
         items={navItems}
         currentPath={currentLocation}
         {...(navigate ? { onNavigate: navigate } : {})}
+        {...(bottomNav ? { placement: 'bottom' as const } : {})}
       />
     );
 
@@ -264,15 +278,15 @@ export function Shell({
 
   return (
     <SettingsContext.Provider value={{ appId: app.appId, settings: settings ?? [] }}>
-      <ToastProvider>
-        {/* The status bar pads for the bottom safe area itself; where it is hidden (touch landscape, #913) the frame does. */}
+      <ToastProvider aboveBottomNav={bottomNav}>
+        {/* The status bar pads for the bottom safe area itself; where it is hidden (touch landscape, #913) the frame does. The bottom tab bar pads it too, and the frame reserves the bar's height (#924). */}
         <div
-          className={`min-h-[100dvh] flex flex-col ${showStatusBar ? 'landscape:pointer-coarse:pb-[env(safe-area-inset-bottom,0px)]' : 'pb-[env(safe-area-inset-bottom,0px)]'}`}
+          className={`min-h-[100dvh] flex flex-col ${bottomNav ? 'pb-[calc(49px+env(safe-area-inset-bottom,0px))] landscape:pointer-coarse:pb-[calc(45px+env(safe-area-inset-bottom,0px))]' : showStatusBar ? 'landscape:pointer-coarse:pb-[env(safe-area-inset-bottom,0px)]' : 'pb-[env(safe-area-inset-bottom,0px)]'}`}
         >
           <SkipLink mainRef={mainRef} />
           {/* Fixed px chrome: 44px targets + 2px padding + border = 49px at every text size (#908). */}
-          <header className="flex flex-wrap items-center justify-between gap-[8px] px-[8px] py-[2px] border-b border-line bg-panel sticky top-0 z-[50]">
-            {navNode}
+          <header className="flex flex-wrap items-center justify-between gap-[8px] pl-[max(8px,env(safe-area-inset-left,0px))] pr-[max(8px,env(safe-area-inset-right,0px))] py-[2px] border-b border-line bg-panel sticky top-0 z-[50]">
+            {bottomNav ? null : navNode}
             <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-[8px] [&>button]:min-h-[44px] [&>button]:min-w-[44px]">
               {/* Built-in Profile owns appearance settings. Custom profile routes retain header access. */}
               {profileHref && headerAppearance && <TextSizeToggle />}
@@ -334,7 +348,12 @@ export function Shell({
             </div>
           </header>
           <OfflineBanner />
-          <main id="main" ref={mainRef} tabIndex={-1} className="fas-main flex-1 flex flex-col">
+          <main
+            id="main"
+            ref={mainRef}
+            tabIndex={-1}
+            className="fas-main flex-1 flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
+          >
             <ShellErrorBoundary app={app} renderError={renderError} resetKey={currentLocation}>
               <Suspense fallback={loadingNode}>
                 {builtInProfile ? (
@@ -362,6 +381,7 @@ export function Shell({
               </Suspense>
             </ShellErrorBoundary>
           </main>
+          {bottomNav ? navNode : null}
           {showStatusBar && <StatusBar appName={displayAppName} appId={app.appId} />}
         </div>
       </ToastProvider>

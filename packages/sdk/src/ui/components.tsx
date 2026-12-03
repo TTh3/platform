@@ -886,7 +886,7 @@ export function StatusBar({
     <footer
       data-fas-status-bar=""
       // Never on a touch device in landscape, where height is short (#913); CSS, so rotating needs no render.
-      className={`landscape:pointer-coarse:hidden sticky bottom-0 z-[40] flex h-[max(16px,env(safe-area-inset-bottom,0px))] items-start justify-center gap-[4px] overflow-hidden border-t border-line bg-panel px-[8px] text-[10px] leading-[15px] text-muted`}
+      className={`landscape:pointer-coarse:hidden sticky bottom-0 z-[40] flex h-[max(16px,env(safe-area-inset-bottom,0px))] items-start justify-center gap-[4px] overflow-hidden border-t border-line bg-panel pl-[max(8px,env(safe-area-inset-left,0px))] pr-[max(8px,env(safe-area-inset-right,0px))] text-[10px] leading-[15px] text-muted`}
     >
       {appName && (
         <>
