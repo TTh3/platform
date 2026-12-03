@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkCommand } from './check.js';
 
 vi.mock('@freeappstore/compliance', () => ({ runChecks: vi.fn() }));
+vi.mock('../lib/version-check.js', () => ({ fetchLatestVersion: vi.fn(async () => '0.21.3') }));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -17,7 +18,7 @@ describe('fas check --json', () => {
       vi.mocked(runChecks).mockResolvedValue(results);
       const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       await checkCommand.parseAsync(['--dir', 'fixture', '--json'], { from: 'user' });
-      expect(runChecks).toHaveBeenCalledWith('fixture');
+      expect(runChecks).toHaveBeenCalledWith('fixture', { latestSdkVersion: '0.21.3' });
       expect(JSON.parse(String(write.mock.calls[0]?.[0]))).toEqual(results);
       expect(process.exitCode ?? 0).toBe(status === 'fail' ? 1 : 0);
     },

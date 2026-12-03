@@ -20,7 +20,7 @@ Fresh app scaffolds include the versioned `pwa` capability. Existing apps can us
 | `fas login` | Sign in with GitHub (device-flow auth) |
 | `fas logout` | Clear cached session |
 | `fas whoami` | Print current GitHub login |
-| `fas doctor` | App health and verification status; `--offline`, `--json`, `--verify`, `--artifact` |
+| `fas doctor` | App health and verification status; `--offline`, `--json`, `--verify`, `--artifact`, `--refresh-guidance [--dry-run]` |
 | `fas init <id>` | Scaffold a new app from a template |
 | `fas add <capability...>` | Add bundled first-party capabilities without overwriting edits (see [below](#optional-first-party-capabilities)) |
 | `fas check` | Run compliance checks |
@@ -359,7 +359,7 @@ browser decoding or real home-screen installation checks.
 Stages not executed remain `not-run`; absent scripts are `not-configured`. Browser
 QA, push and live deployment are never inferred from a successful build. Run your
 app's browser tests or follow the [practical review guide](app-verification.md).
-Doctor performs no fixes, installs, upgrades, sign-in, publishing or deployment.
+Apart from `--refresh-guidance`, doctor performs no fixes, installs, upgrades, sign-in, publishing or deployment.
 App script output is not included in reports; run the failed command locally for
 detailed compiler/test output.
 
@@ -368,3 +368,18 @@ Generated app deployment workflows run configured typecheck and test scripts bef
 building, validating output, retaining a dependency lock or uploading. Missing
 scripts are allowed; a configured failing test stops deployment. Browser-test
 frameworks remain app-owned and optional.
+
+### Keeping an app current
+
+`fas check` warns ("SDK is current") when the app's `@freeappstore/sdk` range (`web/package.json`,
+else `package.json`) does not admit the latest published version. A 0.x caret never crosses a
+minor: `^0.20.0` stays on 0.20 and will not pick up 0.21. Update with
+`pnpm up @freeappstore/sdk@latest`. The check needs the npm registry and is skipped with a note
+when offline. It is warn-only.
+
+`fas doctor --refresh-guidance` replaces the platform-owned starter block of the app's `CLAUDE.md`
+(the `# Editable FreeAppStore starter` heading and the text from "This source is app-owned after
+scaffolding." to its last guide link) with the current starter text. Lines you added before the
+heading, between the heading and the block, or after the block are kept. It prints a diff of what
+changed; add `--dry-run` to print it without writing. If no starter block is found it says so and
+changes nothing.

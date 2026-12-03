@@ -30,6 +30,7 @@ import { checkPermissions } from './checks/permissions.js';
 import { checkMaskableIcon } from './checks/pwa-maskable-icon.js';
 import { checkPwaMeta } from './checks/pwa-meta.js';
 import { checkPwaOffline } from './checks/pwa-offline.js';
+import { checkSdkCurrent } from './checks/sdk-current.js';
 import { checkSdkUiStyles } from './checks/sdk-ui-styles.js';
 import { checkStoreLink } from './checks/store-link.js';
 import { checkTextSelectable } from './checks/text-selectable.js';
@@ -87,6 +88,7 @@ export {
   checkPermissions,
   checkPwaMeta,
   checkPwaOffline,
+  checkSdkCurrent,
   checkSdkUiStyles,
   checkStoreLink,
   checkTextSelectable,
@@ -107,15 +109,27 @@ export {
  * abstraction, so rules stay in one place. Results are returned in a
  * stable order so callers can render predictable output.
  */
-export async function runChecks(repoDir: string): Promise<CheckResult[]> {
-  return runChecksOn(fsFileSource(repoDir));
+export interface RunChecksOptions {
+  /** Latest published @freeappstore/sdk version; null = lookup failed (offline). Omit to skip the freshness check. */
+  latestSdkVersion?: string | null;
+}
+
+export async function runChecks(
+  repoDir: string,
+  options: RunChecksOptions = {},
+): Promise<CheckResult[]> {
+  return runChecksOn(fsFileSource(repoDir), options);
 }
 
 export async function runChecksFromFiles(files: Map<string, string>): Promise<CheckResult[]> {
   return runChecksOn(mapFileSource(files));
 }
 
-async function runChecksOn(source: FileSource): Promise<CheckResult[]> {
+async function runChecksOn(
+  source: FileSource,
+  options: RunChecksOptions = {},
+): Promise<CheckResult[]> {
+  const latest = options.latestSdkVersion;
   return Promise.all([
     checkLicenseMit(source),
     checkNoCommittedArtifacts(source),
@@ -145,5 +159,6 @@ async function runChecksOn(source: FileSource): Promise<CheckResult[]> {
     checkOpaqueSurface(source),
     checkBundleSize(source),
     checkClaudeMdSlim(source),
+    ...(latest === undefined ? [] : [checkSdkCurrent(source, latest)]),
   ]);
 }

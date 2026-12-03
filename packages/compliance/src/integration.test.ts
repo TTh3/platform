@@ -197,6 +197,15 @@ describe('FileSource parity (fs vs map)', () => {
   });
 });
 
+describe('latestSdkVersion option', () => {
+  it('adds the SDK freshness check only when supplied', async () => {
+    const without = await runChecks(PASSING_APP);
+    const withLatest = await runChecks(PASSING_APP, { latestSdkVersion: null });
+    expect(without.map((r) => r.name)).not.toContain('SDK is current');
+    expect(withLatest.map((r) => r.name)).toContain('SDK is current');
+  });
+});
+
 describe('coverage guard', () => {
   /**
    * Adding a new `check*` export and forgetting to wire it into
@@ -210,6 +219,8 @@ describe('coverage guard', () => {
       // Live-audit checks (`check*Live`) live in a separate runner;
       // exclude them from the source-side guard.
       .filter(([k]) => !k.endsWith('Live'))
+      // Needs the npm registry: only runs when the caller passes latestSdkVersion.
+      .filter(([k]) => k !== 'checkSdkCurrent')
       .map(([k]) => k);
 
     const results = await runChecksFromFiles(new Map());

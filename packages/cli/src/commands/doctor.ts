@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { refreshGuidance } from '../lib/guidance-refresh.js';
 import { dim, green, red, yellow } from '../lib/style.js';
 import { appDoctor } from '../one-shot/app-doctor.js';
 import type { CheckResult } from '../one-shot/doctor.js';
@@ -21,13 +22,34 @@ export const doctorCommand = new Command('doctor')
   .option('--json', 'Output a structured report')
   .option('--verify', 'Explicitly execute app-owned typecheck, test and selected build commands')
   .option('--artifact', 'Inspect declared built output and icon assets statically')
+  .option(
+    '--refresh-guidance',
+    'Replace the starter guidance block in CLAUDE.md with the current text (keeps app-specific lines)',
+  )
+  .option('--dry-run', 'With --refresh-guidance: show the diff without writing')
   .action(
     async (options: {
+      refreshGuidance?: boolean;
+      dryRun?: boolean;
       offline?: boolean;
       json?: boolean;
       verify?: boolean;
       artifact?: boolean;
     }) => {
+      if (options.refreshGuidance) {
+        const r = await refreshGuidance(process.cwd(), options);
+        const message = {
+          'no-file': 'No CLAUDE.md here; nothing changed.',
+          'no-block': 'No starter guidance block found in CLAUDE.md; nothing changed.',
+          current: 'CLAUDE.md guidance is already current.',
+          updated: options.dryRun
+            ? 'Dry run: CLAUDE.md would change as follows.'
+            : 'Updated the starter guidance block in CLAUDE.md.',
+        }[r.status];
+        process.stdout.write(`${message}\n`);
+        if (r.status === 'updated') process.stdout.write(`${r.diff}\n`);
+        return;
+      }
       const report = await appDoctor(options);
       if (options.json) {
         process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

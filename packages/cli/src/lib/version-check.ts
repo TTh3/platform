@@ -79,11 +79,11 @@ async function writeCache(entry: CachedCheck): Promise<void> {
  * Uses a short timeout so it never meaningfully delays the CLI.
  */
 /** Exported for tests. Callers on the CLI hot path use backgroundVersionCheck. */
-export async function fetchLatestVersion(): Promise<string | null> {
+export async function fetchLatestVersion(url = REGISTRY_URL): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3_000);
   try {
-    const res = await fetch(REGISTRY_URL, {
+    const res = await fetch(url, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });

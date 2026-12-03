@@ -1,6 +1,7 @@
 import { type CheckResult, runChecks } from '@freeappstore/compliance';
 import { Command } from 'commander';
 import { bold, dim, green, red, yellow } from '../lib/style.js';
+import { fetchLatestVersion } from '../lib/version-check.js';
 
 const ICON: Record<CheckResult['status'], string> = {
   pass: '✓',
@@ -60,7 +61,10 @@ export const checkCommand = new Command('check')
   .option('--dir <path>', 'Directory to check', process.cwd())
   .option('--json', 'Print machine-readable compliance results')
   .action(async (opts: { dir: string; json?: boolean }) => {
-    const results = await runChecks(opts.dir);
+    const latestSdkVersion = await fetchLatestVersion(
+      'https://registry.npmjs.org/@freeappstore/sdk/latest',
+    );
+    const results = await runChecks(opts.dir, { latestSdkVersion });
     if (opts.json) {
       process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
       if (results.some((result) => result.status === 'fail')) process.exitCode = 1;
