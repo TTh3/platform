@@ -183,7 +183,7 @@ export function NavBar({ items, currentPath, onNavigate }: NavBarProps) {
       </button>
       <ul
         id={listId}
-        className={`fas-nav__list fixed right-0 top-[49px] z-60 m-0 h-[calc(100dvh-49px)] w-72 max-w-[calc(100vw-1rem)] flex-col items-stretch gap-1 overflow-y-auto border-l border-line bg-popover p-3 text-ink shadow-lg motion-safe:transition-transform motion-safe:duration-200 sm:static sm:h-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-x-auto sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none ${open ? 'flex translate-x-0 motion-safe:animate-sdk-drawer sm:animate-none' : 'hidden translate-x-full sm:flex'}`}
+        className={`fas-nav__list fixed right-0 top-[49px] z-60 m-0 h-[calc(100dvh-49px)] w-[288px] max-w-[calc(100vw-16px)] flex-col items-stretch gap-[4px] overflow-y-auto border-l border-line bg-popover p-[12px] text-ink shadow-lg motion-safe:transition-transform motion-safe:duration-200 sm:static sm:h-auto sm:w-auto sm:max-w-none sm:translate-x-0 sm:flex-row sm:items-center sm:overflow-x-auto sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none ${open ? 'flex translate-x-0 motion-safe:animate-sdk-drawer sm:animate-none' : 'hidden translate-x-full sm:flex'}`}
       >
         {items.map((item) => (
           <li key={item.href} className="flex">

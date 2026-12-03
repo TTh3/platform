@@ -172,7 +172,7 @@ export function ThemeToggle() {
       onClick={cycle}
       aria-label={`Theme: ${preference}`}
       title={`Theme: ${preference}`}
-      className="w-9 h-9 rounded border border-line bg-panel text-ink inline-flex items-center justify-center cursor-pointer p-0 font-[inherit]"
+      className="w-[44px] h-[44px] rounded border border-line bg-panel text-ink inline-flex items-center justify-center cursor-pointer p-0 font-[inherit]"
     >
       {icon}
     </button>
@@ -232,7 +232,7 @@ export function useTextSize() {
   return { size, setSize: textSizeStore.set };
 }
 
-/** Text size toggle. Cycles default -> larger steps -> small -> default. */
+/** Text size toggle. Cycles default -> larger steps -> small -> default. Sized in px, like the whole topbar, so it never grows with the text size it sets (#915). */
 export function TextSizeToggle() {
   const { size, setSize } = useTextSize();
 
@@ -252,7 +252,7 @@ export function TextSizeToggle() {
       onClick={cycle}
       aria-label={title}
       title={title}
-      className="min-w-9 h-9 rounded border border-line bg-panel text-ink inline-flex items-center justify-center cursor-pointer px-1.5 py-0 font-[inherit] text-[0.85rem] font-bold"
+      className="min-w-[44px] h-[44px] rounded border border-line bg-panel text-ink inline-flex items-center justify-center cursor-pointer px-[6px] py-0 font-[inherit] text-[13px] leading-[16px] font-bold"
     >
       {label}
     </button>

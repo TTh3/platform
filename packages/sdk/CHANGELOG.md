@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Nothing in the Shell topbar scales with the text size any more (platform#915): the text-size and theme toggles are 44px with a 13px label (they were `h-9`/`0.85rem`, about 63px at Huge, which thickened the 49px bar), and the nav list's gap and drawer are px.
 - `StatusBar` never shows on a touch device in landscape (platform#913), where the screen is short; the Shell frame pads for the bottom safe area there instead. Desktop windows keep it.
 - `StatusBar` takes `appId` (Shell passes it) and links the address to the app's FreeAppStore page, which opens in the browser (platform#909). The old link to the app's own address stayed inside the installed app, so a tap did nothing. Fresh starters no longer pad `body` by the bottom safe area, which the Shell already pads.
 - Shell topbar is a fixed 49px at every text size (platform#908): 44px targets with 2px vertical / 8px horizontal padding and px label sizes, in place of rem padding that made it 61px at default and up to 164px at Huge. The phone menu drawer opens right under it.

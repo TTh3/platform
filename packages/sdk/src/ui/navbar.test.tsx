@@ -130,6 +130,23 @@ afterEach(async () => {
 });
 
 describe('Shell navigation (#88)', () => {
+  it('sizes nothing in the topbar in rem, so the text size setting never thickens it (#908, #915)', async () => {
+    await mount(
+      <Shell app={fakeApp()} appName="Notes" nav={ITEMS} profileHref="/account" headerActions={<span />}>
+        <p>content</p>
+      </Shell>,
+    );
+    const header = container.querySelector('header')!;
+    // The text size and theme toggles render here for an app-owned profile route (#603).
+    expect(header.querySelectorAll('button[title^="Text:"]')).toHaveLength(1);
+    const classes = [header, ...header.querySelectorAll('*')].flatMap((el) => [...el.classList]);
+    // Tailwind's numeric spacing and size scale, and its named text sizes, are rem; px arbitrary values and 0 are not.
+    const rem = classes.filter((c) =>
+      /^(?:[\w-]+:)*-?(?:(?:p|m)[xytrbl]?|gap(?:-[xy])?|(?:min-|max-)?[hw]|size|text|leading|space-[xy])-(?:(?!0$)[\d.]+$|\[[^\]]*rem|(?:xs|sm|base|lg|\d?xl)$)/.test(c),
+    );
+    expect(rem).toEqual([]);
+  });
+
   it('REGRESSION: the default Shell renders a <nav aria-label="Main"> in its topbar when nav items are supplied', async () => {
     await mount(
       <Shell app={fakeApp()} appName="Notes" nav={ITEMS}>
