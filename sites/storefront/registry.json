@@ -3648,22 +3648,6 @@
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-02T12:28:08.789Z",
       "creatorGithub": "TTh3"
-    },
-    {
-      "id": "e2e-canary-mx79bwgat4s1",
-      "name": "E2e Canary Mx79bwgat4s1",
-      "category": "Utilities",
-      "icon": "🧰",
-      "iconBg": "#e2e8f0",
-      "description": "Automated production platform e2e canary — auto-removed at end of run.",
-      "appUrl": "https://e2e-canary-mx79bwgat4s1.freeappstore.online",
-      "repo": "freeappstore-online/e2e-canary-mx79bwgat4s1",
-      "hostedOn": "r2",
-      "type": "standalone",
-      "developer": "FreeAppStore",
-      "discoveryStatus": "pending",
-      "discoveryRequestedAt": "2026-12-03T07:52:52.825Z",
-      "creatorGithub": "serge-the-dev"
     }
   ]
 }
