@@ -17,7 +17,7 @@ Test at 320×640 and 390×844 (phones), 844×390 (landscape phone, touch) and
 1. **Never scroll sideways, never crop a control.** From 320px wide, at every text
    size, the page does not scroll horizontally. Wide content (tables, code, canvases)
    scrolls in its own box. *Why:* sideways scroll and cropped controls make an app
-   unusable at large text. *Verify:* **checked** (overflow); also look at real
+   unusable at large text. *Verify:* **checked, fails the run** (overflow); also look at real
    controls, since a crop can happen without overflow.
 2. **Size full-height layouts with `dvh` or `svh`, never `100vh`.** `100vh` is the
    tallest the viewport gets, so on a phone with a visible browser bar the bottom of
@@ -28,7 +28,7 @@ Test at 320×640 and 390×844 (phones), 844×390 (landscape phone, touch) and
    forms use `rem` so the text-size setting enlarges them. Bars you build yourself
    (see rule 19) keep a fixed height at every text size; their labels may grow with
    it up to a cap. *Why:* chrome that grows with the text pushes content out.
-   *Verify:* **checked** (bar heights at Huge text).
+   *Verify:* **checked** (bar heights unchanged and bar text ≤ 14px at Huge text).
 4. **Pad every safe area once, and let content clear fixed bars.** Fixed bars at the
    bottom pad `env(safe-area-inset-bottom)`; in landscape the top bar, content and
    bottom bars also pad `env(safe-area-inset-left)` and `-right` (the notch side).
@@ -71,12 +71,12 @@ Fixed in: [books dbe4dbd](https://github.com/freeappstore-online/books/commit/db
    toggle and menu item, with room between neighbours. WCAG 2.2 (2.5.8, AA) requires
    24×24 CSS px; 44 is Apple's guideline and WCAG's AAA (2.5.5), and Material uses
    48dp, so touch gets the larger size. Inline links in a sentence are exempt.
-   *Verify:* **checked** on touch viewports (the 44 target).
+   *Verify:* **checked** (44 on the touch viewports, 24 on desktop).
 10. **Inputs use a 16px font and zoom stays on.** iOS Safari zooms into a focused
     input under 16px and leaves the page zoomed. Never disable page zoom
     (`user-scalable=no`, `maximum-scale=1`). Add `touch-action: manipulation` to
     controls that are tapped quickly, to stop double-tap zoom. *Verify:*
-    **checked** (font size).
+    **checked, fails the run** (font size).
 11. **The on-screen keyboard never hides the focused field or a bottom bar.** Keep
     the focused field in view (`scrollIntoView({ block: 'nearest' })` on focus), and
     track `window.visualViewport` for layouts that pin something to the bottom.
@@ -127,10 +127,11 @@ Fixed in: [books fc64a9c](https://github.com/freeappstore-online/books/commit/fc
     bar at the top, one row high at every width and text size. Screen actions go in
     it as icon buttons with an `aria-label`. For three to five primary screens,
     opt in to the Shell's bottom tab bar (`navPlacement="bottom"`): on phones the
-    tabs sit at the bottom, the top bar keeps the title and actions, and the status
+    tabs sit at the bottom, the top bar keeps the actions, and the status
     bar is not rendered. Wider screens keep tabs in the top bar. See
     [Phones: top bar, bottom tabs, content first](ui.md#phones-top-bar-bottom-tabs-content-first).
-    *Verify:* **checked** (top bar height, one bar, bottom bar).
+    *Verify:* **checked** (a top bar that is not 49px fails the run; the bottom tab bar's
+    height and the status bar under it warn).
 19. **Don't fight the frame.** Take bar sizes, safe areas and the status bar from the
     SDK; don't restate or override its classes. An app with its own bottom bar (a
     player) sets `statusBar={false}` and pads the safe area itself, or puts
