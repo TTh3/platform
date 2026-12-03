@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkUiRules, compareHeaderBoxes, type UiRule } from './index.js';
+import { checkUiRules, compareBarHeights, UI_FAIL_RULES, type UiRule } from './index.js';
 
 // jsdom has no layout: give elements the boxes a real page would have.
 function place(
@@ -25,9 +25,10 @@ function place(
   }
 }
 
-function setMedia(touchLandscape: boolean) {
+function setMedia(touchLandscape: boolean, coarse = true) {
   window.matchMedia = ((query: string) => ({
-    matches: touchLandscape,
+    matches:
+      query.includes('pointer: coarse') && !query.includes('orientation') ? coarse : touchLandscape,
     media: query,
   })) as typeof window.matchMedia;
 }
@@ -49,7 +50,7 @@ function rules(): UiRule[] {
 
 beforeEach(() => {
   setViewport(390, 844);
-  setMedia(false);
+  setMedia(false, true);
   setRoot(390, 390);
 });
 afterEach(() => {
@@ -102,73 +103,108 @@ describe('header-height', () => {
     expect(rules()).toEqual([]);
   });
 
-  it('snapshots every header element box', () => {
-    document.body.innerHTML = '<header><nav><a href="/">A</a><a href="/b">B</a></nav></header>';
+  it('reports the top bar height', () => {
+    document.body.innerHTML = '<header><a href="/">A</a></header>';
     place('header', { top: 0, height: 49 });
-    place('nav', { top: 2, height: 44, width: 200 });
     place('a', { top: 2, height: 44, width: 44 });
-    const { headerBoxes } = checkUiRules();
-    expect(headerBoxes.map((b) => b.key)).toEqual(['0', '0.0', '0.0.0', '0.0.1']);
-    expect(headerBoxes[1]).toMatchObject({ selector: 'nav', width: 200, height: 44 });
+    expect(checkUiRules().bars).toEqual({ top: 49, bottom: null });
+  });
+
+  it('flags a bar label over 14px', () => {
+    document.body.innerHTML =
+      '<header><span class="title" style="font-size:20px">Songs</span></header>';
+    place('header', { top: 0, height: 49 });
+    place('.title', { top: 10, height: 28, width: 80 });
+    const w = checkUiRules().warnings;
+    expect(w.map((x) => x.rule)).toEqual(['header-text-size']);
+    expect(w[0]?.message).toContain('20px');
+  });
+
+  it('passes a bar label at 14px', () => {
+    document.body.innerHTML =
+      '<header><span class="title" style="font-size:14px">Songs</span></header>';
+    place('header', { top: 0, height: 49 });
+    place('.title', { top: 10, height: 28, width: 80 });
+    expect(rules()).toEqual([]);
   });
 });
 
-describe('compareHeaderBoxes (header-text-size)', () => {
-  const box = (key: string, width: number, left = 0) => ({
-    key,
-    selector: `el${key}`,
-    left,
-    top: 0,
-    width,
-    height: 44,
-  });
-
-  it('passes identical boxes', () => {
+describe('compareBarHeights (header-text-size)', () => {
+  it('passes unchanged heights and absent bars', () => {
+    expect(compareBarHeights({ top: 49, bottom: 49 }, { top: 49, bottom: 49.4 }, 'Huge')).toEqual(
+      [],
+    );
     expect(
-      compareHeaderBoxes(
-        [box('0', 390), box('0.0', 44)],
-        [box('0', 390), box('0.0', 44)],
-        'Huge text',
-      ),
+      compareBarHeights({ top: null, bottom: null }, { top: null, bottom: null }, 'H'),
     ).toEqual([]);
   });
 
-  it('flags an element whose size changes', () => {
-    const w = compareHeaderBoxes(
-      [box('0', 390), box('0.0', 44)],
-      [box('0', 390), box('0.0', 77)],
-      'Huge text',
-    );
+  it('flags a bar whose height changes', () => {
+    const w = compareBarHeights({ top: 49, bottom: 49 }, { top: 80, bottom: 49 }, 'Huge text');
     expect(w).toHaveLength(1);
-    expect(w[0]).toMatchObject({ rule: 'header-text-size', selector: 'el0.0' });
-    expect(w[0]?.message).toContain('44x44');
-    expect(w[0]?.message).toContain('77x44');
+    expect(w[0]).toMatchObject({ rule: 'header-text-size', selector: 'header' });
+    expect(w[0]?.message).toContain('49px becomes 80px');
   });
 
-  it('flags an element that moves', () => {
-    const w = compareHeaderBoxes([box('0.0', 44, 10)], [box('0.0', 44, 40)], 'Huge text');
-    expect(w).toHaveLength(1);
+  it('flags a bar that appears or disappears', () => {
+    expect(compareBarHeights({ top: 49, bottom: 49 }, { top: 49, bottom: null }, 'H')).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe('bottom-tab-bar', () => {
+  const tabs = '<nav aria-label="Main" style="position:fixed;bottom:0">tabs</nav>';
+  const status = '<footer data-fas-status-bar>app</footer>';
+
+  function page(extra: string, tabHeight: number) {
+    document.body.innerHTML = `<main><p class="last">end</p></main>${tabs}${extra}`;
+    place('main', { top: 49, height: 795 });
+    place('.last', { top: 700, height: 20 });
+    place('nav', { top: 844 - tabHeight, height: tabHeight });
+    place('footer', { top: 828, height: 16 });
+  }
+
+  it('passes a 49px tab bar without a status bar', () => {
+    page('', 49);
+    expect(rules()).toEqual([]);
+    expect(checkUiRules().bars.bottom).toBe(49);
   });
 
-  it('flags elements that appear or disappear', () => {
-    const w = compareHeaderBoxes(
-      [box('0', 390), box('0.1', 44)],
-      [box('0', 390), box('0.2', 44)],
-      'Huge text',
-    );
-    expect(w.map((x) => x.message)).toEqual([
-      'top bar element disappears at Huge text',
-      'top bar element appears at Huge text',
+  it('flags a status bar rendered with the tab bar', () => {
+    page(status, 49);
+    const w = checkUiRules().warnings.filter((x) => x.rule === 'bottom-tab-bar');
+    expect(w).toHaveLength(1);
+    expect(w[0]?.message).toContain('status bar');
+  });
+
+  it('flags a tab bar over 49px', () => {
+    page('', 64);
+    const w = checkUiRules().warnings.filter((x) => x.rule === 'bottom-tab-bar');
+    expect(w[0]?.message).toContain('64px');
+  });
+
+  it('does not apply the phone rules on a wide screen', () => {
+    setViewport(1280, 800);
+    page('', 64);
+    place('nav', { top: 736, height: 64 });
+    expect(rules()).not.toContain('bottom-tab-bar');
+  });
+
+  it('still flags content hidden behind the tab bar', () => {
+    page('', 49);
+    place('.last', { top: 820, height: 20 });
+    expect(rules()).toContain('bottom-bar');
+  });
+});
+
+describe('failing rules', () => {
+  it('fails only the objective rules', () => {
+    expect([...UI_FAIL_RULES].sort()).toEqual([
+      'header-height',
+      'horizontal-overflow',
+      'input-font-size',
     ]);
-  });
-
-  it('tolerates sub-pixel differences and caps the report', () => {
-    expect(compareHeaderBoxes([box('0', 390)], [box('0', 390.6)], 'Huge text')).toEqual([]);
-    const base = Array.from({ length: 8 }, (_, i) => box(`0.${i}`, 44));
-    const scaled = Array.from({ length: 8 }, (_, i) => box(`0.${i}`, 80));
-    const w = compareHeaderBoxes(base, scaled, 'Huge text');
-    expect(w).toHaveLength(6);
-    expect(w[5]?.message).toContain('3 more');
   });
 });
 
@@ -217,6 +253,16 @@ describe('tap-target', () => {
     expect(w.map((x) => x.selector)).toEqual(['button.tiny', 'div.chip']);
     expect(w[0]?.message).toContain('2 tap targets');
     expect(w[0]?.message).toContain('30x30');
+  });
+
+  it('uses 24px on a fine pointer', () => {
+    setMedia(false, false);
+    document.body.innerHTML = `<main><button class="small">a</button><button class="tiny">b</button></main>`;
+    place('.small', { top: 10, height: 28, width: 28 });
+    place('.tiny', { top: 60, height: 20, width: 20 });
+    const w = checkUiRules().warnings.filter((x) => x.rule === 'tap-target');
+    expect(w.map((x) => x.selector)).toEqual(['button.tiny']);
+    expect(w[0]?.message).toContain('under 24x24px');
   });
 
   it('skips visually hidden elements and inline links in paragraphs', () => {

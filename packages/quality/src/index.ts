@@ -27,10 +27,11 @@ export {
 } from './mobile-layout.js';
 export {
   checkUiRules,
-  compareHeaderBoxes,
+  compareBarHeights,
+  UI_FAIL_RULES,
   UI_RULE_TEXT_SIZES,
   UI_RULE_VIEWPORTS,
-  type UiHeaderBox,
+  type UiBarHeights,
   type UiRule,
   type UiRulesResult,
   type UiRuleTextSize,

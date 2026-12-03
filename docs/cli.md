@@ -237,19 +237,20 @@ It then runs the [UI rules](ui-rules.md) at four viewports, each at the default
 and the Huge text size (root font 175%): phone 390x844, small phone 320x640,
 landscape phone 844x390 (a touch device) and desktop 1280x800. The app is
 emulated as installed (`display-mode: standalone`), so the status bar shows.
-Each finding is a warning with its rule, selector and the viewports it was seen
-at; none changes the exit code.
+Each finding names its rule, selector and the viewports it was seen at. Three
+objective rules fail the run (non-zero exit); the rest are warnings.
 
-| Rule | Warns when |
-|------|------------|
-| `horizontal-overflow` | the page scrolls sideways |
-| `header-height` | the top `header` is not 49px tall |
-| `header-text-size` | any element of the top bar changes its box (size or position) between the default and Huge text |
-| `status-bar-height` | the installed `[data-fas-status-bar]` is over 16px tall |
-| `status-bar-landscape` | the status bar is visible on a touch device in landscape |
-| `tap-target` | a `button`, `a[href]`, `input`, `select` or `[role=button]` is under 44x44px (hidden elements, inline links in running text and the status bar are skipped; a checkbox counts by its label) |
-| `input-font-size` | a text input, `select` or `textarea` has a computed font size under 16px (iOS zooms the page on focus) |
-| `bottom-bar` | scrolled to the end, content still reaches behind a `position: fixed` or `sticky` bottom bar |
+| Rule | Fails or warns when |
+|------|---------------------|
+| `horizontal-overflow` | **fails**: the page scrolls sideways |
+| `input-font-size` | **fails**: a text input, `select` or `textarea` has a computed font size under 16px (iOS zooms the page on focus) |
+| `header-height` | **fails**: the top `header` is not 49px tall |
+| `header-text-size` | warns: a bar's height (top or bottom tab bar) differs between the default and Huge text, or text in a bar is over 14px |
+| `bottom-tab-bar` | warns: with a fixed bottom `nav[aria-label="Main"]` on a phone (under 640px wide), the status bar is still rendered or the tab bar is over 49px tall |
+| `status-bar-height` | warns: the installed `[data-fas-status-bar]` is over 16px tall |
+| `status-bar-landscape` | warns: the status bar is visible on a touch device in landscape |
+| `tap-target` | warns: a `button`, `a[href]`, `input`, `select` or `[role=button]` is under 44x44px on the touch viewports, or under 24x24px on the desktop viewport (hidden elements, inline links in running text and the status bar are skipped; a checkbox counts by its label) |
+| `bottom-bar` | warns: scrolled to the end, content still reaches behind a `position: fixed` or `sticky` bottom bar, the tab bar included |
 
 The header check needs the app's top bar to be a `header` (or `role="banner"`) at
 the top of the page.

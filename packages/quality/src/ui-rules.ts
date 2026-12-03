@@ -2,11 +2,12 @@
  * UI-rules check (#919): the recurring UI bugs across FAS apps, measured in a
  * real page. `fas screencheck` runs it at phone, small phone, landscape phone
  * and desktop, at the default and the Huge (175%) text size, and compares the
- * header's boxes between the two text sizes.
+ * bar heights between the two text sizes.
  *
  * Like `checkMobileLayout`, `checkUiRules` runs in the page: the CLI sends its
  * source to the browser, so it must stay self-contained (no imports, no
- * module-level references). It reports warnings, never failures.
+ * module-level references). Most findings are warnings; the objective ones in
+ * `UI_FAIL_RULES` fail the `fas screencheck` run.
  */
 
 export type UiRule =
@@ -18,6 +19,7 @@ export type UiRule =
   | 'tap-target'
   | 'input-font-size'
   | 'bottom-bar'
+  | 'bottom-tab-bar'
   | 'page-load';
 
 export interface UiRuleWarning {
@@ -27,20 +29,23 @@ export interface UiRuleWarning {
   message: string;
 }
 
-/** One element of the top bar, keyed by its child-index path from the `header`. */
-export interface UiHeaderBox {
-  key: string;
-  selector: string;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
+/** Heights of the top bar and the bottom tab bar, null when a bar is absent. */
+export interface UiBarHeights {
+  top: number | null;
+  bottom: number | null;
 }
 
 export interface UiRulesResult {
   warnings: UiRuleWarning[];
-  headerBoxes: UiHeaderBox[];
+  bars: UiBarHeights;
 }
+
+/** Rules whose findings fail the run; every other rule only warns. */
+export const UI_FAIL_RULES: readonly UiRule[] = [
+  'horizontal-overflow',
+  'input-font-size',
+  'header-height',
+];
 
 export interface UiRuleViewport {
   label: string;
@@ -72,7 +77,8 @@ export function checkUiRules(): UiRulesResult {
   // The Shell top bar is a fixed 49px at every text size (#908, #915).
   const headerHeight = 49;
   const statusBarMax = 16;
-  const minTarget = 44;
+  const maxBarLabel = 14;
+  const tabBarMax = 49;
   const minInputFont = 16;
   const tol = 0.5;
 
@@ -90,6 +96,26 @@ export function checkUiRules(): UiRulesResult {
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   };
   const px = (n: number): string => String(Math.round(n * 10) / 10);
+  // 44px on a touch device (coarse pointer), 24px with a mouse (WCAG 2.2 2.5.8).
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const minTarget = coarse ? 44 : 24;
+  // Text of a bar: elements that hold their own text, flagged when over the label cap.
+  const oversizedLabels = (bar: Element, name: string): void => {
+    for (const el of [bar, ...Array.from(bar.querySelectorAll('*'))]) {
+      const hasText = Array.from(el.childNodes).some(
+        (n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '',
+      );
+      if (!hasText || !visible(el)) continue;
+      const size = Number.parseFloat(getComputedStyle(el).fontSize);
+      if (size > maxBarLabel + tol) {
+        warnings.push({
+          rule: 'header-text-size',
+          selector: describe(el),
+          message: `${name} label is ${px(size)}px; labels in a bar stay at ${maxBarLabel}px or less at every text size`,
+        });
+      }
+    }
+  };
 
   // Horizontal overflow of the page.
   const root = document.documentElement;
@@ -101,13 +127,14 @@ export function checkUiRules(): UiRulesResult {
     });
   }
 
-  // The top bar: 49px, and a snapshot of every element's box.
-  const headerBoxes: UiHeaderBox[] = [];
+  // The top bar: 49px, and no label over the cap.
+  const barHeights: UiBarHeights = { top: null, bottom: null };
   const header = Array.from(document.querySelectorAll('header, [role="banner"]')).find(
     (el) => visible(el) && Math.abs(el.getBoundingClientRect().top) <= 2,
   );
   if (header) {
     const hr = header.getBoundingClientRect();
+    barHeights.top = hr.height;
     if (Math.abs(hr.height - headerHeight) > tol) {
       warnings.push({
         rule: 'header-height',
@@ -115,21 +142,41 @@ export function checkUiRules(): UiRulesResult {
         message: `top bar is ${px(hr.height)}px tall, expected ${headerHeight}px`,
       });
     }
-    const walk = (el: Element, key: string): void => {
-      const r = el.getBoundingClientRect();
-      headerBoxes.push({
-        key,
-        selector: describe(el),
-        left: r.left,
-        top: r.top,
-        width: r.width,
-        height: r.height,
-      });
-      Array.from(el.children).forEach((child, i) => {
-        walk(child, `${key}.${i}`);
-      });
-    };
-    walk(header, '0');
+    oversizedLabels(header, 'top bar');
+  }
+
+  // The bottom tab bar: a fixed nav[aria-label="Main"] at the bottom of the viewport.
+  const tabBar = Array.from(document.querySelectorAll('nav[aria-label="Main"]')).find((el) => {
+    if (!visible(el) || getComputedStyle(el).position !== 'fixed') return false;
+    const r = el.getBoundingClientRect();
+    return r.top > window.innerHeight / 2 && r.bottom >= window.innerHeight - 2;
+  });
+  if (tabBar) {
+    const tr = tabBar.getBoundingClientRect();
+    barHeights.bottom = tr.height;
+    if (window.innerWidth < 640) {
+      const status = document.querySelector('[data-fas-status-bar]');
+      if (
+        status &&
+        getComputedStyle(status).display !== 'none' &&
+        status.getBoundingClientRect().height > 0
+      ) {
+        warnings.push({
+          rule: 'bottom-tab-bar',
+          selector: describe(status),
+          message:
+            'status bar is rendered with a bottom tab bar; the tab bar owns the bottom strip, so the status bar must not render',
+        });
+      }
+      if (tr.height > tabBarMax + tol) {
+        warnings.push({
+          rule: 'bottom-tab-bar',
+          selector: describe(tabBar),
+          message: `bottom tab bar is ${px(tr.height)}px tall, expected at most ${tabBarMax}px`,
+        });
+      }
+    }
+    oversizedLabels(tabBar, 'bottom tab bar');
   }
 
   // The installed status bar: at most 16px, and gone on a touch device in landscape.
@@ -269,64 +316,36 @@ export function checkUiRules(): UiRulesResult {
   }
   for (const s of scrollers) s.el.scrollTop = s.top;
 
-  return { warnings, headerBoxes };
+  return { warnings, bars: barHeights };
 }
 
 /**
- * Header elements whose box (position and size) differs between two text
- * sizes. The top bar must not follow the text-size setting; only page
- * content does. Runs in Node on the two `headerBoxes` snapshots.
+ * Bars whose height differs between two text sizes. The top and bottom bars
+ * are a fixed height at every text size; only labels may grow, up to a cap.
+ * Runs in Node on the two `bars` snapshots.
  */
-export function compareHeaderBoxes(
-  base: readonly UiHeaderBox[],
-  scaled: readonly UiHeaderBox[],
+export function compareBarHeights(
+  base: UiBarHeights,
+  scaled: UiBarHeights,
   textLabel: string,
-  maxReported = 5,
 ): UiRuleWarning[] {
   const tol = 1;
-  const scaledByKey = new Map(scaled.map((b) => [b.key, b]));
-  const baseKeys = new Set(base.map((b) => b.key));
-  const fmt = (b: UiHeaderBox): string => `${Math.round(b.width)}x${Math.round(b.height)}`;
-  const changed: UiRuleWarning[] = [];
-  for (const b of base) {
-    const s = scaledByKey.get(b.key);
-    if (!s) {
-      changed.push({
+  const warnings: UiRuleWarning[] = [];
+  for (const [key, name, selector] of [
+    ['top', 'top bar', 'header'],
+    ['bottom', 'bottom tab bar', 'nav'],
+  ] as const) {
+    const b = base[key];
+    const s = scaled[key];
+    if (b === null && s === null) continue;
+    if (b === null || s === null || Math.abs(b - s) > tol) {
+      const fmt = (h: number | null): string => (h === null ? 'absent' : `${Math.round(h)}px`);
+      warnings.push({
         rule: 'header-text-size',
-        selector: b.selector,
-        message: `top bar element disappears at ${textLabel}`,
-      });
-      continue;
-    }
-    const moved =
-      Math.abs(b.left - s.left) > tol ||
-      Math.abs(b.top - s.top) > tol ||
-      Math.abs(b.width - s.width) > tol ||
-      Math.abs(b.height - s.height) > tol;
-    if (!moved) continue;
-    changed.push({
-      rule: 'header-text-size',
-      selector: b.selector,
-      message: `top bar element changes its box at ${textLabel} (${fmt(b)} at ${Math.round(b.left)},${Math.round(b.top)} becomes ${fmt(s)} at ${Math.round(s.left)},${Math.round(s.top)}); the top bar must not follow the text size`,
-    });
-  }
-  for (const s of scaled) {
-    if (!baseKeys.has(s.key)) {
-      changed.push({
-        rule: 'header-text-size',
-        selector: s.selector,
-        message: `top bar element appears at ${textLabel}`,
+        selector,
+        message: `${name} height changes at ${textLabel} (${fmt(b)} becomes ${fmt(s)}); bars keep a fixed height at every text size`,
       });
     }
   }
-  if (changed.length <= maxReported) return changed;
-  const rest = changed.length - maxReported;
-  return [
-    ...changed.slice(0, maxReported),
-    {
-      rule: 'header-text-size',
-      selector: 'header',
-      message: `and ${rest} more top bar element(s) change at ${textLabel}`,
-    },
-  ];
+  return warnings;
 }

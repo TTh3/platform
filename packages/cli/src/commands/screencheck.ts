@@ -9,10 +9,11 @@ import { extractInlineManifest } from '@freeappstore/compliance';
 import {
   checkMobileLayout,
   checkUiRules,
-  compareHeaderBoxes,
+  compareBarHeights,
   computeQualityIndex,
   type MobileLayoutWarning,
   REFERENCE_VIEWPORTS,
+  UI_FAIL_RULES,
   UI_RULE_TEXT_SIZES,
   UI_RULE_VIEWPORTS,
   type UiRuleViewport,
@@ -216,8 +217,10 @@ export const screencheckCommand = new Command('screencheck')
         }
         renderMobileWarnings(results);
         const uiResults = await measureUiRules(browser, url);
+        const uiFailures = uiRuleFailures(uiResults);
         renderUiRuleWarnings(uiResults);
         await browser.close();
+        if (uiFailures.length > 0) exitCode = 1;
 
         const cov = computeCoverage(matrix, passing);
         const failed = results.filter((r) => !fits(r)).length;
@@ -489,9 +492,16 @@ export function uiRuleViewportLabel(v: UiRuleViewport, textLabel: string): strin
   return `${v.label} ${v.width}×${v.height}, ${textLabel}`;
 }
 
+/** The UI-rules findings that fail the run (#925): objective rules only. */
+export function uiRuleFailures(results: readonly UiRuleResult[]): UiRuleResult[] {
+  return results
+    .map((r) => ({ ...r, warnings: r.warnings.filter((w) => UI_FAIL_RULES.includes(w.rule)) }))
+    .filter((r) => r.warnings.length > 0);
+}
+
 /**
- * UI-rules warnings (#919), once per rule and selector with every viewport it
- * was seen at. Warnings never change the exit code.
+ * UI-rules findings (#919), once per rule and selector with every viewport it
+ * was seen at.
  */
 export function uiRuleLines(results: readonly UiRuleResult[]): string[] {
   const seen = new Map<string, { w: UiRuleWarning; viewports: string[] }>();
@@ -509,19 +519,34 @@ export function uiRuleLines(results: readonly UiRuleResult[]): string[] {
 }
 
 function renderUiRuleWarnings(results: UiRuleResult[]): void {
-  const lines = uiRuleLines(results);
+  const failures = uiRuleLines(uiRuleFailures(results));
+  const warnings = uiRuleLines(
+    results.map((r) => ({
+      ...r,
+      warnings: r.warnings.filter((w) => !UI_FAIL_RULES.includes(w.rule)),
+    })),
+  );
   const isTTY = Boolean(process.stdout.isTTY) && process.env.NO_COLOR !== '1';
   const warn = (s: string) => (isTTY ? `\x1b[33m${s}\x1b[39m` : s);
-  if (lines.length === 0) {
+  const bad = (s: string) => (isTTY ? `\x1b[31m${s}\x1b[39m` : s);
+  if (failures.length === 0 && warnings.length === 0) {
     process.stdout.write(
-      `\n✓ UI rules: no warnings at ${results.length} viewport/text-size combinations.\n`,
+      `\n✓ UI rules: no findings at ${results.length} viewport/text-size combinations.\n`,
     );
     return;
   }
-  process.stdout.write(
-    `\n${warn('⚠')} UI rules (warnings, see https://docs.freeappstore.online/ui-rules/):\n`,
-  );
-  for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
+  if (failures.length > 0) {
+    process.stdout.write(
+      `\n${bad('✗')} UI rules that fail the run (see https://docs.freeappstore.online/ui-rules/):\n`,
+    );
+    for (const line of failures) process.stdout.write(`  ${bad('✗')} ${line}\n`);
+  }
+  if (warnings.length > 0) {
+    process.stdout.write(
+      `\n${warn('⚠')} UI rules (warnings, see https://docs.freeappstore.online/ui-rules/):\n`,
+    );
+    for (const line of warnings) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
+  }
 }
 
 /**
@@ -549,7 +574,7 @@ const STANDALONE_SCRIPT = `
 /**
  * Runs the UI rules (#919) at the reference viewports, each at the default and
  * the Huge text size, in one browser. The app is emulated as installed (status
- * bar shown); phones are touch devices. The header's boxes are compared across
+ * bar shown); phones are touch devices. The bar heights are compared across
  * the text sizes of each viewport.
  */
 async function measureUiRules(
@@ -558,7 +583,7 @@ async function measureUiRules(
 ): Promise<UiRuleResult[]> {
   const results: UiRuleResult[] = [];
   for (const v of UI_RULE_VIEWPORTS) {
-    let baseBoxes: ReturnType<typeof checkUiRules>['headerBoxes'] = [];
+    let baseBars: ReturnType<typeof checkUiRules>['bars'] = { top: null, bottom: null };
     for (const size of UI_RULE_TEXT_SIZES) {
       const page = (await browser.newPage({
         viewport: { width: v.width, height: v.height },
@@ -595,10 +620,10 @@ async function measureUiRules(
         );
       }
       await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 250)));
-      const { warnings, headerBoxes } = await page.evaluate(checkUiRules);
+      const { warnings, bars } = await page.evaluate(checkUiRules);
       await page.close();
-      if (size.percent === 100) baseBoxes = headerBoxes;
-      else warnings.push(...compareHeaderBoxes(baseBoxes, headerBoxes, size.label));
+      if (size.percent === 100) baseBars = bars;
+      else warnings.push(...compareBarHeights(baseBars, bars, size.label));
       results.push({ viewport, warnings });
     }
   }

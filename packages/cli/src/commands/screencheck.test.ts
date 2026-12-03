@@ -13,6 +13,7 @@ import {
   mobileWarningLines,
   pickMatrix,
   readManifest,
+  uiRuleFailures,
   uiRuleLines,
   uiRuleViewportLabel,
 } from './screencheck.js';
@@ -261,6 +262,22 @@ describe('UI rules (#919)', () => {
       '[tap-target] <button.tiny> tap target is under 44x44px (at phone 390×844, default text; phone 390×844, Huge text)',
     ]);
     expect(uiRuleLines([{ viewport: 'phone 390×844, default text', warnings: [] }])).toEqual([]);
+  });
+});
+
+describe('uiRuleFailures (#925)', () => {
+  it('keeps only the findings of the rules that fail the run', () => {
+    const w = (rule: 'horizontal-overflow' | 'tap-target') => ({
+      rule,
+      selector: 'html',
+      message: 'm',
+    });
+    const failures = uiRuleFailures([
+      { viewport: 'a', warnings: [w('tap-target')] },
+      { viewport: 'b', warnings: [w('horizontal-overflow'), w('tap-target')] },
+    ]);
+    expect(failures).toEqual([{ viewport: 'b', warnings: [w('horizontal-overflow')] }]);
+    expect(uiRuleFailures([{ viewport: 'a', warnings: [w('tap-target')] }])).toEqual([]);
   });
 });
 
