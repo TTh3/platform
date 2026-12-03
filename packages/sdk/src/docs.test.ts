@@ -102,6 +102,7 @@ const DEVELOPER_DOCS = [
   'docs/getting-started.md',
   'docs/sdk.md',
   'docs/ui.md',
+  'docs/ui-rules.md',
   'docs/composable-starter-contract.md',
   'docs/starter-release.md',
   'docs/app-verification.md',
