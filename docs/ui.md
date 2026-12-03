@@ -1,5 +1,8 @@
 # UI Components
 
+> Building or fixing a screen? Start with the twelve [UI rules](ui-rules.md): each one
+> comes from a bug that shipped in real apps.
+
 See [DESIGN-SYSTEM.md](https://github.com/freeappstore-online/platform/blob/main/DESIGN-SYSTEM.md) for the storefront styling and surface
 contract, including opaque floating UI and opt-in glass.
 

@@ -191,6 +191,10 @@ Shell's settings prop and read them with useSetting(key); they are saved on the 
 Add signIn to Shell only when a feature needs an account: it adds Settings > Account.
 Keep a reachable Settings page, shared theme/text preferences,
 keyboard navigation, visible focus, loading/error feedback and page zoom.
+Follow the UI rules (docs/ui-rules.md). The ones most often broken: bars and
+controls in px, content follows the text size; no sideways scroll from 320px at
+Huge text; a bottom bar pads the safe area once and content scrolls clear of it;
+every control is a 44px target; inputs use a 16px font. Run fas screencheck.
 Public screens stay public; gate private features at their data boundary.
 Share the existing SDK/Auth instance with Shell, Settings and connected features.
 
@@ -214,6 +218,8 @@ Remove the generated-asset .gitignore entries if adopting prebuilt icons at thos
 Settings is a separate route: keep drafts/reading position in app-owned route state and
 pause playback or capture in effect cleanup. A PWA busy guard only guards updates.
 Use available browser tooling; state explicitly when runtime checks were not run.
+UI rules:
+https://github.com/freeappstore-online/platform/blob/main/docs/ui-rules.md
 Practical review guide:
 https://github.com/freeappstore-online/platform/blob/main/docs/app-verification.md
 Optional editable form/dialog example:

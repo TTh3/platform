@@ -35,7 +35,7 @@ Exercise one representative flow with synthetic data:
    in the app's tests, not a generic template rule.
 7. Open Profile from a route containing a query and fragment, then close it. Preserve
    both the URL and the correct app screen. Also test direct Profile entry.
-8. At 320px and enlarged text, inspect actual controls, not only scrollWidth. Cropped
+8. Check the [UI rules](ui-rules.md) and run `fas screencheck`. At 320px and enlarged text, inspect actual controls, not only scrollWidth. Cropped
    inputs, overlapping actions and focus loss can all occur without horizontal overflow.
 9. At 390px wide, check every screen, including detail screens, against the
    [one-top-bar rule](ui.md#phones-one-top-bar-content-first): exactly one bar at the
