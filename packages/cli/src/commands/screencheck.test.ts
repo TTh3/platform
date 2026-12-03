@@ -7,6 +7,7 @@ import { pathLookupCommand } from '../one-shot/doctor.js';
 import {
   blockingFailures,
   computeCoverage,
+  gotoSettled,
   isPhonePortrait,
   mobileWarningLines,
   pickMatrix,
@@ -238,5 +239,32 @@ describe('UI rules (#919)', () => {
       '[tap-target] <button.tiny> tap target is under 44x44px (at phone 390×844, default text; phone 390×844, Huge text)',
     ]);
     expect(uiRuleLines([{ viewport: 'phone 390×844, default text', warnings: [] }])).toEqual([]);
+  });
+});
+
+describe('gotoSettled (#919)', () => {
+  it('does not fail when the network never goes idle', async () => {
+    const calls: string[] = [];
+    const page = {
+      goto: async (_u: string, o?: unknown) => {
+        calls.push(`goto ${(o as { waitUntil: string }).waitUntil}`);
+      },
+      waitForLoadState: async () => {
+        calls.push('idle');
+        throw new Error('Timeout 3000ms exceeded');
+      },
+    };
+    await expect(gotoSettled(page, 'http://x/')).resolves.toBeUndefined();
+    expect(calls).toEqual(['goto load', 'idle']);
+  });
+
+  it('still fails when the page itself does not load', async () => {
+    const page = {
+      goto: async () => {
+        throw new Error('Timeout 30000ms exceeded');
+      },
+      waitForLoadState: async () => undefined,
+    };
+    await expect(gotoSettled(page, 'http://x/')).rejects.toThrow('30000ms');
   });
 });

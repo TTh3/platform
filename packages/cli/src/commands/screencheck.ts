@@ -334,11 +334,12 @@ async function measure(
   // and don't want to take a Playwright type dep at module load time.
   const page = (await browser.newPage({ viewport: { width: t.width, height: t.height } })) as {
     goto: (u: string, o?: unknown) => Promise<unknown>;
+    waitForLoadState: (state: string, o?: unknown) => Promise<unknown>;
     evaluate: <T, A = undefined>(fn: (arg: A) => T, arg?: A) => Promise<T>;
     screenshot: (opts: { path: string; fullPage?: boolean }) => Promise<unknown>;
     close: () => Promise<void>;
   };
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await gotoSettled(page, url);
   // Small settle delay — fonts, images, late-load JS.
   await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 250)));
   // Bundle the document-level metrics + inner-clipping scan into one
@@ -453,6 +454,23 @@ function renderMobileWarnings(results: MeasureResult[]): void {
   for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
 }
 
+/**
+ * Loads a page and waits for it to settle without requiring the network to go
+ * idle: apps that keep fetching (manifests, precache, long-lived requests)
+ * never reach `networkidle`, so that wait is capped and its timeout ignored.
+ */
+export async function gotoSettled(
+  page: {
+    goto: (u: string, o?: unknown) => Promise<unknown>;
+    waitForLoadState: (state: string, o?: unknown) => Promise<unknown>;
+  },
+  url: string,
+  idleMs = 3000,
+): Promise<void> {
+  await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForLoadState('networkidle', { timeout: idleMs }).catch(() => undefined);
+}
+
 /** One UI-rules finding with the sizes it was seen at. */
 export interface UiRuleResult {
   /** e.g. `phone 390×844, Huge text`. */
@@ -543,11 +561,25 @@ async function measureUiRules(
       })) as {
         addInitScript: (script: string) => Promise<void>;
         goto: (u: string, o?: unknown) => Promise<unknown>;
+        waitForLoadState: (state: string, o?: unknown) => Promise<unknown>;
         evaluate: <T, A = undefined>(fn: (arg: A) => T, arg?: A) => Promise<T>;
         close: () => Promise<void>;
       };
       await page.addInitScript(STANDALONE_SCRIPT);
-      await page.goto(url, { waitUntil: 'networkidle' });
+      const viewport = uiRuleViewportLabel(v, size.label);
+      try {
+        await gotoSettled(page, url);
+      } catch (err) {
+        await page.close();
+        const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
+        results.push({
+          viewport,
+          warnings: [
+            { rule: 'page-load', selector: 'html', message: `page did not load: ${message}` },
+          ],
+        });
+        continue;
+      }
       // The SDK text-size preference sets the root font size inline.
       if (size.percent !== 100) {
         await page.evaluate(
@@ -561,7 +593,7 @@ async function measureUiRules(
       await page.close();
       if (size.percent === 100) baseBoxes = headerBoxes;
       else warnings.push(...compareHeaderBoxes(baseBoxes, headerBoxes, size.label));
-      results.push({ viewport: uiRuleViewportLabel(v, size.label), warnings });
+      results.push({ viewport, warnings });
     }
   }
   return results;

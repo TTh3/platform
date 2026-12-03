@@ -17,7 +17,8 @@ export type UiRule =
   | 'status-bar-landscape'
   | 'tap-target'
   | 'input-font-size'
-  | 'bottom-bar';
+  | 'bottom-bar'
+  | 'page-load';
 
 export interface UiRuleWarning {
   rule: UiRule;
