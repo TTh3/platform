@@ -132,7 +132,13 @@ afterEach(async () => {
 describe('Shell navigation (#88)', () => {
   it('sizes nothing in the topbar in rem, so the text size setting never thickens it (#908, #915)', async () => {
     await mount(
-      <Shell app={fakeApp()} appName="Notes" nav={ITEMS} profileHref="/account" headerActions={<span />}>
+      <Shell
+        app={fakeApp()}
+        appName="Notes"
+        nav={ITEMS}
+        profileHref="/account"
+        headerActions={<span />}
+      >
         <p>content</p>
       </Shell>,
     );
@@ -142,7 +148,9 @@ describe('Shell navigation (#88)', () => {
     const classes = [header, ...header.querySelectorAll('*')].flatMap((el) => [...el.classList]);
     // Tailwind's numeric spacing and size scale, and its named text sizes, are rem; px arbitrary values and 0 are not.
     const rem = classes.filter((c) =>
-      /^(?:[\w-]+:)*-?(?:(?:p|m)[xytrbl]?|gap(?:-[xy])?|(?:min-|max-)?[hw]|size|text|leading|space-[xy])-(?:(?!0$)[\d.]+$|\[[^\]]*rem|(?:xs|sm|base|lg|\d?xl)$)/.test(c),
+      /^(?:[\w-]+:)*-?(?:(?:p|m)[xytrbl]?|gap(?:-[xy])?|(?:min-|max-)?[hw]|size|text|leading|space-[xy])-(?:(?!0$)[\d.]+$|\[[^\]]*rem|(?:xs|sm|base|lg|\d?xl)$)/.test(
+        c,
+      ),
     );
     expect(rem).toEqual([]);
   });
