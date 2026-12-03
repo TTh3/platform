@@ -3655,6 +3655,22 @@
           "reason": "Check your ASL handshapes in real time on your device"
         }
       ]
+    },
+    {
+      "id": "group-meetings",
+      "name": "Group Meetings",
+      "category": "Productivity",
+      "icon": "📤",
+      "iconBg": "#e0e7ff",
+      "description": "Group browser video meetings for up to 3 people — share a link to connect.",
+      "appUrl": "https://group-meetings.freeappstore.online",
+      "repo": "freeappstore-online/group-meetings",
+      "hostedOn": "r2",
+      "type": "connected",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-03T15:48:16.988Z",
+      "creatorGithub": "Nariiius"
     }
   ]
 }
