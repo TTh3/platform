@@ -1061,7 +1061,7 @@ The canonical list lives in [`workflows/compliance.yml`](./workflows/compliance.
 
 ### Runtime viewport check (pre-publish)
 
-`fas check` is static. To prove the app *actually* fits at its declared `min_viewport_width`, run **`fas screencheck`** (or `fgs screencheck` for games). It builds, serves the dist, drives a real Chromium at the declared min in portrait + landscape, and fails if the page scrolls. Playwright is an opt-in peer dep — first run prompts you to install it. Recommended before every publish, especially for games.
+`fas check` is static. To prove the app *actually* fits at its declared `min_viewport_width`, run **`fas screencheck`** (or `fgs screencheck` for games). It builds, serves the dist, drives a real Chromium at the declared min in portrait + landscape, and fails if the page scrolls sideways or clips content (an app may scroll down; `fgs screencheck` fails a game on any scroll). Playwright is an opt-in peer dep — first run prompts you to install it. Recommended before every publish, especially for games.
 
 ## Game-specific UI primitives
 

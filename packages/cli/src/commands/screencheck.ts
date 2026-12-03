@@ -75,7 +75,6 @@ interface MeasureResult {
   scrollWidth: number;
   scrollHeight: number;
   scrollsX: boolean;
-  scrollsY: boolean;
   /**
    * Inner-clipping elements: any element with overflow:hidden|clip
    * whose content overflows. Document scroll = false but pixels are
@@ -106,7 +105,7 @@ const MIME: Record<string, string> = {
 
 export const screencheckCommand = new Command('screencheck')
   .description(
-    'Run a real browser at the manifest-declared viewport in portrait + landscape and verify the app fits without scrolling.',
+    'Run a real browser at the manifest-declared viewport in portrait + landscape and verify the app never scrolls sideways or clips content (scrolling down is fine).',
   )
   .option('--dir <path>', 'Repo dir to check (defaults to cwd).', process.cwd())
   .option('--port <n>', `Static-server port (default ${DEFAULT_PORT}).`, String(DEFAULT_PORT))
@@ -211,8 +210,7 @@ export const screencheckCommand = new Command('screencheck')
           const r = await measure(browser, url, t, opts.screenshots ? shotsDir : null, appName);
           results.push(r);
           renderResult(r);
-          // Pass = no document scroll AND no inner clipping.
-          if (!r.scrollsX && !r.scrollsY && r.clippingElements.length === 0) {
+          if (fits(r)) {
             passing.add(t.label);
           }
         }
@@ -222,9 +220,7 @@ export const screencheckCommand = new Command('screencheck')
         await browser.close();
 
         const cov = computeCoverage(matrix, passing);
-        const failed = results.filter(
-          (r) => r.scrollsX || r.scrollsY || r.clippingElements.length > 0,
-        ).length;
+        const failed = results.filter((r) => !fits(r)).length;
         process.stdout.write('\n');
         renderCoverage(cov, matrix);
         process.stdout.write('\n');
@@ -357,6 +353,9 @@ async function measure(
       for (let i = 0; i < elements.length; i++) {
         const el = elements[i];
         const cs = getComputedStyle(el);
+        // Visually hidden text (sr-only) and ellipsis truncation clip on purpose (#921).
+        const box = el.getBoundingClientRect();
+        if ((box.width <= 1 && box.height <= 1) || cs.textOverflow === 'ellipsis') continue;
         const ovx = cs.overflowX;
         const ovy = cs.overflowY;
         const xClipped = (ovx === 'hidden' || ovx === 'clip') && el.scrollWidth > el.clientWidth + TOL;
@@ -411,10 +410,17 @@ async function measure(
     scrollWidth: dim.scrollWidth,
     scrollHeight: dim.scrollHeight,
     scrollsX: dim.scrollWidth > dim.clientWidth + TOLERANCE,
-    scrollsY: dim.scrollHeight > dim.clientHeight + TOLERANCE,
     clippingElements: dim.clipping,
     mobileWarnings,
   };
+}
+
+/**
+ * An app fits a viewport when it never scrolls sideways and nothing is clipped. Scrolling down
+ * is normal for an app (docs/ui-rules.md rule 3); the no-vertical-scroll rule is for games (#921).
+ */
+export function fits(r: Pick<MeasureResult, 'scrollsX' | 'clippingElements'>): boolean {
+  return !r.scrollsX && r.clippingElements.length === 0;
 }
 
 /** Portrait phones, where the one-top-bar rule applies. */
@@ -643,14 +649,12 @@ function renderResult(r: MeasureResult): void {
   const bad = c('31');
   const dim = (s: string) => (isTTY ? `\x1b[2m${s}\x1b[22m` : s);
 
-  const hasIssue = r.scrollsX || r.scrollsY || r.clippingElements.length > 0;
-  if (!hasIssue) {
+  if (fits(r)) {
     process.stdout.write(`  ${ok('✓')} ${r.label.padEnd(40)} ${dim(`fits cleanly`)}\n`);
     return;
   }
   const issues: string[] = [];
   if (r.scrollsX) issues.push(`scrolls horizontally (${r.scrollWidth}px > ${r.width}px)`);
-  if (r.scrollsY) issues.push(`scrolls vertically (${r.scrollHeight}px > ${r.height}px)`);
   if (r.clippingElements.length > 0) {
     issues.push(`${r.clippingElements.length} element(s) clip content`);
   }

@@ -218,7 +218,7 @@ fas db list
 
 ## `fas screencheck`
 
-Browser layout check at the manifest's `min_viewport_width`, in portrait and landscape, plus the UI rules below. Install the optional Playwright browser dependency when prompted.
+Browser layout check at the manifest's `min_viewport_width`, in portrait and landscape, plus the UI rules below. A viewport fails when the page scrolls sideways or an element clips its content; scrolling down is normal for an app (visually hidden and ellipsis-truncated text are not counted as clipping). Install the optional Playwright browser dependency when prompted.
 
 ```bash
 fas screencheck                      # build + test

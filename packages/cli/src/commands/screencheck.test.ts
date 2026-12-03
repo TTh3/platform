@@ -7,6 +7,7 @@ import { pathLookupCommand } from '../one-shot/doctor.js';
 import {
   blockingFailures,
   computeCoverage,
+  fits,
   gotoSettled,
   isPhonePortrait,
   mobileWarningLines,
@@ -49,6 +50,27 @@ describe('pickMatrix', () => {
     expect(widths).toEqual([320, 360, 393, 414, 600, 768, 1024]);
     // 320 should have the highest share (almost everyone)
     expect(m[0]!.share).toBeGreaterThan(m[m.length - 1]!.share);
+  });
+});
+
+describe('fits (#921)', () => {
+  const clip = {
+    tag: 'div',
+    cls: '',
+    id: null,
+    scrollW: 400,
+    scrollH: 10,
+    clientW: 300,
+    clientH: 10,
+    clipsX: true,
+    clipsY: false,
+  };
+  it('passes an app page that only scrolls down', () => {
+    expect(fits({ scrollsX: false, clippingElements: [] })).toBe(true);
+  });
+  it('fails on sideways scroll or clipped content', () => {
+    expect(fits({ scrollsX: true, clippingElements: [] })).toBe(false);
+    expect(fits({ scrollsX: false, clippingElements: [clip] })).toBe(false);
   });
 });
 
