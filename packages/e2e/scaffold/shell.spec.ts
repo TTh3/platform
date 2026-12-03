@@ -424,22 +424,22 @@ for (const mode of ['ios', 'display-mode'] as const) {
     // The app's store page, not its own address, which would stay in the installed app (#909).
     await expect(address).toHaveAttribute('href', /^https:\/\/freeappstore\.online\/apps\/[^/]+$/);
     await expect(page.getByRole('link', { name: 'Part of FreeAppStore' })).toHaveCount(0);
-    // The status bar owns the bottom safe area.
+    // The status bar owns the bottom safe area: max(16px, safe area) tall, never the two added (#916).
     const frame = page.getByRole('contentinfo');
-    await expect(frame).toHaveClass(/pb-\[env\(safe-area-inset-bottom,0px\)\]/);
+    await expect(frame).toHaveClass(/h-\[max\(16px,env\(safe-area-inset-bottom,0px\)\)\]/);
     // Check the compiled Tailwind rule so a missing utility cannot pass
     // merely because desktop safe-area insets default to zero.
-    const padding = await frame.evaluate((element) => {
-      function findPadding(rules: CSSRuleList): string {
+    const height = await frame.evaluate((element) => {
+      function findHeight(rules: CSSRuleList): string {
         for (const rule of rules) {
           if (
             rule instanceof CSSStyleRule &&
             element.matches(rule.selectorText) &&
-            rule.style.paddingBottom.includes('safe-area-inset-bottom')
+            rule.style.height.includes('safe-area-inset-bottom')
           )
-            return rule.style.paddingBottom;
+            return rule.style.height;
           if ('cssRules' in rule) {
-            const nested = findPadding((rule as CSSGroupingRule).cssRules);
+            const nested = findHeight((rule as CSSGroupingRule).cssRules);
             if (nested) return nested;
           }
         }
@@ -448,12 +448,12 @@ for (const mode of ['ios', 'display-mode'] as const) {
       for (const sheet of document.styleSheets) {
         // External font stylesheets are not readable through CSSOM.
         if (sheet.href && new URL(sheet.href).origin !== location.origin) continue;
-        const padding = findPadding(sheet.cssRules);
-        if (padding) return padding;
+        const found = findHeight(sheet.cssRules);
+        if (found) return found;
       }
       return '';
     });
-    expect(padding).toContain('env(safe-area-inset-bottom');
+    expect(height).toMatch(/^max\(16px, ?env\(safe-area-inset-bottom/);
   });
 }
 
