@@ -218,7 +218,7 @@ fas db list
 
 ## `fas screencheck`
 
-Browser layout check at the manifest's `min_viewport_width`, in portrait and landscape. Install the optional Playwright browser dependency when prompted.
+Browser layout check at the manifest's `min_viewport_width`, in portrait and landscape, plus the UI rules below. Install the optional Playwright browser dependency when prompted.
 
 ```bash
 fas screencheck                      # build + test
@@ -232,6 +232,27 @@ At portrait phone sizes it also warns, without failing the run, about the
 controls, or the app's name, in a strip starting within 24px under the top
 `header`, and a first visible `h1`/`h2` in `main` over 28px. It checks the first
 screen only; detail screens need a manual look at 390px.
+
+It then runs the [UI rules](ui-rules.md) at four viewports, each at the default
+and the Huge text size (root font 175%): phone 390x844, small phone 320x640,
+landscape phone 844x390 (a touch device) and desktop 1280x800. The app is
+emulated as installed (`display-mode: standalone`), so the status bar shows.
+Each finding is a warning with its rule, selector and the viewports it was seen
+at; none changes the exit code.
+
+| Rule | Warns when |
+|------|------------|
+| `horizontal-overflow` | the page scrolls sideways |
+| `header-height` | the top `header` is not 49px tall |
+| `header-text-size` | any element of the top bar changes its box (size or position) between the default and Huge text |
+| `status-bar-height` | the installed `[data-fas-status-bar]` is over 16px tall |
+| `status-bar-landscape` | the status bar is visible on a touch device in landscape |
+| `tap-target` | a `button`, `a[href]`, `input`, `select` or `[role=button]` is under 44x44px (hidden elements, inline links in running text and the status bar are skipped; a checkbox counts by its label) |
+| `input-font-size` | a text input, `select` or `textarea` has a computed font size under 16px (iOS zooms the page on focus) |
+| `bottom-bar` | scrolled to the end, content still reaches behind a `position: fixed` or `sticky` bottom bar |
+
+The header check needs the app's top bar to be a `header` (or `role="banner"`) at
+the top of the page.
 
 ## `fas quality`
 

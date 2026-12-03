@@ -8,9 +8,15 @@ import { pathToFileURL } from 'node:url';
 import { extractInlineManifest } from '@freeappstore/compliance';
 import {
   checkMobileLayout,
+  checkUiRules,
+  compareHeaderBoxes,
   computeQualityIndex,
   type MobileLayoutWarning,
   REFERENCE_VIEWPORTS,
+  UI_RULE_TEXT_SIZES,
+  UI_RULE_VIEWPORTS,
+  type UiRuleViewport,
+  type UiRuleWarning,
   viewportKey,
 } from '@freeappstore/quality';
 import { Command } from 'commander';
@@ -210,8 +216,10 @@ export const screencheckCommand = new Command('screencheck')
             passing.add(t.label);
           }
         }
-        await browser.close();
         renderMobileWarnings(results);
+        const uiResults = await measureUiRules(browser, url);
+        renderUiRuleWarnings(uiResults);
+        await browser.close();
 
         const cov = computeCoverage(matrix, passing);
         const failed = results.filter(
@@ -443,6 +451,120 @@ function renderMobileWarnings(results: MeasureResult[]): void {
     `\n${warn('⚠')} Mobile layout (warnings, see https://docs.freeappstore.online/ui/#phones-one-top-bar-content-first):\n`,
   );
   for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
+}
+
+/** One UI-rules finding with the sizes it was seen at. */
+export interface UiRuleResult {
+  /** e.g. `phone 390×844, Huge text`. */
+  viewport: string;
+  warnings: UiRuleWarning[];
+}
+
+/** Viewport label for the UI-rules pass: `phone 390×844, Huge text`. */
+export function uiRuleViewportLabel(v: UiRuleViewport, textLabel: string): string {
+  return `${v.label} ${v.width}×${v.height}, ${textLabel}`;
+}
+
+/**
+ * UI-rules warnings (#919), once per rule and selector with every viewport it
+ * was seen at. Warnings never change the exit code.
+ */
+export function uiRuleLines(results: readonly UiRuleResult[]): string[] {
+  const seen = new Map<string, { w: UiRuleWarning; viewports: string[] }>();
+  for (const r of results) {
+    for (const w of r.warnings) {
+      const key = `${w.rule} ${w.selector}`;
+      const entry = seen.get(key) ?? { w, viewports: [] };
+      entry.viewports.push(r.viewport);
+      seen.set(key, entry);
+    }
+  }
+  return [...seen.values()].map(
+    ({ w, viewports }) => `[${w.rule}] <${w.selector}> ${w.message} (at ${viewports.join('; ')})`,
+  );
+}
+
+function renderUiRuleWarnings(results: UiRuleResult[]): void {
+  const lines = uiRuleLines(results);
+  const isTTY = Boolean(process.stdout.isTTY) && process.env.NO_COLOR !== '1';
+  const warn = (s: string) => (isTTY ? `\x1b[33m${s}\x1b[39m` : s);
+  if (lines.length === 0) {
+    process.stdout.write(
+      `\n✓ UI rules: no warnings at ${results.length} viewport/text-size combinations.\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    `\n${warn('⚠')} UI rules (warnings, see https://docs.freeappstore.online/ui-rules/):\n`,
+  );
+  for (const line of lines) process.stdout.write(`  ${warn('⚠')} ${line}\n`);
+}
+
+/**
+ * Emulates an installed app: the SDK's useStandalone reads this media query
+ * and navigator.standalone, so the status bar renders.
+ */
+const STANDALONE_SCRIPT = `
+  (() => {
+    const orig = window.matchMedia.bind(window);
+    window.matchMedia = (q) => {
+      const mql = orig(q);
+      if (!/display-mode:\\s*standalone/.test(q)) return mql;
+      return new Proxy(mql, {
+        get(t, p) {
+          if (p === 'matches') return true;
+          const v = t[p];
+          return typeof v === 'function' ? v.bind(t) : v;
+        },
+      });
+    };
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+  })();
+`;
+
+/**
+ * Runs the UI rules (#919) at the reference viewports, each at the default and
+ * the Huge text size, in one browser. The app is emulated as installed (status
+ * bar shown); phones are touch devices. The header's boxes are compared across
+ * the text sizes of each viewport.
+ */
+async function measureUiRules(
+  browser: { newPage: (opts: unknown) => Promise<unknown> },
+  url: string,
+): Promise<UiRuleResult[]> {
+  const results: UiRuleResult[] = [];
+  for (const v of UI_RULE_VIEWPORTS) {
+    let baseBoxes: ReturnType<typeof checkUiRules>['headerBoxes'] = [];
+    for (const size of UI_RULE_TEXT_SIZES) {
+      const page = (await browser.newPage({
+        viewport: { width: v.width, height: v.height },
+        hasTouch: v.touch,
+        isMobile: v.touch,
+      })) as {
+        addInitScript: (script: string) => Promise<void>;
+        goto: (u: string, o?: unknown) => Promise<unknown>;
+        evaluate: <T, A = undefined>(fn: (arg: A) => T, arg?: A) => Promise<T>;
+        close: () => Promise<void>;
+      };
+      await page.addInitScript(STANDALONE_SCRIPT);
+      await page.goto(url, { waitUntil: 'networkidle' });
+      // The SDK text-size preference sets the root font size inline.
+      if (size.percent !== 100) {
+        await page.evaluate(
+          new Function(
+            `document.documentElement.style.fontSize = '${size.percent}%';`,
+          ) as () => void,
+        );
+      }
+      await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 250)));
+      const { warnings, headerBoxes } = await page.evaluate(checkUiRules);
+      await page.close();
+      if (size.percent === 100) baseBoxes = headerBoxes;
+      else warnings.push(...compareHeaderBoxes(baseBoxes, headerBoxes, size.label));
+      results.push({ viewport: uiRuleViewportLabel(v, size.label), warnings });
+    }
+  }
+  return results;
 }
 
 function renderCoverage(

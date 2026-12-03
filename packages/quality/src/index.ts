@@ -25,6 +25,18 @@ export {
   type MobileLayoutOptions,
   type MobileLayoutWarning,
 } from './mobile-layout.js';
+export {
+  checkUiRules,
+  compareHeaderBoxes,
+  UI_RULE_TEXT_SIZES,
+  UI_RULE_VIEWPORTS,
+  type UiHeaderBox,
+  type UiRule,
+  type UiRulesResult,
+  type UiRuleTextSize,
+  type UiRuleViewport,
+  type UiRuleWarning,
+} from './ui-rules.js';
 
 export interface ViewportReport {
   type: 'fas:quality';

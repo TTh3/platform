@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { REFERENCE_VIEWPORTS } from '@freeappstore/quality';
+import { REFERENCE_VIEWPORTS, UI_RULE_TEXT_SIZES, UI_RULE_VIEWPORTS } from '@freeappstore/quality';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pathLookupCommand } from '../one-shot/doctor.js';
 import {
@@ -11,6 +11,8 @@ import {
   mobileWarningLines,
   pickMatrix,
   readManifest,
+  uiRuleLines,
+  uiRuleViewportLabel,
 } from './screencheck.js';
 
 describe('pickMatrix', () => {
@@ -201,5 +203,40 @@ describe('mobile layout warnings (#902)', () => {
       ]),
     ).toEqual(['<div.toolbar> 3 controls in a row under the top bar (at 320, 393px wide)']);
     expect(mobileWarningLines([{ width: 320, mobileWarnings: [] }])).toEqual([]);
+  });
+});
+
+describe('UI rules (#919)', () => {
+  it('runs the four reference viewports at the default and Huge text size', () => {
+    expect(UI_RULE_VIEWPORTS.map((v) => `${v.width}x${v.height}:${v.touch}`)).toEqual([
+      '390x844:true',
+      '320x640:true',
+      '844x390:true',
+      '1280x800:false',
+    ]);
+    expect(UI_RULE_TEXT_SIZES.map((t) => t.percent)).toEqual([100, 175]);
+  });
+
+  it('labels a viewport with its size and text size', () => {
+    const [phone, small] = UI_RULE_VIEWPORTS;
+    expect(uiRuleViewportLabel(phone!, 'Huge text')).toBe('phone 390×844, Huge text');
+    expect(uiRuleViewportLabel(small!, 'default text')).toBe('small phone 320×640, default text');
+  });
+
+  it('reports each rule and selector once with every viewport it was seen at', () => {
+    const tap = {
+      rule: 'tap-target' as const,
+      selector: 'button.tiny',
+      message: 'tap target is under 44x44px',
+    };
+    const lines = uiRuleLines([
+      { viewport: 'phone 390×844, default text', warnings: [tap] },
+      { viewport: 'phone 390×844, Huge text', warnings: [tap] },
+      { viewport: 'desktop 1280×800, default text', warnings: [] },
+    ]);
+    expect(lines).toEqual([
+      '[tap-target] <button.tiny> tap target is under 44x44px (at phone 390×844, default text; phone 390×844, Huge text)',
+    ]);
+    expect(uiRuleLines([{ viewport: 'phone 390×844, default text', warnings: [] }])).toEqual([]);
   });
 });
