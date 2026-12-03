@@ -3631,7 +3631,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-02T05:52:13.487Z",
-      "creatorGithub": "liutkwilliam"
+      "creatorGithub": "liutkwilliam",
+      "permissions": []
     },
     {
       "id": "learn-asl",
@@ -3647,7 +3648,13 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-02T12:28:08.789Z",
-      "creatorGithub": "TTh3"
+      "creatorGithub": "TTh3",
+      "permissions": [
+        {
+          "name": "camera",
+          "reason": "Check your ASL handshapes in real time on your device"
+        }
+      ]
     }
   ]
 }
