@@ -6,6 +6,9 @@ is generated, verifies every upload before it is public, and never overwrites a 
 Epic: [#727](https://github.com/freeappstore-online/platform/issues/727). Implementation:
 `packages/backend/src/routes/generation.ts`.
 
+The proposed [shared speech catalog](adr/005-shared-generated-speech.md) describes how
+apps could reuse generated clips and narration across app boundaries.
+
 ## Threat model
 
 - **Users can't choose what is generated.** The app owner publishes *sets* (model, model version,
