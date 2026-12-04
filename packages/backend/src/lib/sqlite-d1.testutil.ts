@@ -80,13 +80,15 @@ export function sqliteD1(opts: { before?: string } = {}): { db: SqliteDb; d1: D1
       };
       return stmt;
     },
-    // Like D1: one transaction; a SELECT yields rows, a write yields meta.changes.
+    // Like D1: one transaction; SELECT and RETURNING yield rows.
     async batch(stmts: Array<{ sql: string; all(): Promise<unknown>; run(): Promise<unknown> }>) {
       db.exec('BEGIN');
       try {
         const results = [];
         for (const s of stmts)
-          results.push(await (/^\s*(SELECT|WITH)\b/i.test(s.sql) ? s.all() : s.run()));
+          results.push(
+            await (/^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(s.sql) ? s.all() : s.run()),
+          );
         db.exec('COMMIT');
         return results;
       } catch (error) {

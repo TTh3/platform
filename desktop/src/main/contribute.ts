@@ -10,6 +10,7 @@ import {
 } from '@freeappstore/sdk';
 import {
   contributeKokoroApps,
+  KokoroError,
   type KokoroEvent,
   type KokoroResult,
   type KokoroRunner,
@@ -309,6 +310,10 @@ export class Contribute {
   stop(): void {
     this.controller?.abort(new Error('Stopped'));
     this.discovery?.controller.abort();
+  }
+
+  encoderFailed(reason: string): void {
+    this.controller?.abort(new KokoroError(reason, 'encode'));
   }
 
   /**
@@ -742,8 +747,10 @@ export class Contribute {
       ],
       a.epoch,
     );
+    const { leaseAttemptId } = job as GenerationJob & { leaseAttemptId?: string };
+    const event = { jobId: job.id, leaseAttemptId, ...record };
     a.generation
-      .recordAttempts([{ jobId: job.id, ...record }])
+      .recordAttempts([event])
       .catch((e) => console.warn('contribute: attempt record not sent', e));
   }
 
@@ -798,7 +805,13 @@ export class Contribute {
     };
     /** Ends the job in hand as stopped: by a condition (given back, #841), or by the user. */
     const stopped = () => {
-      const hold = heldBy(controller.signal.reason);
+      const cause: unknown = controller.signal.reason;
+      if (cause instanceof KokoroError) {
+        end('failed', cause.message, cause);
+        this.set({ failed: this.state.failed + 1, current: null });
+        return;
+      }
+      const hold = heldBy(cause);
       if (hold) end('stopped', `Paused: ${hold.text}`, undefined, holdReason(hold));
       else end('stopped', 'stopped before it finished');
     };
@@ -865,7 +878,9 @@ export class Contribute {
       else end('stopped', 'the lease ran out before it finished');
       this.set({
         message: controller.signal.aborted
-          ? null
+          ? controller.signal.reason instanceof KokoroError
+            ? controller.signal.reason.message
+            : null
           : 'No more work for now. FreeAppStore looks again every 15 minutes.',
       });
     } catch (err) {

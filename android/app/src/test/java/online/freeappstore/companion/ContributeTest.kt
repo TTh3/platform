@@ -915,7 +915,8 @@ class ContributeTest {
 
     /** #827: each attempt's record, kept with the job's row and sent, with the time each stage took and the device's state. */
     @Test fun eachAttemptIsRecordedWithItsStageTimesAndSent() {
-        api.jobs += job("j1", "One. Two.")
+        val leaseAttemptId = "a".repeat(32)
+        api.jobs += job("j1", "One. Two.").put("leaseAttemptId", leaseAttemptId)
         var load = 300L
         val timed = object : Synthesizer by synth { // a second a sentence, the first loading the model for 0.3 s more
             override var loadedMs = 0L
@@ -939,8 +940,11 @@ class ContributeTest {
             "chargingStart" to true, "chargingEnd" to false, "batteryStart" to 80, "batteryEnd" to 78, "startedAt" to now,
             // 0.3 s load, 2 s synthesis, 3 encoder writes of 50 ms, 0.7 s upload; 0.5 s + 0.4 s pause + 0.5 s of audio
             "wallMs" to 3_150L, "loadMs" to 300L, "synthMs" to 2_000L, "encodeMs" to 150L, "uploadMs" to 700L, "cpuMs" to 2_500L, "peakMemMb" to 150L,
-            "rtf" to 1.429, "bytes" to 33_600L, "durationMs" to 1_400L), sent.keys().asSequence().associateWith { sent.get(it) })
-        assertSame("kept with the job's row", sent, log.attempts["j1"])
+            "rtf" to 1.429, "bytes" to 33_600L, "durationMs" to 1_400L, "leaseAttemptId" to leaseAttemptId),
+            sent.keys().asSequence().associateWith { sent.get(it) })
+        val keptAttempt = log.attempts["j1"]!!
+        assertFalse(keptAttempt.has("leaseAttemptId"))
+        assertEquals(sent.getLong("wallMs"), keptAttempt.getLong("wallMs"))
         assertEquals("the audio stays on the phone for playback", 33_600L, kept.audio("j1")!!.length())
         assertEquals("One. Two." to listOf(Segment(0, 4, 0, 500), Segment(5, 9, 900, 1_400)), kept.playback("j1"))
         assertFalse(File(dir, "contribution.m4a").exists())

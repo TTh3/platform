@@ -328,7 +328,9 @@ function record(p: Pending, outcome: RunRecord['outcome'], reason: string | null
   // Battery at the end, then the server's copy: numbers only, best effort (#827)
   void power().then(end => {
     if (end.battery !== undefined) Object.assign(attempt, { batteryEnd: end.battery, chargingEnd: end.charging })
-    return p.generation.recordAttempts([{ jobId: job.id, ...attempt }])
+    const { leaseAttemptId } = job as typeof job & { leaseAttemptId?: string }
+    const event = { jobId: job.id, leaseAttemptId, ...attempt }
+    return p.generation.recordAttempts([event])
   }).catch(e => console.warn('generation: attempt record not sent', e))
   saveRun(run)
 }

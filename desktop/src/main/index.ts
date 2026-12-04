@@ -788,12 +788,16 @@ function engineWindowContents(): WebContents {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event) => event.preventDefault());
   // A crashed renderer takes the job in hand with it: stop, and start over on the next look
-  contents.on('render-process-gone', () => {
-    contribute.stop();
+  contents.on('render-process-gone', (_event, details) => {
+    if (engineWindow !== win) return;
+    contribute.encoderFailed(
+      `The audio encoder process exited (${details.reason}, code ${details.exitCode}).`,
+    );
     win.destroy();
   });
   win.on('closed', () => {
-    if (engineWindow === win) engineWindow = null;
+    if (engineWindow !== win) return;
+    engineWindow = null;
     encoders.closed();
   });
   void win.loadFile(fileURLToPath(new URL('../renderer/contribute.html', import.meta.url)));

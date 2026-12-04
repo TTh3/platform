@@ -265,7 +265,9 @@ credential (`Bearer ndev_…`). Blocked contributors get `403`.
   ([#813](https://github.com/freeappstore-online/platform/issues/813),
   [#827](https://github.com/freeappstore-online/platform/issues/827)): one record per lease (a resend
   replaces it, and a job taken again after an interruption is one lease, so its next record replaces
-  the earlier one; jobs the caller never leased are ignored). `runner` is `android`, `ios`, `browser` or
+  the earlier one; jobs the caller never leased are ignored). Send the claim's optional
+  `leaseAttemptId` alongside `jobId` so a late report cannot replace a newer lease's record.
+  `runner` is `android`, `ios`, `browser` or
   `desktop`; `reason` is the local end: `submitted`, `user_stop`, `unplugged`, `thermal`,
   `background_expired`, `network`, `lease_403`, `lease_cap`, `model_missing`, `model_error`,
   `encode_error`, `too_large`, `unsupported`, `server_4xx`, `server_5xx` or `other`. Optional fields,
@@ -298,8 +300,11 @@ Public (no auth):
 
 ## Verification
 
-Each pending submission is verified right after upload (in the background) and by a 15-minute cron
-that retries anything unfinished, in `packages/backend/src/lib/generation-verify.ts`:
+The verifier checks each upload in the background. A 15-minute cron retries unfinished checks
+and resumes verified submissions interrupted before publication. Audio and timing files reach
+permanent storage before the artifact appears in the public manifest.
+
+The checks in `packages/backend/src/lib/generation-verify.ts` are:
 
 1. **Container**: WAV (PCM header and data chunk), MP4/M4A (boxes tile the file, `mvhd` duration,
    an audio track whose samples all lie inside the file) or Ogg Opus (complete pages, end of stream,

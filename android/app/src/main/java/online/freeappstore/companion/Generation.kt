@@ -37,6 +37,7 @@ data class ModelId(val model: String, val version: String)
 data class GenerationJob(
     val id: String, val setId: String, val key: String, val text: String, val model: ModelId, val params: JSONObject,
     val formats: List<String>, val maxBytes: Long, val language: String?, val leaseToken: String, val leaseExpiresAt: Long,
+    val leaseAttemptId: String? = null,
 )
 
 /**
@@ -221,6 +222,7 @@ class GenerationClient(private val api: FasApi, private val credential: () -> St
                 maxBytes = j.optLong("maxBytes"), language = if (j.isNull("language")) null else j.getString("language"),
                 leaseToken = j.getString("leaseToken"),
                 leaseExpiresAt = epochMs(j.get("leaseExpiresAt")),
+                leaseAttemptId = if (j.isNull("leaseAttemptId")) null else j.getString("leaseAttemptId"),
             )
         }
         private fun epochMs(value: Any) = if (value is Number) value.toLong() else Instant.parse(value.toString()).toEpochMilli()
@@ -386,7 +388,7 @@ class Contributor(
         GenerationPolicy.refusal(job, synth, handled, now())?.let { reason ->
             if (handled) return false // already on the record: this attempt is not, and is not sent either
             log.record(row("skipped", reason))
-            finish(appId, attempt.end(AttemptReason.refusal(reason)))
+            finish(appId, job, attempt.end(AttemptReason.refusal(reason)))
             return false
         }
         val file = File(workDir, "contribution.m4a")
@@ -445,13 +447,18 @@ class Contributor(
             return false
         } finally {
             file.delete()
-            if (attempt.reason != null) finish(appId, attempt.end(attempt.reason!!))
+            if (attempt.reason != null) finish(appId, job, attempt.end(attempt.reason!!))
         }
     }
     /** Keeps the attempt record with the job's row and sends it (#827), best-effort: a failure never fails the job. */
-    private fun finish(appId: String, record: JSONObject) {
+    private fun finish(appId: String, job: GenerationJob, record: JSONObject) {
         runCatching { log.attempt(record.getString("jobId"), record) }.onFailure { System.err.println("Could not keep the attempt record: $it") }
-        runCatching { client.events(appId, listOf(record)) }.onFailure { System.err.println("Could not send the attempt record: $it") }
+        runCatching {
+            val event = job.leaseAttemptId?.let { id ->
+                JSONObject(record, record.keys().asSequence().toList().toTypedArray()).put("leaseAttemptId", id)
+            } ?: record
+            client.events(appId, listOf(event))
+        }.onFailure { System.err.println("Could not send the attempt record: $it") }
     }
     /**
      * The job's own input, verbatim: the only text this path can generate. Narrated a sentence at a time as Books does

@@ -51,6 +51,7 @@ struct GenerationJob {
     let language: String?
     let leaseToken: String
     let leaseExpiresAt: Int64
+    var leaseAttemptId: String? = nil
 }
 
 /// One job on this phone's contribution record. `status`: generating from the claim (#835), uploading, then the server's
@@ -212,8 +213,13 @@ final class GenerationClient: @unchecked Sendable {
 
     /// Attempt records (#813, #827) of jobs this phone leased. Returns how many the server recorded.
     @discardableResult
-    func events(_ appId: String, records: [(jobId: String, record: AttemptRecord)], timeout: TimeInterval? = nil) async throws -> Int {
-        let body = try JSONSerialization.data(withJSONObject: ["events": try records.map { try $0.record.event($0.jobId) }])
+    func events(_ appId: String, records: [(job: GenerationJob, record: AttemptRecord)], timeout: TimeInterval? = nil) async throws -> Int {
+        let events = try records.map { item in
+            var event = try item.record.event(item.job.id)
+            event["leaseAttemptId"] = item.job.leaseAttemptId
+            return event
+        }
+        let body = try JSONSerialization.data(withJSONObject: ["events": events])
         let result = try await api.request("POST", "/apps/\(appId)/generation/events", token: try token(), body: body, timeout: timeout)
         return (result["recorded"] as? NSNumber)?.intValue ?? 0
     }
@@ -263,7 +269,8 @@ final class GenerationClient: @unchecked Sendable {
             text: input.count == 1 ? input["text"] as? String ?? "" : "",
             model: ModelId(model: model, version: version), params: j["params"] as? [String: Any] ?? [:],
             formats: j["formats"] as? [String] ?? [], maxBytes: (j["maxBytes"] as? NSNumber)?.int64Value ?? 0,
-            language: j["language"] as? String, leaseToken: leaseToken, leaseExpiresAt: try epochMs(j["leaseExpiresAt"]))
+            language: j["language"] as? String, leaseToken: leaseToken, leaseExpiresAt: try epochMs(j["leaseExpiresAt"]),
+            leaseAttemptId: j["leaseAttemptId"] as? String)
     }
 
     /// ms epoch numbers (what the backend sends), or an ISO 8601 time.
@@ -553,7 +560,7 @@ final class Contributor {
         do { try log.saveAttempt(job.id, record) } catch { Self.logger.error("attempt record not kept: \(error.localizedDescription, privacy: .public)") }
         // Best effort and short (#828): after iOS ends a background run only seconds are left before the task must
         // complete, so a slow network can't hold it; the record stays with the job's row either way.
-        do { try await client.events(appId, records: [(job.id, record)], timeout: keepGoing() ? 5 : 2) }
+        do { try await client.events(appId, records: [(job, record)], timeout: keepGoing() ? 5 : 2) }
         catch { Self.logger.error("attempt record not sent: \(error.localizedDescription, privacy: .public)") } // best effort: never fails the job
         return submitted
     }

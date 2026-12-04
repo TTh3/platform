@@ -38,9 +38,12 @@ export class TtsProcess {
     if (this.port) return this.port;
     const port = this.fork();
     this.port = port;
-    port.on('message', (m) => this.receive(m));
+    port.on('message', (m) => {
+      if (this.port === port) this.receive(m);
+    });
     port.on('exit', () => {
-      if (this.port === port) this.port = null;
+      if (this.port !== port) return;
+      this.port = null;
       this.failAll(new Error('the TTS process ended'));
     });
     return port;
@@ -108,58 +111,85 @@ export type EncoderReply =
   | { type: 'done'; id: number; file: ArrayBuffer }
   | { type: 'error'; id: number; message: string; audioQuality?: boolean };
 
+type EncodingSession = {
+  error?: Error;
+  pending?: { resolve: (b: Uint8Array) => void; reject: (e: Error) => void };
+  result?: Promise<Uint8Array>;
+};
+
 /**
  * AAC encodings in the hidden window, which has WebCodecs (the main process has none): samples
  * go over as they are spoken, the finished MP4 comes back as bytes.
  */
 export class EncoderRelay {
   private ids = 0;
-  private waiting = new Map<
-    number,
-    { resolve: (b: Uint8Array) => void; reject: (e: Error) => void }
-  >();
-  /** Encodings started and not yet finished or cancelled; an error before `finish` waits here. */
-  private failed = new Map<number, Error>();
+  private active = new Map<number, EncodingSession>();
 
   constructor(private readonly send: (message: EncoderRequest) => void) {}
 
   start(sampleRate: number): Encoding {
     const id = ++this.ids;
-    this.send({ type: 'start', id, sampleRate });
+    const session: EncodingSession = {};
+    this.active.set(id, session);
+    try {
+      this.send({ type: 'start', id, sampleRate });
+    } catch (error) {
+      this.active.delete(id);
+      throw error;
+    }
     return {
-      write: (samples) => this.send({ type: 'write', id, samples }),
+      write: (samples) => {
+        if (this.active.has(id) && !session.error) this.send({ type: 'write', id, samples });
+      },
       finish: () => {
-        const err = this.failed.get(id);
-        this.failed.delete(id);
-        if (err) return Promise.reject(err);
-        return new Promise<Uint8Array>((resolve, reject) => {
-          this.waiting.set(id, { resolve, reject });
-          this.send({ type: 'finish', id });
+        if (session.result) return session.result;
+        if (session.error) {
+          this.active.delete(id);
+          return Promise.reject(session.error);
+        }
+        session.result = new Promise<Uint8Array>((resolve, reject) => {
+          session.pending = { resolve, reject };
         });
+        try {
+          this.send({ type: 'finish', id });
+        } catch (error) {
+          this.active.delete(id);
+          session.pending!.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+        return session.result;
       },
       cancel: () => {
-        this.failed.delete(id);
-        this.waiting.delete(id);
+        if (!this.active.delete(id)) return;
+        session.error = new Error('encoding cancelled');
+        session.pending?.reject(session.error);
         this.send({ type: 'cancel', id });
       },
     };
   }
 
-  receive(m: EncoderReply): void {
-    const waiting = this.waiting.get(m.id);
-    this.waiting.delete(m.id);
-    if (m.type === 'done') {
-      waiting?.resolve(new Uint8Array(m.file));
-      return;
+  receive(message: EncoderReply): void {
+    const session = this.active.get(message.id);
+    if (!session) return;
+    if (message.type === 'error') {
+      session.error = message.audioQuality
+        ? new AudioQualityError(message.message)
+        : new Error(message.message);
+      if (!session.pending) return;
+      session.pending.reject(session.error);
+    } else {
+      if (!session.pending) return;
+      session.pending.resolve(new Uint8Array(message.file));
     }
-    const error = m.audioQuality ? new AudioQualityError(m.message) : new Error(m.message);
-    if (waiting) waiting.reject(error);
-    else this.failed.set(m.id, error);
+    this.active.delete(message.id);
   }
 
-  /** The window went away: every encoding in hand fails. */
+  /** The window went away: every encoding in hand fails, even before finish. */
   closed(): void {
-    for (const { reject } of this.waiting.values()) reject(new Error('the encoder window closed'));
-    this.waiting.clear();
+    const error = new Error('the encoder window closed');
+    for (const session of this.active.values()) {
+      session.error = error;
+      session.pending?.reject(error);
+    }
+    this.active.clear();
   }
 }

@@ -68,6 +68,19 @@ describe('TtsProcess', () => {
     tts.close();
     await expect(pending).rejects.toThrow();
   });
+
+  it('ignores the old utility process exiting after a replacement starts', async () => {
+    const old = fakePort();
+    old.port.kill = () => true; // Electron reports the exit asynchronously.
+    const replacement = fakePort();
+    const processes = [old, replacement];
+    const tts = new TtsProcess(() => processes.shift()!.port);
+    await tts.say('kokoro@v1.0', 'Hello.', 0, 1, false, 1);
+    tts.close();
+    const speech = tts.say('kokoro@v1.0', 'Again.', 0, 1, false, 1);
+    old.emitter.emit('exit', 0);
+    expect((await speech).sampleRate).toBe(24_000);
+  });
 });
 
 describe('EncoderRelay', () => {
@@ -88,7 +101,22 @@ describe('EncoderRelay', () => {
     relay.receive({ type: 'error', id: 1, message: 'bad data' });
     await expect(broken.finish()).rejects.toThrow('bad data');
     const lost = relay.start(24_000).finish();
+    const notFinished = relay.start(24_000);
     relay.closed();
     await expect(lost).rejects.toThrow('the encoder window closed');
+    await expect(notFinished.finish()).rejects.toThrow('the encoder window closed');
+  });
+
+  it('cancels an outstanding finish and ignores late encoder replies', async () => {
+    const sent: { type: string; id: number }[] = [];
+    const relay = new EncoderRelay((m) => sent.push(m));
+    const encoding = relay.start(24_000);
+    const pending = encoding.finish();
+    expect(encoding.finish()).toBe(pending);
+    encoding.cancel();
+    relay.receive({ type: 'error', id: 1, message: 'late error' });
+    await expect(pending).rejects.toThrow('encoding cancelled');
+    encoding.cancel();
+    expect(sent.map((message) => message.type)).toEqual(['start', 'finish', 'cancel']);
   });
 });

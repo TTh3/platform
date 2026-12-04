@@ -18,6 +18,7 @@ import {
 } from '../lib/auth.js';
 import { diagnosticText, generationActivity } from '../lib/generation-activity.js';
 import { approvedModel, GENERATION_MODELS, setProblem } from '../lib/generation-models.js';
+import { acceptSubmission, pruneArtifactStaging } from '../lib/generation-publication.js';
 import { cpsBand, type Verdict, verdict } from '../lib/generation-verify.js';
 import { verifyGithubOidc } from '../lib/github-oidc.js';
 import { nativeBody, nativeDevice, nativeHash, nativeRandom } from '../lib/native-companion.js';
@@ -802,14 +803,15 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
     throw new HttpError(429, DAILY_LIMIT);
   }
   const token = `glt_${nativeRandom()}`;
+  const tokenHash = await nativeHash(token);
   // One open lease per runner (#825): a new claim releases this runner's
   // previous one, whose job that user is given again only if its attempt record
   // says it was interrupted (#841). The user's other devices keep theirs, up to
   // `userLeases` open leases in all.
   await c.env.DB.prepare(
-    "UPDATE generation_leases SET state = 'released' WHERE user_id = ? AND runner = ? AND state = 'open'",
+    "UPDATE generation_leases SET state = 'released' WHERE user_id = ? AND runner = ? AND state = 'open' AND expires_at > ?",
   )
-    .bind(who.id, who.runner)
+    .bind(who.id, who.runner, now)
     .run();
   const held = await c.env.DB.prepare(
     "SELECT COUNT(*) AS n FROM generation_leases WHERE user_id = ? AND state = 'open' AND expires_at > ?",
@@ -844,7 +846,7 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
     .bind(
       who.id,
       appId,
-      await nativeHash(token),
+      tokenHash,
       now,
       now + GENERATION_LIMITS.leaseMs,
       b.setId ?? null,
@@ -874,6 +876,7 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
       language: job!.language,
       catalogue: approvedModel(job!.model, job!.model_version) ?? null,
       leaseToken: token,
+      leaseAttemptId: tokenHash.slice(0, 32),
       leaseExpiresAt: now + GENERATION_LIMITS.leaseMs,
     },
   });
@@ -1359,7 +1362,14 @@ generationRoutes.put('/apps/:appId/generation/settings', async (c) => {
 function attemptRecord(e: Record<string, unknown>): Record<string, unknown> {
   const record: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(e)) {
-    if (name === 'jobId' || name === 'runner' || name === 'reason' || value === null) continue;
+    if (
+      name === 'jobId' ||
+      name === 'runner' ||
+      name === 'reason' ||
+      name === 'leaseAttemptId' ||
+      value === null
+    )
+      continue;
     const type = RECORD_FIELDS[name as keyof typeof RECORD_FIELDS];
     const ok =
       type === 'string'
@@ -1394,13 +1404,16 @@ generationRoutes.post('/apps/:appId/generation/events', async (c) => {
       typeof e !== 'object' ||
       typeof e.jobId !== 'string' ||
       !RUNNERS.includes(e.runner) ||
-      !GENERATION_END_REASONS.includes(e.reason)
+      !GENERATION_END_REASONS.includes(e.reason) ||
+      (e.leaseAttemptId !== undefined &&
+        (typeof e.leaseAttemptId !== 'string' || !/^[a-f0-9]{32}$/.test(e.leaseAttemptId)))
     )
       throw new HttpError(400, 'an event needs jobId, runner and reason');
     return {
       jobId: e.jobId as string,
       runner: e.runner as string,
       reason: e.reason as string,
+      attemptId: (e.leaseAttemptId as string | undefined) ?? null,
       record: attemptRecord(e),
     };
   });
@@ -1412,18 +1425,30 @@ generationRoutes.post('/apps/:appId/generation/events', async (c) => {
     GENERATION_LIMITS.eventsDaily,
   );
   if (!allowed) throw new HttpError(429, 'daily event limit reached; try tomorrow');
-  const results = await c.env.DB.batch(
+  const results = await c.env.DB.batch<{ job_id: string }>(
     rows.map((r) =>
       c.env.DB.prepare(
         `INSERT INTO generation_events (job_id, user_id, app_id, runner, reason, record, created_at)
          SELECT l.job_id, l.user_id, l.app_id, ?4, ?5, ?6, ?7 FROM generation_leases l
          WHERE l.job_id = ?1 AND l.user_id = ?2 AND l.app_id = ?3
+           AND (?8 IS NULL OR substr(l.token_hash, 1, 32) = ?8)
          ON CONFLICT (job_id, user_id) DO UPDATE SET runner = excluded.runner, reason = excluded.reason,
-           record = excluded.record, created_at = excluded.created_at`,
-      ).bind(r.jobId, who.id, appId, r.runner, r.reason, JSON.stringify(r.record), now),
+           record = excluded.record, created_at = excluded.created_at
+         RETURNING job_id`,
+      ).bind(
+        r.jobId,
+        who.id,
+        appId,
+        r.runner,
+        r.reason,
+        JSON.stringify(r.record),
+        now,
+        r.attemptId,
+      ),
     ),
   );
-  return c.json({ recorded: results.reduce((n, r) => n + r.meta.changes, 0) });
+  // D1's change count includes rows appended by the activity trigger.
+  return c.json({ recorded: results.reduce((n, r) => n + r.results.length, 0) });
 });
 
 /** The approved model catalogue (#886): what a set may name and what a runner downloads. Public. */
@@ -1551,7 +1576,8 @@ generationRoutes.get('/apps/:appId/generation/sets/:setId/manifest', async (c) =
   const set = await setRow(c.env.DB, appId, c.req.param('setId'));
   if (!set) return c.text('not found', 404);
   const { results } = await c.env.DB.prepare(
-    'SELECT * FROM generation_artifacts WHERE set_id = ? ORDER BY key',
+    `SELECT a.* FROM generation_artifacts a JOIN generation_jobs j ON j.id = a.job_id
+     WHERE a.set_id = ? AND j.status = 'accepted' ORDER BY a.key`,
   )
     .bind(set.id)
     .all<ArtifactRow>();
@@ -1578,7 +1604,8 @@ generationRoutes.get('/apps/:appId/generation/sets/:setId/manifest', async (c) =
 
 async function serveArtifact(c: Ctx, meta: boolean) {
   const row = await c.env.DB.prepare(
-    'SELECT * FROM generation_artifacts WHERE job_id = ? AND app_id = ?',
+    `SELECT a.* FROM generation_artifacts a JOIN generation_jobs j ON j.id = a.job_id
+     WHERE a.job_id = ? AND a.app_id = ? AND j.status = 'accepted'`,
   )
     .bind(c.req.param('jobId'), c.req.param('appId'))
     .first<ArtifactRow>();
@@ -1687,96 +1714,6 @@ generationRoutes.post('/apps/:appId/generation/contributors/:userId/block', asyn
 });
 
 /**
- * Promote a verified pending submission (#729). Write-once: the artifact row is
- * inserted first and its job_id PRIMARY KEY admits one per job, so a second
- * accept is `superseded` and can never overwrite. Only then are the bytes
- * copied out of quarantine, under a key unique to this submission.
- */
-export async function acceptSubmission(
-  env: Env,
-  submissionId: string,
-  durationMs: number | null,
-): Promise<'accepted' | 'superseded'> {
-  const db = env.DB;
-  const now = Date.now();
-  const sub = await db
-    .prepare(
-      `SELECT x.*, j.key, s.model, s.model_version FROM generation_submissions x
-       JOIN generation_jobs j ON j.id = x.job_id JOIN generation_sets s ON s.id = x.set_id
-       WHERE x.id = ? AND x.status = 'pending'`,
-    )
-    .bind(submissionId)
-    .first<SubmissionRow & { key: string; model: string; model_version: string }>();
-  if (!sub) throw new Error(`submission ${submissionId} is not pending`);
-  const objectKey = `a/${sub.app_id}/${sub.job_id}/${sub.id}`;
-  const metaKey = sub.meta_key ? `${objectKey}.meta` : null;
-  const inserted = await db
-    .prepare(
-      `INSERT INTO generation_artifacts (job_id, set_id, app_id, key, submission_id, user_id, device_kind, attestation,
-         object_key, meta_key, bytes, content_type, duration_ms, sha256, model, model_version, accepted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    )
-    .bind(
-      sub.job_id,
-      sub.set_id,
-      sub.app_id,
-      sub.key,
-      sub.id,
-      sub.user_id,
-      sub.device_kind,
-      sub.attestation,
-      objectKey,
-      metaKey,
-      sub.bytes,
-      sub.content_type,
-      durationMs,
-      sub.sha256,
-      sub.model,
-      sub.model_version,
-      now,
-    )
-    .run();
-  if (!inserted.meta.changes) {
-    await db
-      .prepare(
-        "UPDATE generation_submissions SET status = 'superseded', decided_at = ? WHERE id = ? AND status = 'pending'",
-      )
-      .bind(now, sub.id)
-      .run();
-    return 'superseded';
-  }
-  try {
-    const copies: [string, string, string][] = [[sub.object_key, objectKey, sub.content_type]];
-    if (sub.meta_key && metaKey) copies.push([sub.meta_key, metaKey, 'application/json']);
-    for (const [from, to, contentType] of copies) {
-      const object = await env.GENERATED!.get(from);
-      if (!object) throw new Error(`quarantined object ${from} is missing`);
-      await env.GENERATED!.put(to, await object.arrayBuffer(), { httpMetadata: { contentType } });
-    }
-  } catch (error) {
-    // Not public yet: undo, so a retry (or another submission) can accept.
-    await db
-      .prepare('DELETE FROM generation_artifacts WHERE job_id = ? AND submission_id = ?')
-      .bind(sub.job_id, sub.id)
-      .run();
-    throw error;
-  }
-  await db.batch([
-    db
-      .prepare("UPDATE generation_submissions SET status = 'accepted', decided_at = ? WHERE id = ?")
-      .bind(now, sub.id),
-    db.prepare("UPDATE generation_jobs SET status = 'accepted' WHERE id = ?").bind(sub.job_id),
-    db
-      .prepare(
-        "UPDATE generation_submissions SET status = 'superseded', decided_at = ? WHERE job_id = ? AND status = 'pending'",
-      )
-      .bind(now, sub.job_id),
-  ]);
-  await env.GENERATED!.delete(sub.meta_key ? [sub.object_key, sub.meta_key] : [sub.object_key]);
-  return 'accepted';
-}
-
-/**
  * Bounded, retryable cleanup. Artifacts of apps no longer in the store are
  * deleted object first (they are permanent); then those apps' sets (cascading
  * jobs, leases, submissions), blocks and audit rows go. Quarantine objects
@@ -1826,6 +1763,11 @@ export async function pruneGenerated(env: Env, now = Date.now(), limit = 100): P
       .prepare('DELETE FROM generation_events WHERE created_at < ?')
       .bind(now - GENERATION_LIMITS.eventsKeepMs),
   ]);
+  await pruneArtifactStaging(
+    env,
+    now - GENERATION_LIMITS.pendingMs - 86_400_000,
+    Math.min(limit, 500),
+  );
   return results.length;
 }
 
@@ -1848,7 +1790,12 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
     .first<SubmissionRow>();
   if (!sub) return;
   const unlock = () =>
-    db.prepare('UPDATE generation_submissions SET verifying_at = NULL WHERE id = ?').bind(id).run();
+    db
+      .prepare(
+        'UPDATE generation_submissions SET verifying_at = NULL WHERE id = ? AND verifying_at = ?',
+      )
+      .bind(id, now)
+      .run();
   const set = (await db
     .prepare('SELECT * FROM generation_sets WHERE id = ?')
     .bind(sub.set_id)
@@ -1875,11 +1822,11 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
     await logVerificationRetry(db, sub, 'could not read or verify uploaded audio');
     return void (await unlock());
   }
-  await db
+  const verified = await db
     .prepare(
       `UPDATE generation_submissions SET passed = ?, duration_ms = ?,
          status = CASE WHEN ? THEN status ELSE 'rejected' END, reason = ?, decided_at = CASE WHEN ? THEN NULL ELSE ? END
-       WHERE id = ? AND status = 'pending'`,
+       WHERE id = ? AND status = 'pending' AND verifying_at = ?`,
     )
     .bind(
       result.ok ? 1 : 0,
@@ -1889,8 +1836,10 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
       result.ok ? 1 : 0,
       Date.now(),
       id,
+      now,
     )
     .run();
+  if (!verified.meta.changes) return;
   if (!result.ok) {
     await env.GENERATED.delete(sub.meta_key ? [sub.object_key, sub.meta_key] : [sub.object_key]);
     return;
@@ -1903,9 +1852,9 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
     await logVerificationRetry(db, sub, 'could not publish verified audio');
     await db
       .prepare(
-        "UPDATE generation_submissions SET passed = NULL, verifying_at = NULL WHERE id = ? AND status = 'pending'",
+        "UPDATE generation_submissions SET passed = NULL, verifying_at = NULL WHERE id = ? AND status = 'pending' AND verifying_at = ?",
       )
-      .bind(id)
+      .bind(id, now)
       .run();
   }
 }
@@ -1961,7 +1910,7 @@ async function settleJob(env: Env, jobId: string, set: SetRow): Promise<void> {
   }
 }
 
-/** The 15-minute cron: verify a bounded batch of the oldest unverified submissions. */
+/** Verify new uploads and resume jobs interrupted between verification and publication. */
 export async function verifyPending(env: Env, limit = 25): Promise<number> {
   if (!env.GENERATED) return 0;
   const now = Date.now();
@@ -1973,5 +1922,33 @@ export async function verifyPending(env: Env, limit = 25): Promise<number> {
     .bind(now - GENERATION_LIMITS.verifyLockMs, limit)
     .all<{ id: string }>();
   for (const { id } of results) await verifySubmission(env, id);
-  return results.length;
+  const { results: interrupted } = await env.DB.prepare(
+    `SELECT j.id AS job_id, s.* FROM generation_submissions x
+       JOIN generation_jobs j ON j.id = x.job_id JOIN generation_sets s ON s.id = j.set_id
+       WHERE x.status = 'pending' AND x.passed = 1 AND j.status = 'open'
+       GROUP BY j.id HAVING count(*) >= s.replicas AND max(coalesce(x.verifying_at, 0)) < ?
+       ORDER BY max(coalesce(x.verifying_at, 0)), min(x.created_at) LIMIT ?`,
+  )
+    .bind(now - GENERATION_LIMITS.verifyLockMs, Math.max(1, Math.floor(limit / 4)))
+    .all<SetRow & { job_id: string }>();
+  for (const { job_id: jobId, ...set } of interrupted) {
+    try {
+      await settleJob(env, jobId, set);
+    } catch (error) {
+      console.error('generation resume:', jobId, error);
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO generation_activity (app_id, subject_id, at, kind, problem, message)
+           VALUES (?, ?, ?, 'verification_retry', 1, 'could not resume publication')`,
+        ).bind(set.app_id, jobId, now),
+        // Put a failed recovery behind other eligible jobs on the next pass.
+        env.DB.prepare(
+          `UPDATE generation_submissions SET verifying_at = ?
+           WHERE job_id = ? AND status = 'pending' AND passed = 1
+             AND coalesce(verifying_at, 0) < ?`,
+        ).bind(now, jobId, now - GENERATION_LIMITS.verifyLockMs),
+      ]).catch((err: unknown) => console.error('generation resume log:', jobId, err));
+    }
+  }
+  return results.length + interrupted.length;
 }

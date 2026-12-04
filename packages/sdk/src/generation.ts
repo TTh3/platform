@@ -212,6 +212,8 @@ export interface GenerationJob extends GenerationModel {
   /** The set's catalogue entry (#886): what to download for this model; null for a model not in it. */
   catalogue: GenerationCatalogueEntry | null;
   leaseToken: string;
+  /** Identifies the specific lease when reporting an attempt. */
+  leaseAttemptId?: string;
   /** Lease end (ms epoch). */
   leaseExpiresAt: number;
 }
@@ -613,7 +615,9 @@ export class Generation {
    * Report how attempts at jobs this user leased went (#827), 1-50 at a time; one record per
    * lease, a resend replaces it. Returns how many were recorded (jobs never leased are ignored).
    */
-  async recordAttempts(events: (GenerationAttemptRecord & { jobId: string })[]): Promise<number> {
+  async recordAttempts(
+    events: (GenerationAttemptRecord & { jobId: string; leaseAttemptId?: string })[],
+  ): Promise<number> {
     return ((await this.json('/events', 'POST', { events })) as { recorded: number }).recorded;
   }
 

@@ -2,17 +2,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../index.js';
 import { pruneGenerationActivity } from '../lib/generation-activity.js';
 import { M4A, OGG, SENTENCE, wav } from '../lib/generation-audio.testutil.js';
+import { acceptSubmission } from '../lib/generation-publication.js';
 import { _resetJwksCache } from '../lib/github-oidc.js';
 import { nativeHash } from '../lib/native-companion.js';
 import { signSession } from '../lib/session.js';
 import { hasSqlite, sqliteD1 } from '../lib/sqlite-d1.testutil.js';
 import { APP_ORG_ID, DEPLOY_AUDIENCE } from './deploy.js';
-import {
-  acceptSubmission,
-  GENERATION_LIMITS,
-  pruneGenerated,
-  verifyPending,
-} from './generation.js';
+import { GENERATION_LIMITS, pruneGenerated, verifyPending } from './generation.js';
 
 const KEY = 'a'.repeat(64);
 const DEVICE = `ndev_${'b'.repeat(64)}`;
@@ -133,7 +129,9 @@ async function setup({ verify = true } = {}) {
     if (r.status === 204) return null;
     expect(r.status).toBe(200);
     return (
-      (await r.json()) as { job: { id: string; key: string; leaseToken: string; setId: string } }
+      (await r.json()) as {
+        job: { id: string; key: string; leaseToken: string; leaseAttemptId: string; setId: string };
+      }
     ).job;
   };
   const submit = (
@@ -392,13 +390,48 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     // Ran out unreleased with no record (the app was killed): given back once the lease is over,
     // before the skipped b and c.
     s.db.prepare('UPDATE generation_leases SET expires_at = 0 WHERE job_id = ?').run(d.id);
-    expect((await s.claim('u2', { runner: 'tablet-01' }))?.key).toBe('d');
+    expect((await s.claim('u2'))?.key).toBe('d');
     // Its new attempt's record says it was too large: given up.
     s.db.prepare('UPDATE generation_leases SET expires_at = 0 WHERE job_id = ?').run(d.id);
     await record('u2', d.id, 'too_large');
-    expect(await s.claim('u2', { runner: 'tablet-01' })).toBeNull();
+    expect(await s.claim('u2')).toBeNull();
     // The second replica still goes to another user.
     expect((await s.claim('u3', { setId }))?.key).toBe('a');
+  });
+
+  it('preserves the expiration on reclaim and ignores late reports for the former lease', async () => {
+    const s = await setup();
+    const setId = await s.createSet();
+    await s.addJobs(setId, [{ key: 'restart', input: { text: 'A.' } }]);
+    const runner = 'tablet-01';
+    const first = (await s.claim('u2', { runner }))!;
+    s.db
+      .prepare('UPDATE generation_leases SET expires_at = ? WHERE job_id = ?')
+      .run(Date.now() - 1, first.id);
+    const second = (await s.claim('u2', { runner }))!;
+    expect(second.id).toBe(first.id);
+    expect(second.leaseAttemptId).not.toBe(first.leaseAttemptId);
+    expect(
+      s.db
+        .prepare("SELECT count(*) AS n FROM generation_activity WHERE kind = 'lease_expired'")
+        .get(),
+    ).toEqual({ n: 1 });
+    const report = async (leaseAttemptId: string) =>
+      (
+        await s.request('/events', {
+          method: 'POST',
+          user: 'u2',
+          json: {
+            events: [
+              { jobId: first.id, runner: 'android', reason: 'encode_error', leaseAttemptId },
+            ],
+          },
+        })
+      ).json();
+    expect(await report(first.leaseAttemptId)).toEqual({ recorded: 0 });
+    expect(await report(second.leaseAttemptId)).toEqual({ recorded: 1 });
+    const log = s.db.prepare('SELECT record FROM generation_events WHERE job_id = ?').get(first.id);
+    expect(log).toEqual({ record: '{}' });
   });
 
   it("one open lease per runner: a user's devices keep theirs, up to 4 in all (#825)", async () => {
@@ -1766,5 +1799,109 @@ describe.skipIf(!hasSqlite)('community generation verification', () => {
     expect(s.db.prepare('SELECT status FROM generation_submissions').get()).toEqual({
       status: 'accepted',
     });
+  });
+
+  it.each([false, true])(
+    'resumes a verified upload and respects a concurrent block (%s)',
+    async (blocked) => {
+      const s = await setup({ verify: false });
+      const setId = await s.createSet({ ...WAV_SET });
+      await s.addJobs(setId, [{ key: 'a', input: { text: 'A sentence.' } }]);
+      const job = (await s.claim('u2'))!;
+      const { submissionId } = await s.submissionId(
+        await s.submit('u2', job.id, job.leaseToken, {
+          file: wav(1),
+        }),
+      );
+      await s.settled();
+      s.db
+        .prepare(
+          'UPDATE generation_submissions SET passed = 1, duration_ms = 1000, verifying_at = ? WHERE id = ?',
+        )
+        .run(Date.now() - GENERATION_LIMITS.verifyLockMs - 1, submissionId);
+      const originalPut = s.env.GENERATED.put;
+      let startCopy!: () => void;
+      let finishCopy!: () => void;
+      const copying = new Promise<void>((resolve) => {
+        startCopy = resolve;
+      });
+      const hold = new Promise<void>((resolve) => {
+        finishCopy = resolve;
+      });
+      s.env.GENERATED.put = async (key, body, options) => {
+        if (key.startsWith('a/')) {
+          startCopy();
+          await hold;
+        }
+        return originalPut(key, body, options);
+      };
+      const recovery = verifyPending(s.env as never);
+      try {
+        await copying;
+        const manifest = await s.request(`/sets/${setId}/manifest`, { user: null });
+        expect(await manifest.json()).toEqual({ artifacts: [] });
+        expect((await s.request(`/artifacts/${job.id}`, { user: null })).status).toBe(404);
+        if (blocked)
+          expect((await s.request('/contributors/u2/block', { method: 'POST' })).status).toBe(200);
+      } finally {
+        finishCopy();
+        expect(await recovery).toBe(1);
+      }
+      expect((await s.request(`/artifacts/${job.id}`, { user: null })).status).toBe(
+        blocked ? 404 : 200,
+      );
+      if (blocked) {
+        expect(
+          s.db.prepare('SELECT status FROM generation_submissions WHERE id = ?').get(submissionId),
+        ).toEqual({ status: 'rejected' });
+        const copy = `a/books/${job.id}/${submissionId}`;
+        expect(s.objects.has(copy)).toBe(true);
+        s.db.exec('UPDATE generation_artifact_staging SET created_at = 0');
+        await pruneGenerated(s.env as never);
+        expect(s.objects.has(copy)).toBe(false);
+      }
+      expect(s.db.prepare('SELECT count(*) AS n FROM generation_artifact_staging').get()).toEqual({
+        n: 0,
+      });
+    },
+  );
+
+  it('publishes one winner when two verified copies finish out of order', async () => {
+    const s = await setup({ verify: false });
+    const setId = await s.createSet({ ...WAV_SET, replicas: 2 });
+    await s.addJobs(setId, [{ key: 'a', input: { text: 'A sentence.' } }]);
+    const a = (await s.claim('u2'))!;
+    const b = (await s.claim('u3'))!;
+    const first = await s.submissionId(await s.submit('u2', a.id, a.leaseToken, { file: wav(1) }));
+    const second = await s.submissionId(await s.submit('u3', b.id, b.leaseToken, { file: wav(2) }));
+    await s.settled();
+    let reached!: () => void;
+    let release!: () => void;
+    const copying = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const put = s.env.GENERATED.put;
+    s.env.GENERATED.put = async (key, body, options) => {
+      if (key === `a/books/${a.id}/${first.submissionId}`) {
+        reached();
+        await hold;
+      }
+      return put(key, body, options);
+    };
+    const slow = acceptSubmission(s.env as never, first.submissionId, 1000);
+    try {
+      await copying;
+      expect(await acceptSubmission(s.env as never, second.submissionId, 2000)).toBe('accepted');
+    } finally {
+      release();
+      expect(await slow).toBe('superseded');
+    }
+    expect(
+      s.db.prepare('SELECT submission_id, duration_ms FROM generation_artifacts').get(),
+    ).toEqual({ submission_id: second.submissionId, duration_ms: 2000 });
+    expect(await acceptSubmission(s.env as never, second.submissionId, 3000)).toBe('accepted');
   });
 });
