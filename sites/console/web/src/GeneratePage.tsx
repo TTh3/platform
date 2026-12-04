@@ -28,6 +28,8 @@ import {
 import { activityItems, BUCKETS, BUCKET_TONE, GenerateActivity, isToday, type Bucket, type Mine } from './GenerateActivity'
 
 import { GenerationBacklog } from './GenerationBacklog'
+import { GenerationLog } from './GenerationLog'
+import { useIsAdmin } from './SiteNav'
 
 const DOCS_URL = 'https://github.com/freeappstore-online/platform/blob/main/docs/community-generation.md'
 const DEVICE_LABEL: Record<KokoroDevice, string> = { webgpu: 'WebGPU', wasm: 'WebAssembly' }
@@ -38,7 +40,7 @@ const heading = 'text-sm font-semibold text-muted uppercase tracking-wide mb-3'
 const primary = 'rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[44px]'
 const secondary = 'rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink hover:bg-panel-hover min-h-[44px]'
 
-type Tab = 'status' | 'activity' | 'settings'
+type Tab = 'status' | 'activity' | 'settings' | 'logs'
 const TABS: [Tab, string][] = [['status', 'Status'], ['activity', 'Activity'], ['settings', 'Settings']]
 
 /**
@@ -49,6 +51,8 @@ const TABS: [Tab, string][] = [['status', 'Status'], ['activity', 'Activity'], [
  */
 export function GeneratePage({ fas }: { fas: FreeAppStore }) {
   const [tab, setTab] = useState<Tab>('status')
+  const admin = useIsAdmin(fas.auth.token ?? undefined)
+  const tabs: [Tab, string][] = admin ? [...TABS, ['logs', 'Platform logs']] : TABS
   const [encoder, setEncoder] = useState<AudioEncoderConfig | null | undefined>(undefined)
   const [device, setDevice] = useState<KokoroDevice>('wasm')
   const [downloaded, setDownloaded] = useState(false)
@@ -126,7 +130,7 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
   return (
     <div className="space-y-4">
       <Intro />
-      <TabBar tab={tab} onTab={setTab} />
+      <TabBar tab={tab} tabs={tabs} onTab={setTab} />
       <div role="tabpanel" id={`generate-panel-${tab}`} aria-labelledby={`generate-tab-${tab}`} className="space-y-4">
         {tab === 'status' && (
           <>
@@ -163,6 +167,9 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
             }}
           />
         )}
+        {tab === 'logs' && admin && (
+          <GenerationLog url={`${API_URL}/v1/generation/activity`} token={fas.auth.token} allApps />
+        )}
         {tab === 'settings' && (
           <>
             <div className={card}>
@@ -189,25 +196,25 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
 }
 
 /** Tabs in the console's pill style, with the ARIA tabs pattern (arrow keys, Home, End). */
-function TabBar({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
+function TabBar({ tab, tabs, onTab }: { tab: Tab; tabs: [Tab, string][]; onTab: (tab: Tab) => void }) {
   const refs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   const onKeyDown = (e: KeyboardEvent) => {
-    const i = TABS.findIndex(([t]) => t === tab)
+    const i = tabs.findIndex(([t]) => t === tab)
     const next =
-      e.key === 'ArrowRight' ? (i + 1) % TABS.length
-      : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length
+      e.key === 'ArrowRight' ? (i + 1) % tabs.length
+      : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length
       : e.key === 'Home' ? 0
-      : e.key === 'End' ? TABS.length - 1
+      : e.key === 'End' ? tabs.length - 1
       : -1
     if (next < 0) return
     e.preventDefault()
-    const t = TABS[next]![0]
+    const t = tabs[next]![0]
     onTab(t)
     refs.current[t]?.focus()
   }
   return (
     <div role="tablist" aria-label="Generate" onKeyDown={onKeyDown} className="flex flex-wrap gap-1">
-      {TABS.map(([t, label]) => (
+      {tabs.map(([t, label]) => (
         <button
           key={t}
           ref={el => { refs.current[t] = el }}

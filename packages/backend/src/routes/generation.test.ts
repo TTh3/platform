@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../index.js';
+import { pruneGenerationActivity } from '../lib/generation-activity.js';
 import { M4A, OGG, SENTENCE, wav } from '../lib/generation-audio.testutil.js';
 import { _resetJwksCache } from '../lib/github-oidc.js';
 import { nativeHash } from '../lib/native-companion.js';
@@ -1307,6 +1308,52 @@ describe.skipIf(!hasSqlite)('community generation listing and discovery (#794)',
     const { job: one } = (await r.json()) as { job: Listed['jobs'][number] & { input: unknown } };
     const [listed] = ((await (await s.request(`/sets/${setId}/jobs`)).json()) as Listed).jobs;
     expect(one).toEqual({ ...listed, input: { text }, reviews: [] });
+  });
+
+  it('keeps each reported failure and expired lease in the private activity log', async () => {
+    const s = await setup();
+    const setId = await s.createSet();
+    await s.addJobs(setId, [
+      { key: 'clip-one', input: { text: 'A.' } },
+      { key: 'clip-two', input: { text: 'B.' } },
+    ]);
+    const one = (await s.claim('u2', { setId }))!;
+    const two = (await s.claim('u3', { setId }))!;
+    const send = (error: string) =>
+      s.request('/events', {
+        method: 'POST',
+        user: 'u2',
+        json: { events: [{ jobId: one.id, runner: 'desktop', reason: 'encode_error', error }] },
+      });
+    await send('Spike at 0.61 s');
+    await send('Spike at 0.61 s'); // Identical resend does not duplicate the log.
+    await send('Decode failed with Bearer do-not-publish');
+    const expiredAt = Date.now() + 1000;
+    s.db
+      .prepare('UPDATE generation_leases SET expires_at = ? WHERE job_id = ?')
+      .run(expiredAt, two.id);
+    await pruneGenerationActivity(s.d1, expiredAt);
+    await pruneGenerationActivity(s.d1, expiredAt);
+
+    const owner = await signSession('u1', KEY, { aud: 'console' });
+    const outsider = await signSession('u2', KEY, { aud: 'console' });
+    expect((await s.request('/activity')).status).toBe(403);
+    expect((await s.request('/activity', { token: outsider })).status).toBe(403);
+    const first = await (await s.request('/activity?problems=1&limit=1', { token: owner })).json<{
+      events: unknown[];
+      nextCursor: string;
+    }>();
+    expect(first.events).toMatchObject([{ kind: 'lease_expired', key: 'clip-two' }]);
+    const rest = await (
+      await s.request(`/activity?problems=1&job=clip-one&before=${first.nextCursor}`, {
+        token: owner,
+      })
+    ).json<{ events: unknown[]; nextCursor: null }>();
+    expect(rest.events).toMatchObject([
+      { key: 'clip-one', detail: { error: 'Decode failed with Bearer [redacted]' } },
+      { key: 'clip-one', detail: { error: 'Spike at 0.61 s' } },
+    ]);
+    expect(rest.nextCursor).toBeNull();
   });
 
   it('discovery shows what the caller could claim, under the claim rules', async () => {

@@ -60,6 +60,49 @@ async function setup() {
 }
 
 describe.skipIf(!hasSqlite)('shared speech', () => {
+  it('records a retry and a terminal failure for only the apps requesting the clip', async () => {
+    const { env, request, json, claim, alice, operator } = await setup();
+    await json(requests('sayback'), batch('你好'), alice);
+    const { job } = await payload<{ job: Job }>(await claim());
+    const send = (stage: string) =>
+      request(`${PREFIX}/${job.clipId}/report`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${operator}`,
+          'X-Lease-Token': job.leaseToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ stage, message: 'Audio burst at 0.61 s' }),
+      });
+    expect((await send('retrying')).status).toBe(204);
+    expect((await send('failed')).status).toBe(204);
+    expect((await send('failed')).status).toBe(403);
+    expect((await claim()).status).toBe(200); // The failed lease no longer holds up the queue.
+    const activities = async (id: string, user: string) => {
+      const token = await signSession(user, KEY, { aud: 'console' });
+      return payload<{ events: unknown[] }>(
+        await request(`/v1/apps/${id}/generation/activity?problems=1`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+    };
+    expect((await activities('sayback', 'alice')).events).toMatchObject([
+      { message: 'failed', contributor: null },
+      { message: 'retrying', contributor: null },
+    ]);
+    expect((await activities('dialogue', 'bob')).events).toEqual([]);
+    const admins = await app.request(
+      '/v1/generation/activity?problems=1',
+      {
+        headers: { Authorization: `Bearer ${operator}` },
+      },
+      env,
+    );
+    expect(await admins.json()).toMatchObject({
+      events: [{ message: 'failed', contributor: 'speaker' }, { message: 'retrying' }],
+    });
+  });
+
   it('resolves canonical text across apps and queues each clip once', async () => {
     const { db, json, request, alice, bob } = await setup();
     const lookup = await json(`${PREFIX}/lookup`, batch('你好', '你好？'));

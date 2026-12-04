@@ -34,7 +34,7 @@ async function run() {
       ...init,
       headers: { Authorization: `Bearer ${token}`, ...headers },
       redirect: 'error',
-      signal: AbortSignal.timeout(60_000),
+      signal: init.signal ?? AbortSignal.timeout(60_000),
     });
     if (!response.ok)
       throw new Error(`Speech API returned ${response.status}: ${await response.text()}`);
@@ -50,6 +50,19 @@ async function run() {
     return;
   }
   const { job } = await response.json();
+  const clipPath = `/${encodeURIComponent(job.clipId)}`;
+  const report = async (stage, message) => {
+    try {
+      await request(`${clipPath}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Lease-Token': job.leaseToken },
+        body: JSON.stringify({ stage, message }),
+        signal: AbortSignal.timeout(5_000),
+      });
+    } catch (error) {
+      console.warn(`Clip ${job.clipId}: generation report could not be sent (${error.message}).`);
+    }
+  };
   if (
     job.profile.id !== PROFILE ||
     job.profile.frontend !== FRONTEND ||
@@ -59,13 +72,21 @@ async function run() {
     job.profile.voice !== pkg.voices[sid] ||
     job.profile.speed !== 1 ||
     job.profile.contentType !== CONTENT_TYPE
-  )
+  ) {
+    await report(
+      'failed',
+      'Claimed synthesis profile differs from the pilot runner configuration.',
+    );
     throw new Error('The claimed profile differs from this runner’s pinned configuration.');
+  }
 
-  const dir = await mkdtemp(join(tmpdir(), 'fas-speech-'));
+  let dir;
+  let stage = 'prepare local export';
   try {
+    dir = await mkdtemp(join(tmpdir(), 'fas-speech-'));
     const file = join(dir, 'clip.m4a');
     const generate = () => {
+      stage = 'synthesize audio';
       const { samples, sampleRate } = tts.generate({
         text: job.text,
         sid,
@@ -73,6 +94,7 @@ async function run() {
         enableExternalBuffer: false,
       });
       if (!samples.length) throw new Error('Kokoro returned no samples.');
+      stage = 'encode AAC';
       execFileSync(
         'ffmpeg',
         [
@@ -100,6 +122,7 @@ async function run() {
         ],
         { input: Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength) },
       );
+      stage = 'decode and check AAC';
       const decoded = execFileSync(
         'ffmpeg',
         [
@@ -130,20 +153,24 @@ async function run() {
     } catch (err) {
       if (!(err instanceof AudioQualityError)) throw err;
       console.warn(`Clip ${job.clipId}: ${err.message}. Regenerating once.`);
-      try {
-        generate();
-      } catch (retry) {
-        throw new Error(`Clip ${job.clipId}: ${retry.message} after regeneration.`);
-      }
+      await report('retrying', err.message);
+      generate();
     }
-    await request(`/${encodeURIComponent(job.clipId)}/result`, {
+    stage = 'upload AAC';
+    await request(`${clipPath}/result`, {
       method: 'PUT',
       headers: { 'Content-Type': CONTENT_TYPE, 'X-Lease-Token': job.leaseToken },
       body: await readFile(file),
     });
     console.log(`Published shared clip ${job.clipId}.`);
+  } catch (error) {
+    await report(
+      'failed',
+      error instanceof AudioQualityError ? error.message : `Could not ${stage}.`,
+    );
+    throw error;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 

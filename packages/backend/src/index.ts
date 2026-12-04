@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { fetchRegistry, runAudit } from './lib/audit.js';
 import { HttpError, hasInternalToken } from './lib/auth.js';
 import { backupD1ToR2 } from './lib/backup.js';
+import { pruneGenerationActivity } from './lib/generation-activity.js';
 import { pruneNativeData } from './lib/native-companion.js';
 import { isAllowedOrigin } from './lib/origins.js';
 import { pruneUsage } from './lib/proxy-rate-limit.js';
@@ -23,7 +24,12 @@ import { emailRoutes } from './routes/email.js';
 import { exchangeRoutes } from './routes/exchange.js';
 import { fleetAuditRoutes } from './routes/fleet-audit.js';
 import { friendsRoutes } from './routes/friends.js';
-import { generationRoutes, pruneGenerated, verifyPending } from './routes/generation.js';
+import {
+  generationActivityRoutes,
+  generationRoutes,
+  pruneGenerated,
+  verifyPending,
+} from './routes/generation.js';
 import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { keysRoutes } from './routes/keys.js';
 import { kvRoutes } from './routes/kv.js';
@@ -155,6 +161,7 @@ v1.route('/', votesRoutes);
 v1.route('/', ideaBuildersRoutes);
 v1.route('/', pushRoutes);
 v1.route('/', photoRoutes);
+v1.route('/', generationActivityRoutes);
 v1.route('/', generationRoutes);
 v1.route('/', sharedSpeechRoutes);
 v1.route('/', reportRoutes);
@@ -174,6 +181,7 @@ export default {
         runPushDelivery(env),
         prunePhotos(env),
         pruneGenerated(env),
+        pruneGenerationActivity(env.DB),
         pruneSpeechRenditions(env),
         verifyPending(env),
         pruneNativeData(env.DB, Date.now()),

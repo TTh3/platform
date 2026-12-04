@@ -62,6 +62,24 @@ it('explains how to create a set when the app has none', async () => {
   expect(container.querySelector('a')!.getAttribute('href')).toContain('docs/community-generation.md')
 })
 
+it('opens generation logs without sets and shows the runner error in the list', async () => {
+  const fetchMock = vi.fn(async (url: string) => url.endsWith('/sets')
+    ? json({ sets: [] })
+    : json({ events: [{
+      id: 1, jobId: 'abc123', key: 'clip-one', appId: 'demo', at: Date.now(),
+      kind: 'runner_report', problem: true, message: 'encode_error',
+      detail: { error: 'Audio burst at 0.61 s', runner: 'desktop' },
+    }], nextCursor: null }))
+  vi.stubGlobal('fetch', fetchMock)
+  await act(async () => root.render(<GenerationManager appId="demo" getToken={getToken} />))
+  await flush()
+  act(() => button('Logs')!.click())
+  await flush()
+  expect(container.querySelector('summary')?.textContent).toContain('Audio burst at 0.61 s')
+  expect(container.querySelector('summary')?.textContent).toContain('clip-one')
+  expect(fetchMock.mock.calls.some(([url]) => url.startsWith(`${api}/activity`))).toBe(true)
+})
+
 it('shows set progress, pages jobs by cursor with a status filter, and withdraws after an in-page confirm', async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/generation/sets')) return json({ sets: [set] })

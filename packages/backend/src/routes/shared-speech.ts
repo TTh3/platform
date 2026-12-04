@@ -1,5 +1,6 @@
 import { type Context, Hono } from 'hono';
 import { FAS_APP_ROWS, HttpError, requireAdmin } from '../lib/auth.js';
+import { diagnosticText } from '../lib/generation-activity.js';
 import { setProblem } from '../lib/generation-models.js';
 import { cpsBand, verdict } from '../lib/generation-verify.js';
 import { nativeBody, nativeHash, nativeRandom } from '../lib/native-companion.js';
@@ -303,6 +304,49 @@ sharedSpeechRoutes.put('/generation/speech/:clipId/result', async (c) => {
     .run();
   if (!promoted.meta.changes) throw new HttpError(409, 'speech lease changed during upload');
   return c.json({ clipId: id, renditionId: rendition }, 201);
+});
+
+sharedSpeechRoutes.post('/generation/speech/:clipId/report', async (c) => {
+  const user = await requireAdmin(c);
+  const id = validId(c.req.param('clipId'));
+  const token = c.req.header('X-Lease-Token');
+  if (!token || !ID.test(token)) throw new HttpError(403, 'invalid speech lease');
+  const { stage, message } = await nativeBody(c);
+  if (
+    (stage !== 'retrying' && stage !== 'failed') ||
+    typeof message !== 'string' ||
+    !message.trim() ||
+    message.length > 300
+  )
+    throw new HttpError(400, 'expected a stage and a short diagnostic message');
+  const db = c.env.DB;
+  const now = Date.now();
+  const hash = await nativeHash(token);
+  const binding = [id, user.id, hash, now] as const;
+  const current = 'id = ?1 AND leased_to = ?2 AND lease_hash = ?3 AND lease_until > ?4';
+  const log = db
+    .prepare(
+      `INSERT INTO generation_activity (subject_id, user_id, at, kind, problem, message, detail)
+     SELECT id, leased_to, ?4, 'runner_report', 1, ?5,
+       json_object('runner', 'shared speech pilot', 'error', ?6, 'attempt', attempts)
+     FROM speech_clips WHERE ${current}`,
+    )
+    .bind(...binding, stage, diagnosticText(message));
+  const result =
+    stage === 'failed'
+      ? (
+          await db.batch([
+            log,
+            db
+              .prepare(
+                `UPDATE speech_clips SET leased_to = NULL, lease_hash = NULL, lease_until = NULL WHERE ${current}`,
+              )
+              .bind(...binding),
+          ])
+        )[0]
+      : await log.run();
+  if (!result?.meta.changes) throw new HttpError(403, 'invalid speech lease');
+  return c.body(null, 204);
 });
 
 sharedSpeechRoutes.put('/generation/speech/:clipId/review', async (c) => {

@@ -98,6 +98,7 @@ The app owner wrote the text; it is public input.
 | Data | Kept |
 |---|---|
 | Attempt records | 14 days (`GENERATION_LIMITS.eventsKeepMs`, pruned by the 15-minute cron) |
+| Generation activity | 14 days. App owners can see activity for their jobs and the shared clips they requested. Platform admins can see activity across apps. The log contains job identifiers, recorded state changes, and bounded diagnostics. |
 | Audio not (yet) accepted | Failed checks: deleted at once. Otherwise (pending, superseded, outvoted by replicas) in private quarantine at most 7 days (R2 lifecycle) |
 | Accepted recordings | Public until the owner withdraws them or the app is unpublished or deleted |
 | Submissions, leases, reports, owner reviews | Until you delete your account, or the app is removed |

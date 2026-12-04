@@ -10,11 +10,13 @@ import { APP_ID_RE } from '../lib/apps.js';
 import {
   FAS_APP_ROWS,
   HttpError,
+  requireAdmin,
   requireAppOwner,
   requireAppUser,
   requireConsoleAppOwner,
   requireConsoleUser,
 } from '../lib/auth.js';
+import { diagnosticText, generationActivity } from '../lib/generation-activity.js';
 import { approvedModel, GENERATION_MODELS, setProblem } from '../lib/generation-models.js';
 import { cpsBand, type Verdict, verdict } from '../lib/generation-verify.js';
 import { verifyGithubOidc } from '../lib/github-oidc.js';
@@ -325,6 +327,21 @@ export async function requireGenerationOwner(c: Ctx, appId: string): Promise<str
   if (!pinned) throw new HttpError(403, `${claims.repository} is not the repository of ${appId}`);
   return `repo:${claims.repository}`;
 }
+
+export const generationActivityRoutes = new Hono<{ Bindings: Env }>();
+
+generationActivityRoutes.get('/apps/:appId/generation/activity', async (c) => {
+  const appId = c.req.param('appId');
+  await requireConsoleAppOwner(c, appId);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await generationActivity(c.env.DB, appId, c.req.query()));
+});
+
+generationActivityRoutes.get('/generation/activity', async (c) => {
+  await requireAdmin(c);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await generationActivity(c.env.DB, null, c.req.query()));
+});
 
 /**
  * An app-audience session, or a native companion device (`ndev_`). Without an
@@ -1351,7 +1368,7 @@ function attemptRecord(e: Record<string, unknown>): Record<string, unknown> {
           ? typeof value === 'number' && Number.isFinite(value) && value >= 0
           : type === 'boolean' && typeof value === 'boolean';
     if (!ok) throw new HttpError(400, `invalid event field ${name}`);
-    record[name] = value;
+    record[name] = typeof value === 'string' ? diagnosticText(value).slice(0, 300) : value;
   }
   return record;
 }
@@ -1855,6 +1872,7 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
       : { ok: false, reason: 'upload missing from quarantine' };
   } catch (error) {
     console.error('generation verify:', id, error);
+    await logVerificationRetry(db, sub, 'could not read or verify uploaded audio');
     return void (await unlock());
   }
   await db
@@ -1882,6 +1900,7 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
   } catch (error) {
     // Promotion failed (storage): verify again on a later run.
     console.error('generation accept:', id, error);
+    await logVerificationRetry(db, sub, 'could not publish verified audio');
     await db
       .prepare(
         "UPDATE generation_submissions SET passed = NULL, verifying_at = NULL WHERE id = ? AND status = 'pending'",
@@ -1889,6 +1908,19 @@ export async function verifySubmission(env: Env, id: string): Promise<void> {
       .bind(id)
       .run();
   }
+}
+
+async function logVerificationRetry(db: D1Database, sub: SubmissionRow, message: string) {
+  // Log the stage on each retry. The Worker console retains the original error,
+  // which may contain storage details or other data outside the app's scope.
+  await db
+    .prepare(
+      `INSERT INTO generation_activity (app_id, subject_id, user_id, at, kind, problem, message, detail)
+       VALUES (?, ?, ?, ?, 'verification_retry', 1, ?, json_object('submissionId', ?))`,
+    )
+    .bind(sub.app_id, sub.job_id, sub.user_id, Date.now(), message, sub.id)
+    .run()
+    .catch((err: unknown) => console.error('generation retry log:', sub.id, err));
 }
 
 /**

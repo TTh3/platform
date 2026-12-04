@@ -130,6 +130,29 @@ highlighting, for the 20 latest attempts it kept (rejected ones too): the consol
 Activity job detail. The owner sees each upload's record, and attempts that never uploaded, in the
 Generation tab's jobs.
 
+### Generation logs
+
+In the Creator Console, open an app's **Generation → Logs** to search by
+job key or ID and filter to errors and interruptions. Platform admins can open
+**Generate → Platform logs** to see activity across apps and the shared speech
+catalog. Expand a row for the recorded details, including runner timing and
+error messages when available.
+
+The log keeps 14 days of claims, lease renewals, uploads, verification outcomes
+and retries, and runner reports. New reports append history even when the job
+panel replaces its latest summary. An expired lease without a completion report
+flags interrupted work. A hard crash, loss of connectivity, and a closed app can
+all leave the same evidence. OS crash dumps and pre-claim diagnostics are
+available through the runner or operating system. The platform log stores
+neither audio nor the job's input text.
+
+The corresponding read endpoints are
+`GET /v1/apps/:appId/generation/activity` (console app owner) and
+`GET /v1/generation/activity` (platform admin). Both accept `problems=1`,
+`job` (substring of a job ID or key), and `before` (the returned `nextCursor`).
+Shared speech pilot failures are visible to the apps that requested the clip
+and to platform admins.
+
 Each runner takes a **capability report** when a run starts and logs it (#813): the runner and its version, OS
 and device, whether the model is installed, the accelerator (the phones and desktop run sherpa-onnx on the CPU;
 the browser names WebGPU or WebAssembly, asked for and actually used, since WebGPU falls back), the AAC encoder,
