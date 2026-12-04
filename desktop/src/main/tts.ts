@@ -7,20 +7,10 @@
 // tts → main: { type: 'progress', stage, fraction } | { type: 'installed' }
 //           | { type: 'said', id, samples, sampleRate, loadMs } | { type: 'error', id?, message }
 
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { installModel } from './model.js';
+import { loadOfflineTts, type OfflineTts } from './offline-tts.js';
 import { packageById, type VoicePackage } from './voices.js';
-
-interface OfflineTts {
-  generate(request: { text: string; sid: number; speed: number; enableExternalBuffer: boolean }): {
-    samples: Float32Array;
-    sampleRate: number;
-  };
-}
-const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as {
-  OfflineTts: new (config: unknown) => OfflineTts;
-};
 
 export type TtsRequest =
   | { type: 'install'; pkg: string; source?: string }
@@ -43,39 +33,6 @@ const packageDir = (pkg: VoicePackage) => join(userData, pkg.dir);
 const port = process.parentPort;
 /** The loaded engine: its package, whether it is the Mandarin one, and its threads. */
 let engine: { pkg: string; mandarin: boolean; threads: number; tts: OfflineTts } | null = null;
-
-/**
- * As android `KokoroSynthesizer.load`: no dataDir (sherpa-onnx 2.x phonemizes through the lexicons;
- * Mandarin is looked up in lexicon-zh), and the Mandarin number and date rules only for Mandarin,
- * where they would otherwise read digits in English text as Chinese. MeloTTS is a VITS model with
- * one lexicon for Mandarin and English.
- */
-function load(pkg: VoicePackage, mandarin: boolean, threads: number): OfflineTts {
-  const file = (name: string) => join(packageDir(pkg), pkg.root, name);
-  const model =
-    pkg.engine === 'melo'
-      ? {
-          vits: {
-            model: file('model.onnx'),
-            lexicon: file('lexicon.txt'),
-            tokens: file('tokens.txt'),
-            dictDir: file('dict'),
-          },
-        }
-      : {
-          kokoro: {
-            model: file('model.onnx'),
-            voices: file('voices.bin'),
-            tokens: file('tokens.txt'),
-            lexicon: [file('lexicon-us-en.txt'), file('lexicon-zh.txt')].join(','),
-            dictDir: file('dict'),
-          },
-        };
-  return new sherpa.OfflineTts({
-    model: { ...model, numThreads: threads, provider: 'cpu' },
-    ruleFsts: mandarin ? pkg.rules.map(file).join(',') : '',
-  });
-}
 
 port.on('message', async ({ data }: { data: TtsRequest }) => {
   if (data.type === 'install') {
@@ -102,11 +59,12 @@ port.on('message', async ({ data }: { data: TtsRequest }) => {
     ) {
       engine = null; // one engine at a time
       const t = Date.now();
+      const pkg = packageById(data.pkg);
       engine = {
         pkg: data.pkg,
         mandarin: data.mandarin,
         threads: data.threads,
-        tts: load(packageById(data.pkg), data.mandarin, data.threads),
+        tts: loadOfflineTts(pkg, join(packageDir(pkg), pkg.root), data.mandarin, data.threads),
       };
       loadMs = Date.now() - t;
     }

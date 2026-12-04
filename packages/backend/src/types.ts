@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  SPEECH_RATE?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   ROOM: DurableObjectNamespace;
   /**
    * Optional R2 bucket for daily D1 backups. Bound only when R2 is

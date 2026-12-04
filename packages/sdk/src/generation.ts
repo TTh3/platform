@@ -118,6 +118,37 @@ export interface GenerationCatalogueEntry {
   notes: string;
 }
 
+/** An immutable combination of settings for a shared speech clip. */
+export interface SpeechProfile {
+  id: string;
+  language: string;
+  model: string;
+  modelVersion: string;
+  voice: string;
+  speed: number;
+  frontend: string;
+  contentType: GenerationFormat;
+}
+
+/** Only send publisher-curated text intended for public redistribution. */
+export interface SpeechInput {
+  text: string;
+  profileId: string;
+}
+
+export type SpeechClip = { clipId: string } & (
+  | { state: 'missing' | 'pending' | 'unavailable' }
+  | {
+      state: 'ready';
+      renditionId: string;
+      url: string;
+      contentType: GenerationFormat;
+      durationMs: number;
+      sha256: string;
+      review: 'unreviewed' | 'reviewed';
+    }
+);
+
 /**
  * The voices `entry` has for `language` (matched by its primary subtag, so `zh-Hans` is `zh`), or
  * all of them when none is given. Empty when the entry does not speak the language. Use it to
@@ -410,6 +441,30 @@ export class Generation {
     private readonly apiBase: string,
     private readonly auth: SessionAuth,
   ) {}
+
+  /** Public words and sentences shared by apps. Requests require app ownership. */
+  readonly speech = {
+    profiles: async (): Promise<SpeechProfile[]> => {
+      const { profiles } = await this.publicSpeech<{ profiles: SpeechProfile[] }>('/profiles');
+      return profiles;
+    },
+    lookup: async (clips: readonly SpeechInput[]): Promise<SpeechClip[]> => {
+      const result = await this.publicSpeech<{ clips: SpeechClip[] }>('/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clips }),
+      });
+      return result.clips.map((clip) => this.resolveSpeechUrl(clip));
+    },
+    request: async (clips: readonly SpeechInput[]): Promise<SpeechClip[]> => {
+      const result = (await this.json('/speech/requests', 'POST', { clips })) as {
+        clips: SpeechClip[];
+      };
+      return result.clips.map((clip) => this.resolveSpeechUrl(clip));
+    },
+    get: async (clipId: string): Promise<SpeechClip> =>
+      this.resolveSpeechUrl(await this.publicSpeech(`/${encodeURIComponent(clipId)}`)),
+  };
 
   // ── Owner ──
 
@@ -729,6 +784,21 @@ export class Generation {
 
   private url(suffix: string): string {
     return `${this.apiBase}/v1/apps/${encodeURIComponent(this.appId)}/generation${suffix}`;
+  }
+
+  private async publicSpeech<T>(path: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(`${this.apiBase}/v1/generation/speech${path}`, init);
+    if (!response.ok)
+      throw new GenerationError(
+        (await response.text()) || `Speech request failed (${response.status}).`,
+        response.status,
+        retryAfter(response.headers.get('Retry-After')),
+      );
+    return response.json() as Promise<T>;
+  }
+
+  private resolveSpeechUrl(clip: SpeechClip): SpeechClip {
+    return clip.state === 'ready' ? { ...clip, url: new URL(clip.url, this.apiBase).href } : clip;
   }
 
   private async json(suffix: string, method: string, body: unknown): Promise<unknown> {

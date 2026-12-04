@@ -1,0 +1,378 @@
+import { type Context, Hono } from 'hono';
+import { FAS_APP_ROWS, HttpError, requireAdmin } from '../lib/auth.js';
+import { setProblem } from '../lib/generation-models.js';
+import { cpsBand, verdict } from '../lib/generation-verify.js';
+import { nativeBody, nativeHash, nativeRandom } from '../lib/native-companion.js';
+import type { Env } from '../types.js';
+import { boundedBody, GENERATION_LIMITS, hex, requireGenerationOwner } from './generation.js';
+
+type Ctx = Context<{ Bindings: Env }>;
+export const sharedSpeechRoutes = new Hono<{ Bindings: Env }>();
+
+// Published IDs are immutable. A change to the frontend or render settings needs a new ID.
+const MANDARIN = {
+  id: 'zh-kokoro-v1-yunxi-v1',
+  language: 'zh',
+  model: 'kokoro',
+  modelVersion: 'v1.0',
+  voice: 'zm_yunxi',
+  speed: 1,
+  frontend: 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts',
+  contentType: 'audio/mp4',
+} as const;
+const PROFILES = [MANDARIN];
+const ID = /^[a-f0-9]{64}$/;
+const BATCH = 100;
+const TEXT_CHARS = 500;
+const MAX_BYTES = 1_000_000;
+const APP_DAILY = 250;
+const GLOBAL_DAILY = 2_000;
+const ATTEMPTS = 3;
+const DAY = 86_400_000;
+const PUBLIC_CACHE = 'public, max-age=30';
+
+const HAS_REQUESTER = `EXISTS (
+  SELECT 1 FROM speech_requests AS req JOIN apps ON apps.id = req.app_id
+  WHERE req.clip_id = clip.id AND ${FAS_APP_ROWS}
+)`;
+
+type Clip = { id: string; profileId: string; text: string };
+type Entry = {
+  id: string;
+  attempts: number;
+  blocked_at: number | null;
+  has_requester: number;
+  rendition_id: string | null;
+  sha256: string | null;
+  duration_ms: number | null;
+  reviewed_at: number | null;
+  lease_until: number | null;
+};
+
+function checkedProfile(id: unknown) {
+  const profile = PROFILES.find((p) => p.id === id);
+  if (!profile || setProblem(profile.model, profile.modelVersion, profile, profile.language))
+    throw new HttpError(400, 'unknown or unavailable speech profile');
+  return profile;
+}
+
+async function readClips(c: Ctx): Promise<Clip[]> {
+  const { clips } = await nativeBody(c, 320_000);
+  if (!Array.isArray(clips) || clips.length < 1 || clips.length > BATCH)
+    throw new HttpError(400, `send 1 to ${BATCH} clips`);
+  return Promise.all(
+    clips.map(async (clip) => {
+      const { id: profileId } = checkedProfile(clip?.profileId);
+      const text = typeof clip?.text === 'string' ? clip.text.normalize('NFC').trim() : '';
+      // Keep spacing and punctuation in standalone text. Long-form layout belongs to narration.
+      if (!text || text.length > TEXT_CHARS || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(text))
+        throw new HttpError(400, `expected standalone text of 1 to ${TEXT_CHARS} characters`);
+      const id = await nativeHash(JSON.stringify(['speech-clip-v1', profileId, text]));
+      return { id, profileId, text };
+    }),
+  );
+}
+
+async function limit(c: Ctx, key: string) {
+  const result = await c.env.SPEECH_RATE?.limit({ key });
+  if (result && !result.success) {
+    c.header('Retry-After', '60');
+    throw new HttpError(429, 'speech request rate exceeded');
+  }
+}
+
+const readKey = (c: Ctx) => `read:${c.req.header('CF-Connecting-IP') ?? 'unknown'}`;
+const objectKey = (clipId: string, renditionId: string) => `speech/${clipId}/${renditionId}`;
+const validId = (id: string) => {
+  if (!ID.test(id)) throw new HttpError(404, 'unknown speech clip');
+  return id;
+};
+
+async function entries(db: D1Database, ids: string[]) {
+  const { results } = await db
+    .prepare(
+      `SELECT clip.id, clip.attempts, clip.blocked_at, clip.lease_until,
+            ${HAS_REQUESTER} AS has_requester, clip.rendition_id,
+            rendition.sha256, rendition.duration_ms, rendition.reviewed_at
+       FROM speech_clips AS clip
+       LEFT JOIN speech_renditions AS rendition ON rendition.id = clip.rendition_id
+       WHERE clip.id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<Entry>();
+  return new Map(results.map((entry) => [entry.id, entry]));
+}
+
+function describeClip(clipId: string, entry?: Entry) {
+  if (!entry) return { clipId, state: 'missing' };
+  if (entry.rendition_id) {
+    return {
+      clipId,
+      state: 'ready',
+      renditionId: entry.rendition_id,
+      url: `/v1/generation/speech/${clipId}/audio/${entry.rendition_id}.m4a`,
+      contentType: MANDARIN.contentType,
+      durationMs: entry.duration_ms,
+      sha256: entry.sha256,
+      review: entry.reviewed_at === null ? 'unreviewed' : 'reviewed',
+    };
+  }
+  const exhausted =
+    entry.attempts >= ATTEMPTS && !(entry.lease_until && entry.lease_until > Date.now());
+  return {
+    clipId,
+    state:
+      entry.blocked_at !== null || !entry.has_requester || exhausted ? 'unavailable' : 'pending',
+  };
+}
+
+sharedSpeechRoutes.get('/generation/speech/profiles', (c) => {
+  c.header('Cache-Control', PUBLIC_CACHE);
+  return c.json({
+    profiles: PROFILES.filter((p) => !setProblem(p.model, p.modelVersion, p, p.language)),
+  });
+});
+
+sharedSpeechRoutes.post('/generation/speech/lookup', async (c) => {
+  await limit(c, readKey(c));
+  const ids = (await readClips(c)).map(({ id }) => id);
+  const found = await entries(c.env.DB, ids);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ clips: ids.map((id) => describeClip(id, found.get(id))) });
+});
+
+sharedSpeechRoutes.post('/apps/:appId/generation/speech/requests', async (c) => {
+  const appId = c.req.param('appId');
+  await requireGenerationOwner(c, appId);
+  await limit(c, `write:${appId}`);
+  const clips = await readClips(c);
+  const distinct = [...new Map(clips.map((clip) => [clip.id, clip])).values()];
+  const now = Date.now();
+  const db = c.env.DB;
+  const distinctIds = JSON.stringify(distinct.map(({ id }) => id));
+  // The same D1 transaction checks the full batch's budget, queues only misses,
+  // and records references. Existing clips are free to reuse at the budget cap.
+  const [, , result] = await db.batch<{ count: number }>([
+    db
+      .prepare(
+        `INSERT INTO speech_clips (id, profile_id, text, queued_by_app, created_at)
+       SELECT json_extract(clip.value, '$.id'), json_extract(clip.value, '$.profileId'),
+              json_extract(clip.value, '$.text'), ?2, ?3
+       FROM json_each(?1) AS clip
+       WHERE (SELECT count(*) FROM json_each(?1) AS input
+              WHERE json_extract(input.value, '$.id') NOT IN (SELECT id FROM speech_clips))
+             <= min(
+               ?5 - (SELECT count(*) FROM speech_clips WHERE created_at >= ?4 AND queued_by_app = ?2),
+               ?6 - (SELECT count(*) FROM speech_clips WHERE created_at >= ?4)
+             )
+       ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(JSON.stringify(distinct), appId, now, now - (now % DAY), APP_DAILY, GLOBAL_DAILY),
+    db
+      .prepare(
+        `INSERT INTO speech_requests (app_id, clip_id)
+       SELECT ?2, id FROM speech_clips
+       WHERE id IN (SELECT value FROM json_each(?1))
+         AND EXISTS (SELECT 1 FROM apps WHERE id = ?2 AND ${FAS_APP_ROWS})
+         AND (SELECT count(*) FROM speech_clips
+              WHERE id IN (SELECT value FROM json_each(?1))) = json_array_length(?1)
+       ON CONFLICT DO NOTHING`,
+      )
+      .bind(distinctIds, appId),
+    db
+      .prepare(
+        `SELECT count(*) AS count FROM speech_requests
+       WHERE app_id = ?2 AND clip_id IN (SELECT value FROM json_each(?1))`,
+      )
+      .bind(distinctIds, appId),
+  ]);
+  if (result?.results[0]?.count !== distinct.length)
+    throw new HttpError(429, 'daily speech generation budget exceeded');
+  const ids = clips.map(({ id }) => id);
+  const found = await entries(db, ids);
+  return c.json({ clips: ids.map((id) => describeClip(id, found.get(id))) });
+});
+
+sharedSpeechRoutes.get('/generation/speech/:clipId', async (c) => {
+  const id = validId(c.req.param('clipId'));
+  await limit(c, readKey(c));
+  const entry = (await entries(c.env.DB, [id])).get(id);
+  if (!entry) throw new HttpError(404, 'unknown speech clip');
+  c.header('Cache-Control', PUBLIC_CACHE);
+  return c.json(describeClip(id, entry));
+});
+
+sharedSpeechRoutes.get('/generation/speech/:clipId/audio/:file', async (c) => {
+  const id = validId(c.req.param('clipId'));
+  const file = c.req.param('file');
+  const rendition = await c.env.DB.prepare('SELECT rendition_id FROM speech_clips WHERE id = ?')
+    .bind(id)
+    .first<{ rendition_id: string | null }>();
+  if (!rendition?.rendition_id || file !== `${rendition.rendition_id}.m4a`)
+    throw new HttpError(404, 'unknown speech rendition');
+  const object = await c.env.GENERATED?.get(objectKey(id, rendition.rendition_id));
+  if (!object) throw new HttpError(404, 'speech audio unavailable');
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': MANDARIN.contentType,
+      'Content-Length': String(object.size),
+      'Cache-Control': 'public, max-age=3600, immutable',
+      'Content-Disposition': 'inline',
+    },
+  });
+});
+
+// First-party pilot: a platform operator explicitly claims one clip at a time.
+sharedSpeechRoutes.post('/generation/speech/claim', async (c) => {
+  const user = await requireAdmin(c);
+  if (!c.env.GENERATED) throw new HttpError(503, 'generation storage unavailable');
+  const { profileId } = await nativeBody(c);
+  const profile = checkedProfile(profileId);
+  const now = Date.now();
+  const token = nativeRandom();
+  const leaseUntil = now + GENERATION_LIMITS.leaseMs;
+  const clip = await c.env.DB.prepare(
+    `UPDATE speech_clips SET leased_to = ?1, lease_hash = ?2, lease_until = ?3, attempts = attempts + 1
+     WHERE id = (
+       SELECT clip.id FROM speech_clips AS clip
+       WHERE clip.profile_id = ?4 AND clip.rendition_id IS NULL AND clip.blocked_at IS NULL
+         AND coalesce(clip.lease_until, 0) <= ?5 AND clip.attempts < ?6 AND ${HAS_REQUESTER}
+         AND NOT EXISTS (SELECT 1 FROM speech_clips WHERE leased_to = ?1 AND lease_until > ?5)
+       ORDER BY clip.created_at, clip.id LIMIT 1
+     ) RETURNING id, text`,
+  )
+    .bind(user.id, await nativeHash(token), leaseUntil, profile.id, now, ATTEMPTS)
+    .first<{ id: string; text: string }>();
+  c.header('Cache-Control', 'private, no-store');
+  if (!clip) return c.body(null, 204);
+  return c.json({
+    job: {
+      clipId: clip.id,
+      text: clip.text,
+      profile,
+      leaseToken: token,
+      leaseExpiresAt: leaseUntil,
+    },
+  });
+});
+
+sharedSpeechRoutes.put('/generation/speech/:clipId/result', async (c) => {
+  const user = await requireAdmin(c);
+  const id = validId(c.req.param('clipId'));
+  const bucket = c.env.GENERATED;
+  if (!bucket) throw new HttpError(503, 'generation storage unavailable');
+  const token = c.req.header('X-Lease-Token');
+  if (!token || !ID.test(token)) throw new HttpError(403, 'invalid speech lease');
+  const db = c.env.DB;
+  const leaseHash = await nativeHash(token);
+  const hasLease = `clip.id = ?1 AND clip.leased_to = ?2 AND clip.lease_hash = ?3 AND clip.lease_until > ?4
+    AND clip.rendition_id IS NULL AND clip.blocked_at IS NULL AND ${HAS_REQUESTER}`;
+  const clip = await db
+    .prepare(`SELECT text, profile_id FROM speech_clips AS clip WHERE ${hasLease}`)
+    .bind(id, user.id, leaseHash, Date.now())
+    .first<{ text: string; profile_id: string }>();
+  if (!clip) throw new HttpError(403, 'invalid speech lease');
+  const profile = checkedProfile(clip.profile_id);
+  if (c.req.header('Content-Type') !== profile.contentType)
+    throw new HttpError(415, `expected ${profile.contentType}`);
+  const bytes = await boundedBody(c, MAX_BYTES);
+  if (!bytes) throw new HttpError(413, 'speech audio is too large');
+  const [minCps, maxCps] = cpsBand(profile.language);
+  const checked = verdict(bytes, profile.contentType, null, clip.text, { minCps, maxCps });
+  if (!checked.ok || checked.durationMs === undefined)
+    throw new HttpError(422, checked.reason ?? 'invalid speech audio');
+  const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes));
+  const rendition = crypto.randomUUID();
+  const now = Date.now();
+  await db
+    .prepare(
+      `INSERT INTO speech_renditions (id, clip_id, sha256, duration_ms, created_at, created_by)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(rendition, id, sha256, checked.durationMs, now, user.id)
+    .run();
+  await bucket.put(objectKey(id, rendition), bytes, {
+    httpMetadata: { contentType: profile.contentType },
+  });
+  const promoted = await db
+    .prepare(
+      `UPDATE speech_clips AS clip SET rendition_id = ?5, leased_to = NULL, lease_hash = NULL, lease_until = NULL
+     WHERE ${hasLease}`,
+    )
+    .bind(id, user.id, leaseHash, Date.now(), rendition)
+    .run();
+  if (!promoted.meta.changes) throw new HttpError(409, 'speech lease changed during upload');
+  return c.json({ clipId: id, renditionId: rendition }, 201);
+});
+
+sharedSpeechRoutes.put('/generation/speech/:clipId/review', async (c) => {
+  const user = await requireAdmin(c);
+  const id = validId(c.req.param('clipId'));
+  const { renditionId, action } = await nativeBody(c);
+  if (
+    typeof renditionId !== 'string' ||
+    (action !== 'review' && action !== 'withdraw' && action !== 'regenerate')
+  )
+    throw new HttpError(400, 'expected a rendition ID and review, withdraw or regenerate action');
+  const db = c.env.DB;
+  const now = Date.now();
+  const current = 'EXISTS (SELECT 1 FROM speech_clips WHERE id = ?1 AND rendition_id = ?2)';
+  const mark = db
+    .prepare(
+      `UPDATE speech_renditions SET ${action === 'review' ? 'reviewed' : 'withdrawn'}_at = ?3,
+                                   ${action === 'review' ? 'reviewed' : 'withdrawn'}_by = ?4
+     WHERE clip_id = ?1 AND id = ?2 AND ${current}`,
+    )
+    .bind(id, renditionId, now, user.id);
+  const result =
+    action === 'review'
+      ? await mark.run()
+      : (
+          await db.batch([
+            mark,
+            db
+              .prepare(
+                'UPDATE speech_clips SET rendition_id = NULL, blocked_at = ?, attempts = 0 WHERE id = ? AND rendition_id = ?',
+              )
+              .bind(action === 'withdraw' ? now : null, id, renditionId),
+          ])
+        )[0];
+  if (!result?.meta.changes) throw new HttpError(409, 'speech rendition is no longer current');
+  return c.body(null, 204);
+});
+
+sharedSpeechRoutes.post('/generation/speech/:clipId/reopen', async (c) => {
+  await requireAdmin(c);
+  const id = validId(c.req.param('clipId'));
+  const result = await c.env.DB.prepare(
+    `UPDATE speech_clips SET blocked_at = NULL, attempts = 0, lease_until = NULL,
+                             lease_hash = NULL, leased_to = NULL
+     WHERE id = ? AND rendition_id IS NULL AND coalesce(lease_until, 0) <= ?
+       AND (blocked_at IS NOT NULL OR attempts >= ?)`,
+  )
+    .bind(id, Date.now(), ATTEMPTS)
+    .run();
+  if (!result.meta.changes) throw new HttpError(409, 'speech clip is not eligible to reopen');
+  return c.body(null, 204);
+});
+
+export async function pruneSpeechRenditions(env: Env, now = Date.now()) {
+  if (!env.GENERATED) return;
+  // Leave a full day for a staged write to settle, well past the lease deadline.
+  const { results } = await env.DB.prepare(
+    `SELECT rendition.id, rendition.clip_id
+     FROM speech_renditions AS rendition JOIN speech_clips AS clip ON clip.id = rendition.clip_id
+     WHERE rendition.created_at < ? AND rendition.deleted_at IS NULL
+       AND (clip.rendition_id IS NULL OR clip.rendition_id != rendition.id)
+     ORDER BY rendition.created_at LIMIT 100`,
+  )
+    .bind(now - DAY)
+    .all<{ id: string; clip_id: string }>();
+  if (!results.length) return;
+  await env.GENERATED.delete(results.map((r) => objectKey(r.clip_id, r.id)));
+  await env.DB.prepare(
+    'UPDATE speech_renditions SET deleted_at = ? WHERE id IN (SELECT value FROM json_each(?))',
+  )
+    .bind(now, JSON.stringify(results.map(({ id }) => id)))
+    .run();
+}

@@ -114,3 +114,8 @@ bucket_name = "fas-uploads"
 [[r2_buckets]]
 binding = "GENERATED"
 bucket_name = "fas-generated"
+
+[[ratelimits]]
+name = "SPEECH_RATE"
+namespace_id = "4864"
+simple = { limit = 60, period = 60 }

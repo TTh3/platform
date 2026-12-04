@@ -306,7 +306,7 @@ const reviewInfo = (x: {
  * The app owner's session, or GitHub Actions OIDC from the app's pinned repo
  * on main (the repo its keyless deploys come from), so CI can publish jobs.
  */
-async function owner(c: Ctx, appId: string): Promise<string> {
+export async function requireGenerationOwner(c: Ctx, appId: string): Promise<string> {
   const token = c.req.header('Authorization')?.replace(/^Bearer /, '') ?? '';
   if (token.split('.').length !== 3) return (await requireAppOwner(c, appId)).id;
   let claims;
@@ -361,7 +361,7 @@ async function contributor(c: Ctx, appId?: string) {
 
 generationRoutes.post('/apps/:appId/generation/sets', async (c) => {
   const appId = c.req.param('appId');
-  const actor = await owner(c, appId);
+  const actor = await requireGenerationOwner(c, appId);
   const b = await nativeBody(c, 8192);
   const formats = b.formats;
   const params = JSON.stringify(b.params ?? {});
@@ -432,7 +432,7 @@ generationRoutes.post('/apps/:appId/generation/sets', async (c) => {
 
 generationRoutes.post('/apps/:appId/generation/sets/:setId/jobs', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const set = await setRow(c.env.DB, appId, c.req.param('setId'));
   if (!set) throw new HttpError(404, 'set not found');
   const { jobs } = await nativeBody(c, 8_000_000);
@@ -511,7 +511,7 @@ generationRoutes.post('/apps/:appId/generation/sets/:setId/jobs', async (c) => {
  */
 generationRoutes.get('/apps/:appId/generation/sets', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const jobs = (where: string) =>
     `(SELECT COUNT(*) FROM generation_jobs j WHERE j.set_id = s.id${where})`;
   const submissions = (where: string) =>
@@ -700,7 +700,7 @@ async function ownerJobs(
  */
 generationRoutes.get('/apps/:appId/generation/sets/:setId/jobs', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const set = await setRow(c.env.DB, appId, c.req.param('setId'));
   if (!set) throw new HttpError(404, 'set not found');
   const status = c.req.query('status');
@@ -726,7 +726,7 @@ generationRoutes.get('/apps/:appId/generation/sets/:setId/jobs', async (c) => {
  */
 generationRoutes.get('/apps/:appId/generation/sets/:setId/jobs/:jobId', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const set = await setRow(c.env.DB, appId, c.req.param('setId'));
   if (!set) throw new HttpError(404, 'set not found');
   const jobId = c.req.param('jobId');
@@ -896,7 +896,7 @@ generationRoutes.post('/apps/:appId/generation/jobs/:jobId/lease', async (c) => 
 });
 
 /** The request body, or null once it exceeds `max` bytes (Content-Length is not trusted). */
-async function boundedBody(c: Ctx, max: number): Promise<Uint8Array | null> {
+export async function boundedBody(c: Ctx, max: number): Promise<Uint8Array | null> {
   if (Number(c.req.header('Content-Length') ?? 0) > max) return null;
   const reader = c.req.raw.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -920,7 +920,7 @@ async function boundedBody(c: Ctx, max: number): Promise<Uint8Array | null> {
   return bytes;
 }
 
-const hex = (buf: ArrayBuffer) =>
+export const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 
 generationRoutes.put('/apps/:appId/generation/jobs/:jobId/result', async (c) => {
@@ -1160,7 +1160,7 @@ const JUDGED = "CASE WHEN x.review IS NOT NULL THEN x.review = 'reviewed' ELSE x
  */
 generationRoutes.get('/apps/:appId/generation/review', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const { results } = await c.env.DB.prepare(
     `SELECT a.job_id, a.set_id, a.key, a.submission_id, a.sha256, a.meta_key, a.bytes, a.duration_ms, a.accepted_at,
        a.user_id, u.github_login, x.report_good, x.report_note, x.reported_at,
@@ -1257,7 +1257,7 @@ async function autoBlock(env: Env, appId: string, userId: string | null = null) 
  */
 generationRoutes.get('/apps/:appId/generation/contributors', async (c) => {
   const appId = c.req.param('appId');
-  await owner(c, appId);
+  await requireGenerationOwner(c, appId);
   const db = c.env.DB;
   const [{ results }, below] = await Promise.all([
     db
@@ -1630,7 +1630,7 @@ async function withdraw(
 
 generationRoutes.delete('/apps/:appId/generation/artifacts/:jobId', async (c) => {
   const appId = c.req.param('appId');
-  const actor = await owner(c, appId);
+  const actor = await requireGenerationOwner(c, appId);
   const jobId = c.req.param('jobId');
   const n = await withdraw(c.env, appId, 'job_id', jobId, actor, 'artifact.withdraw');
   if (!n) throw new HttpError(404, 'artifact not found');
@@ -1664,7 +1664,7 @@ async function block(env: Env, appId: string, userId: string, actor: string, act
 
 generationRoutes.post('/apps/:appId/generation/contributors/:userId/block', async (c) => {
   const appId = c.req.param('appId');
-  const actor = await owner(c, appId);
+  const actor = await requireGenerationOwner(c, appId);
   const withdrawn = await block(c.env, appId, c.req.param('userId'), actor, 'contributor.block');
   return c.json({ blocked: true, withdrawn });
 });

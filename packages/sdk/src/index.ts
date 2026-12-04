@@ -77,6 +77,9 @@ export type {
   GenerationSetSummary,
   GenerationSubmission,
   GenerationSubmissionStatus,
+  SpeechClip,
+  SpeechInput,
+  SpeechProfile,
 } from './generation.js';
 export {
   Generation,

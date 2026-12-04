@@ -38,6 +38,7 @@ import { reportRoutes } from './routes/reports.js';
 import { rolesRoutes } from './routes/roles.js';
 import { roomRoutes } from './routes/rooms.js';
 import { secretsRoutes } from './routes/secrets.js';
+import { pruneSpeechRenditions, sharedSpeechRoutes } from './routes/shared-speech.js';
 import { uptimeRoutes } from './routes/uptime.js';
 import { votesRoutes } from './routes/votes.js';
 import { webhookRoutes } from './routes/webhooks.js';
@@ -155,6 +156,7 @@ v1.route('/', ideaBuildersRoutes);
 v1.route('/', pushRoutes);
 v1.route('/', photoRoutes);
 v1.route('/', generationRoutes);
+v1.route('/', sharedSpeechRoutes);
 v1.route('/', reportRoutes);
 v1.route('/', nativeAuthRoutes);
 v1.route('/', nativeRoutes);
@@ -172,6 +174,7 @@ export default {
         runPushDelivery(env),
         prunePhotos(env),
         pruneGenerated(env),
+        pruneSpeechRenditions(env),
         verifyPending(env),
         pruneNativeData(env.DB, Date.now()),
       ]);

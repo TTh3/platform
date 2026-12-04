@@ -40,6 +40,21 @@ function mockFetch(...responses: Response[]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('generation SDK', () => {
+  it('looks up shared speech publicly and requests it with the owner session', async () => {
+    const clip = { text: '你好', profileId: 'zh-kokoro-v1-yunxi-v1' };
+    const ready = { clipId: 'id', state: 'ready', url: '/v1/generation/speech/id/audio/take.m4a' };
+    const fetch = mockFetch(json({ clips: [ready] }), json({ clips: [ready] }), json(ready));
+    const speech = client().speech;
+    const absolute = { ...ready, url: `https://api.example${ready.url}` };
+    expect(await speech.lookup([clip])).toEqual([absolute]);
+    expect(await speech.request([clip])).toEqual([absolute]);
+    expect(await speech.get('id')).toEqual(absolute);
+    expect(fetch.mock.calls[0]![0]).toBe('https://api.example/v1/generation/speech/lookup');
+    expect(fetch.mock.calls[0]![1].headers.Authorization).toBeUndefined();
+    expect(fetch.mock.calls[1]![0]).toBe(`${base}/speech/requests`);
+    expect(fetch.mock.calls[1]![1].headers.Authorization).toBe('Bearer tok');
+  });
+
   it('owner creates a set, adds jobs, withdraws and blocks with the session', async () => {
     const set = {
       id: 's1',

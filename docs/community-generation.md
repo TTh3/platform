@@ -6,8 +6,56 @@ is generated, verifies every upload before it is public, and never overwrites a 
 Epic: [#727](https://github.com/freeappstore-online/platform/issues/727). Implementation:
 `packages/backend/src/routes/generation.ts`.
 
-The proposed [shared speech catalog](adr/005-shared-generated-speech.md) describes how
-apps could reuse generated clips and narration across app boundaries.
+The [shared speech design](adr/005-shared-generated-speech.md) covers reuse across
+app boundaries. The short-clip pilot is described below.
+
+## Shared speech pilot
+
+Use the catalog for known public vocabulary and scripted dialogue. Lookup accepts
+up to 100 clips of up to 500 characters each and preserves request order. Keep
+user-entered text on device. The initial profile is `zh-kokoro-v1-yunxi-v1` (Kokoro
+v1.0, Mandarin, `zm_yunxi`, normal generation speed, AAC in MP4).
+
+```ts
+const clips = [{ text: '你好', profileId: 'zh-kokoro-v1-yunxi-v1' }];
+const existing = await fas.generation.speech.lookup(clips);
+// The publisher or the app's pinned main workflow queues missing public clips.
+const requested = await fas.generation.speech.request(clips);
+```
+
+For a pinned workflow, send `{ clips }` to
+`POST /v1/apps/:appId/generation/speech/requests` with the same OIDC authorization
+as job creation. All apps can call `GET /v1/generation/speech/profiles`,
+`POST /v1/generation/speech/lookup`, or `GET /v1/generation/speech/:clipId`.
+A `ready` clip contains a versioned audio path and review status. The SDK
+resolves the path against the API origin. Apps can keep
+their playback fallback while clips are `missing`, `pending`, or `unavailable`.
+New jobs are limited to 250 per app and 2,000 platform-wide per UTC day. Ready
+and pending clips are reusable independently of those budgets.
+
+The pilot runner is an explicit, one-clip operator command. It uses the
+desktop companion's Kokoro frontend and needs the already-installed Kokoro v1.0
+package, FFmpeg, and a platform-admin `fas login` session.
+
+```sh
+pnpm --dir desktop exec tsc -p tsconfig.main.json
+node desktop/scripts/run-shared-speech.mjs /path/to/kokoro-multi-lang-v1_0
+```
+
+For a local Worker, set `FAS_SPEECH_API` to its loopback URL and provide a local
+admin session via `FAS_SPEECH_TOKEN`. Publication checks the audio container and
+duration. Mark a rendition reviewed after listening with
+`PUT /v1/generation/speech/:clipId/review` and
+`{ renditionId, action: 'review' }` using a console admin session. The
+`withdraw` action removes the current rendition from the catalog. Use
+`regenerate` to withdraw it and let apps' active requests trigger a replacement,
+or `POST /v1/generation/speech/:clipId/reopen` to reopen a withdrawn or exhausted clip.
+
+Existing app manifests and bundled audio remain valid during adoption. For any
+backfill, confirm the source's redistribution permission and synthesis provenance
+before copying it into catalog-owned storage. The pilot does not import audio from
+existing app sets. Books and Poetry can keep their existing narration and timing
+bundles until shared long-form renditions are available.
 
 ## Threat model
 
