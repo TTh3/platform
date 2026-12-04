@@ -893,6 +893,17 @@ footer .container {
   flex-wrap: wrap;
   margin-top: 1.5rem;
 }
+.preview-actions .app-cta {
+  min-width: 0;
+  text-align: center;
+}
+.app-cta-url {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 .app-btn-secondary {
   display: inline-block;
   background: transparent;

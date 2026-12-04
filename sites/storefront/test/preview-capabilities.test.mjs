@@ -149,8 +149,8 @@ test("preview iframes delegate every host capability, and the storefront policy 
     }
     assert.match(
       listing,
-      /<a class="app-cta" href="https:\/\/echoshift\.freeappstore\.online" target="_blank" rel="noopener">Open in new tab/,
-      "Open in new tab link must remain on the listing",
+      /<a class="app-cta" href="([^"]+)" target="_blank" rel="noopener">Open in new tab[^]*?<span class="app-cta-url">\1<\/span><\/a>/,
+      "The launch button must show the same URL it opens in a new tab",
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
