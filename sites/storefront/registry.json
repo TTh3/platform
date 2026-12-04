@@ -3670,7 +3670,17 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-03T15:48:16.988Z",
-      "creatorGithub": "Nariiius"
+      "creatorGithub": "Nariiius",
+      "permissions": [
+        {
+          "name": "microphone",
+          "reason": "Lets other people hear you during a meeting. You choose when to turn it on."
+        },
+        {
+          "name": "camera",
+          "reason": "Shows your video during a meeting. You choose when to turn it on."
+        }
+      ]
     },
     {
       "id": "stance",
@@ -3686,7 +3696,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-04T07:07:29.094Z",
-      "creatorGithub": "serge-ivo"
+      "creatorGithub": "serge-ivo",
+      "permissions": []
     }
   ]
 }
