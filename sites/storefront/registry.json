@@ -3671,6 +3671,22 @@
       "discoveryStatus": "live",
       "discoveryRequestedAt": "2026-12-03T15:48:16.988Z",
       "creatorGithub": "Nariiius"
+    },
+    {
+      "id": "stance",
+      "name": "Stance",
+      "category": "Learning",
+      "icon": "🎓",
+      "iconBg": "#dbeafe",
+      "description": "Fictional evidence-linked civic comparison prototype.",
+      "appUrl": "https://stance.freeappstore.online",
+      "repo": "freeappstore-online/stance",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-04T07:07:29.094Z",
+      "creatorGithub": "serge-ivo"
     }
   ]
 }
