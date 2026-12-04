@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOfflineTts, speakOffline } from '../dist/main/offline-tts.js';
+import { AudioBurstCheck, AudioQualityError } from '../dist/main/audio-quality.js';
+import { loadOfflineTts } from '../dist/main/offline-tts.js';
 import { packageById } from '../dist/main/voices.js';
 
 const PROFILE = 'zh-kokoro-v1-yunxi-v1';
-const FRONTEND = 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts-silent-breaks-v1';
+const FRONTEND = 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts';
 const CONTENT_TYPE = 'audio/mp4';
 const PRODUCTION = 'https://api.freeappstore.online';
 
@@ -61,37 +62,80 @@ async function run() {
   )
     throw new Error('The claimed profile differs from this runner’s pinned configuration.');
 
-  const { samples, sampleRate } = speakOffline(tts, job.text, sid, 1);
-  if (!samples.length) throw new Error('Kokoro returned no samples.');
   const dir = await mkdtemp(join(tmpdir(), 'fas-speech-'));
   try {
     const file = join(dir, 'clip.m4a');
-    execFileSync(
-      'ffmpeg',
-      [
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-f',
-        'f32le',
-        '-ar',
-        String(sampleRate),
-        '-ac',
-        '1',
-        '-i',
-        'pipe:0',
-        '-af',
-        'apad=whole_dur=1',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '32k',
-        '-movflags',
-        '+faststart',
-        file,
-      ],
-      { input: Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength) },
-    );
+    const generate = () => {
+      const { samples, sampleRate } = tts.generate({
+        text: job.text,
+        sid,
+        speed: 1,
+        enableExternalBuffer: false,
+      });
+      if (!samples.length) throw new Error('Kokoro returned no samples.');
+      execFileSync(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'f32le',
+          '-ar',
+          String(sampleRate),
+          '-ac',
+          '1',
+          '-i',
+          'pipe:0',
+          '-af',
+          'apad=whole_dur=1',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '32k',
+          '-movflags',
+          '+faststart',
+          file,
+        ],
+        { input: Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength) },
+      );
+      const decoded = execFileSync(
+        'ffmpeg',
+        [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-xerror',
+          '-i',
+          file,
+          '-map',
+          '0:a:0',
+          '-ar',
+          String(sampleRate),
+          '-ac',
+          '1',
+          '-f',
+          'f32le',
+          'pipe:1',
+        ],
+        { maxBuffer: 32_000_000 },
+      );
+      if (!decoded.length) throw new Error('AAC export could not be decoded.');
+      const pcm = new Float32Array(decoded.buffer, decoded.byteOffset, decoded.length / 4);
+      new AudioBurstCheck(sampleRate).scan(pcm);
+    };
+    try {
+      generate();
+    } catch (err) {
+      if (!(err instanceof AudioQualityError)) throw err;
+      console.warn(`Clip ${job.clipId}: ${err.message}. Regenerating once.`);
+      try {
+        generate();
+      } catch (retry) {
+        throw new Error(`Clip ${job.clipId}: ${retry.message} after regeneration.`);
+      }
+    }
     await request(`/${encodeURIComponent(job.clipId)}/result`, {
       method: 'PUT',
       headers: { 'Content-Type': CONTENT_TYPE, 'X-Lease-Token': job.leaseToken },

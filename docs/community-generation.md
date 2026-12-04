@@ -300,13 +300,15 @@ submission stays `pending` and is retried later; after 6 days it is rejected as 
 
 ## Models and runners
 
-The desktop, phone and browser runners keep question and exclamation marks in
-the original text and read-along offsets. They send the surrounding words to
-the model as separate parts and write 200 ms of zero-valued PCM between parts
-inside a sentence. Between sentences, the existing sentence or paragraph pause
-applies. Speakers can lose the intonation cue carried by those marks. Other
-punctuation, including decimal points and apostrophes, stays available to the
-model for pronunciation. Previously accepted files keep their original audio.
+The desktop companion and the shared-speech pilot preserve punctuation for
+intonation and decode the finished AAC export before upload. The check looks
+for sustained, severe overshoot in short windows, such as the loud burst found
+in Sayback's `Ten? All right` clip. It allows ordinary codec overshoot and isolated
+peaks. A detected burst triggers one fresh render and export. If it recurs,
+the file stays off the server. Desktop records an encoding failure with the
+timestamp in contributor history, and the pilot command prints the failure.
+This check runs on the contributor's device. Previously published files still
+need a replacement render if they have an audible defect.
 
 A set names a model from the [catalogue](#model-catalogue) (`POST …/sets` refuses anything else), and
 a job is only claimed by a device that runs exactly that model and version. Runners today:

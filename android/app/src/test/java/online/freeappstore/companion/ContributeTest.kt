@@ -19,12 +19,6 @@ import org.junit.Test
 
 /** #731: the contribute loop against a fake API, the job policy, Kokoro params and the model install. */
 class ContributeTest {
-    @Test fun speechModelDoesNotReceiveQuestionOrExclamationMarks() {
-        assertEquals(listOf("Ten", "All right"), speechParts("Ten? All right"))
-        assertEquals(listOf("Sí", "Paga 3.50", "好嗎", "好的。"), speechParts("¿Sí? ¡Paga 3.50! 好嗎？！好的。"))
-        assertTrue(speechParts("¿?! ...").isEmpty())
-    }
-
     @Test fun awaitingBacklogIsBoundedAndPreservesPreview() {
         val rows = JSONArray()
         (0..100).forEach { i -> rows.put(JSONObject().put("id", "j$i").put("appId", "books").put("key", "alice/$i")

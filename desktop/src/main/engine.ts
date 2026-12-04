@@ -1,3 +1,4 @@
+import { AudioQualityError } from './audio-quality.js';
 import type { Encoding, Speech } from './kokoro.js';
 import type { InstallProgress } from './model.js';
 import type { TtsRequest } from './tts.js';
@@ -105,7 +106,7 @@ export type EncoderRequest =
   | { type: 'cancel'; id: number };
 export type EncoderReply =
   | { type: 'done'; id: number; file: ArrayBuffer }
-  | { type: 'error'; id: number; message: string };
+  | { type: 'error'; id: number; message: string; audioQuality?: boolean };
 
 /**
  * AAC encodings in the hidden window, which has WebCodecs (the main process has none): samples
@@ -147,9 +148,13 @@ export class EncoderRelay {
   receive(m: EncoderReply): void {
     const waiting = this.waiting.get(m.id);
     this.waiting.delete(m.id);
-    if (m.type === 'done') waiting?.resolve(new Uint8Array(m.file));
-    else if (waiting) waiting.reject(new Error(m.message));
-    else this.failed.set(m.id, new Error(m.message));
+    if (m.type === 'done') {
+      waiting?.resolve(new Uint8Array(m.file));
+      return;
+    }
+    const error = m.audioQuality ? new AudioQualityError(m.message) : new Error(m.message);
+    if (waiting) waiting.reject(error);
+    else this.failed.set(m.id, error);
   }
 
   /** The window went away: every encoding in hand fails. */

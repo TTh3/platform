@@ -4,7 +4,9 @@
 // has no AAC encoder (Linux, #854), FFmpeg's, built to WebAssembly, encodes in a worker instead.
 import { deleteKokoroModel, kokoroEncoder } from '@freeappstore/sdk/generation-kokoro';
 import { AudioSample, AudioSampleSource, BufferTarget, Mp4OutputFormat, Output } from 'mediabunny';
+import { AudioQualityError } from '../main/audio-quality.js';
 import type { EncoderReply, EncoderRequest } from '../main/engine.js';
+import { checkAudioExport } from './check-audio-export.js';
 
 const bridge = window.fasContribute;
 /** The phones' settings: 32 kbps mono at Kokoro's 24 kHz (platform#798). */
@@ -27,6 +29,7 @@ interface Session {
   /** Samples written, at the input's rate. */
   frames: number;
   rate: number;
+  abort: AbortController;
 }
 const sessions = new Map<number, Session>();
 
@@ -58,6 +61,7 @@ async function handle(msg: EncoderRequest): Promise<EncoderReply | null> {
       added: output.start(),
       frames: 0,
       rate: msg.sampleRate,
+      abort: new AbortController(),
     };
     session.added.catch(() => {}); // surfaces at finish
     sessions.set(msg.id, session);
@@ -81,18 +85,29 @@ async function handle(msg: EncoderRequest): Promise<EncoderReply | null> {
     session.added.catch(() => {}); // surfaces at finish
     return null;
   }
-  sessions.delete(msg.id);
   if (msg.type === 'cancel') {
+    sessions.delete(msg.id);
+    session.abort.abort();
     void session.added.then(() => session.output.cancel()).catch(() => {});
     return null;
   }
   try {
     await session.added;
     await session.output.finalize();
-    return { type: 'done', id: msg.id, file: session.output.target.buffer! };
+    const file = session.output.target.buffer!;
+    await checkAudioExport(file, session.abort.signal);
+    return { type: 'done', id: msg.id, file };
   } catch (err) {
+    if (session.abort.signal.aborted) return null;
     void session.output.cancel().catch(() => {});
-    return { type: 'error', id: msg.id, message: err instanceof Error ? err.message : String(err) };
+    return {
+      type: 'error',
+      id: msg.id,
+      message: err instanceof Error ? err.message : String(err),
+      audioQuality: err instanceof AudioQualityError,
+    };
+  } finally {
+    sessions.delete(msg.id);
   }
 }
 

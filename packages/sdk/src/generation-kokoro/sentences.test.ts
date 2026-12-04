@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { narrationSentences, speechParts } from './sentences.js';
+import { narrationSentences } from './sentences.js';
 
 const split = (text: string) => narrationSentences(text).map(([s, e, p]) => [text.slice(s, e), p]);
-
-it('keeps question and exclamation marks out of model input', () => {
-  expect(speechParts('Ten? All right')).toEqual(['Ten', 'All right']);
-  expect(speechParts('“Ten?!” she asked.')).toEqual(['“Ten', 'she asked.']);
-  expect(speechParts('¿Sí? ¡Paga 3.50! 好嗎？！好的。')).toEqual([
-    'Sí',
-    'Paga 3.50',
-    '好嗎',
-    '好的。',
-  ]);
-  expect(speechParts('¿?! ...')).toEqual([]);
-});
 
 // The same pieces as Books' scripts/audio/segments.py (test_audio.py's Segments cases)
 describe('narrationSentences (books#66)', () => {

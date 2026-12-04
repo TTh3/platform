@@ -9,7 +9,7 @@
 
 import { join } from 'node:path';
 import { installModel } from './model.js';
-import { loadOfflineTts, type OfflineTts, speakOffline } from './offline-tts.js';
+import { loadOfflineTts, type OfflineTts } from './offline-tts.js';
 import { packageById, type VoicePackage } from './voices.js';
 
 export type TtsRequest =
@@ -68,7 +68,12 @@ port.on('message', async ({ data }: { data: TtsRequest }) => {
       };
       loadMs = Date.now() - t;
     }
-    const { samples, sampleRate } = speakOffline(engine.tts, data.text, data.sid, data.speed);
+    const { samples, sampleRate } = engine.tts.generate({
+      text: data.text,
+      sid: data.sid,
+      speed: data.speed,
+      enableExternalBuffer: false, // Electron's V8 refuses buffers it doesn't own
+    });
     port.postMessage({ type: 'said', id: data.id, samples, sampleRate, loadMs });
   } catch (err) {
     port.postMessage({ type: 'error', id: data.id, message: (err as Error).message });

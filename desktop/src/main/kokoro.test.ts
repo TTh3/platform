@@ -1,5 +1,6 @@
 import { KokoroError, KokoroSkip, kokoroEndReason } from '@freeappstore/sdk/generation-kokoro';
 import { describe, expect, it } from 'vitest';
+import { AudioQualityError } from './audio-quality.js';
 import {
   kokoroLanguage,
   kokoroProblem,
@@ -7,24 +8,9 @@ import {
   sentences,
   speechLanguage,
 } from './kokoro.js';
-import { speakOffline } from './offline-tts.js';
 import { voicePackage } from './voices.js';
 
 const VOICES = voicePackage('kokoro', 'v1.0')!.voices;
-
-it('puts exact PCM silence at a question mark without sending it to the model', () => {
-  const input: string[] = [];
-  const tts = {
-    generate({ text }: { text: string }) {
-      input.push(text);
-      return { samples: new Float32Array([1, 1]), sampleRate: 10 };
-    },
-  };
-  const { samples } = speakOffline(tts, 'Ten? All right', 0, 1);
-  expect(input).toEqual(['Ten', 'All right']);
-  expect([...samples]).toEqual([1, 1, 0, 0, 1, 1]);
-  expect(speakOffline(tts, '?!', 0, 1).samples).toHaveLength(0);
-});
 
 const work = (params: Record<string, unknown>, language: string | null = null) => ({
   model: 'kokoro',
@@ -173,6 +159,39 @@ describe('the catalogue’s other voice packages (#886)', () => {
 });
 
 describe('NativeRunner', () => {
+  it.each([false, true])('regenerates once after an export burst (repeat=%s)', async (repeat) => {
+    const said: string[] = [];
+    let attempts = 0;
+    const native = new NativeRunner({
+      say: async (_pkg, text) => {
+        said.push(text);
+        return { samples: new Float32Array(24_000), sampleRate: 24_000, loadMs: 0 };
+      },
+      encode: () => ({
+        write: () => {},
+        finish: async () => {
+          if (++attempts === 1 || repeat)
+            throw new AudioQualityError('Severe audio burst at 0.610 s');
+          return new Uint8Array(100);
+        },
+        cancel: () => {},
+      }),
+      bitrate: 32_000,
+      dispose: () => {},
+    });
+    const result = native.generate(job('Ten? All right', 'af_heart', 'en'));
+    if (repeat) {
+      await expect(result).rejects.toMatchObject({
+        stage: 'encode',
+        message: 'Severe audio burst at 0.610 s (detected again after regeneration)',
+      });
+    } else {
+      expect((await result).file.size).toBe(100);
+    }
+    expect(attempts).toBe(2);
+    expect(said).toEqual(['Ten?', 'All right', 'Ten?', 'All right']);
+  });
+
   /** Speaks `seconds` of samples a sentence; records what the encoder got. */
   function runner(seconds = 1, rest?: (ms: number) => number) {
     const said: { text: string; mandarin: boolean }[] = [];

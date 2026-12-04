@@ -8,6 +8,7 @@ import {
   type KokoroStage,
   type KokoroWork,
 } from '@freeappstore/sdk/generation-kokoro';
+import { AudioQualityError } from './audio-quality.js';
 import { type VoicePackage, voicePackage } from './voices.js';
 
 /**
@@ -197,6 +198,25 @@ export class NativeRunner {
     job: GenerationJob,
     hooks: { signal?: AbortSignal; onProgress?: (progress: KokoroProgress) => void } = {},
   ): Promise<KokoroResult> {
+    try {
+      return await this.generateOnce(job, hooks);
+    } catch (error) {
+      if (hooks.signal?.aborted) throw hooks.signal.reason;
+      if (!(error instanceof AudioQualityError)) throw error;
+      try {
+        return await this.generateOnce(job, hooks);
+      } catch (retry) {
+        if (retry instanceof AudioQualityError)
+          throw new KokoroError(`${retry.message} (detected again after regeneration)`, 'encode');
+        throw retry;
+      }
+    }
+  }
+
+  private async generateOnce(
+    job: GenerationJob,
+    hooks: { signal?: AbortSignal; onProgress?: (progress: KokoroProgress) => void } = {},
+  ): Promise<KokoroResult> {
     const { signal, onProgress } = hooks;
     const problem = kokoroProblem(job, this.opts.bitrate);
     if (problem) throw new KokoroSkip(job, problem);
@@ -289,7 +309,13 @@ export class NativeRunner {
       return { file, meta, timing };
     } catch (err) {
       // A give-back, a stop or the lease's cap stays as it is; anything else failed in `stage`
-      if (signal?.aborted || err instanceof KokoroSkip || err instanceof KokoroError) throw err;
+      if (
+        signal?.aborted ||
+        err instanceof KokoroSkip ||
+        err instanceof KokoroError ||
+        err instanceof AudioQualityError
+      )
+        throw err;
       throw new KokoroError(err instanceof Error ? err.message : String(err), stage);
     } finally {
       if (!done) (encoding as Encoding | null)?.cancel();

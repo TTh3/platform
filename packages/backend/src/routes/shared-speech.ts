@@ -17,7 +17,7 @@ const MANDARIN = {
   modelVersion: 'v1.0',
   voice: 'zm_yunxi',
   speed: 1,
-  frontend: 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts-silent-breaks-v1',
+  frontend: 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts',
   contentType: 'audio/mp4',
 } as const;
 const PROFILES = [MANDARIN];

@@ -1291,12 +1291,6 @@ final class ContributeTests: XCTestCase {
         XCTAssertLessThanOrEqual(audioBytes, 4_300)
     }
 
-    func testSpeechPartsSuppressQuestionAndExclamationMarks() {
-        XCTAssertEqual(speechParts("Ten? All right"), ["Ten", "All right"])
-        XCTAssertEqual(speechParts("¿Sí? ¡Paga 3.50! 好嗎？！好的。"), ["Sí", "Paga 3.50", "好嗎", "好的。"])
-        XCTAssertTrue(speechParts("¿?! ...").isEmpty)
-    }
-
     /// The real Kokoro model through sherpa-onnx, when TEST_RUNNER_FAS_KOKORO_ARCHIVE names a local copy of the pinned
     /// `kokoro-multi-lang-v1_0.tar.bz2`: install, narrate a sentence, encode it.
     func testRealKokoroNarratesAndEncodes() async throws {

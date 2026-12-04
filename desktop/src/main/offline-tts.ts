@@ -8,29 +8,6 @@ export interface OfflineTts {
     sampleRate: number;
   };
 }
-
-/** Keep question/exclamation boundaries out of the model and write their pauses as zero PCM. */
-export function speakOffline(tts: OfflineTts, text: string, sid: number, speed: number) {
-  const parts = text
-    .split(/[?!？！]+[”’"')\]）」』】》»]*/u)
-    .map((part) => part.replace(/[¿¡]/gu, '').trim())
-    .filter((part) => /[\p{L}\p{N}]/u.test(part))
-    .map((part) => tts.generate({ text: part, sid, speed, enableExternalBuffer: false }))
-    .filter(({ samples }) => samples.length > 0);
-  const first = parts[0];
-  if (!first) return { samples: new Float32Array(), sampleRate: 24_000 };
-  if (parts.length === 1) return first;
-  const gap = Math.round(first.sampleRate * 0.2);
-  const samples = new Float32Array(
-    parts.reduce((length, part) => length + part.samples.length, 0) + (parts.length - 1) * gap,
-  );
-  let offset = 0;
-  for (const part of parts) {
-    samples.set(part.samples, offset);
-    offset += part.samples.length + gap;
-  }
-  return { samples, sampleRate: first.sampleRate };
-}
 const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as {
   OfflineTts: new (config: unknown) => OfflineTts;
 };
