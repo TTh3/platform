@@ -300,6 +300,14 @@ submission stays `pending` and is retried later; after 6 days it is rejected as 
 
 ## Models and runners
 
+The desktop, phone and browser runners keep question and exclamation marks in
+the original text and read-along offsets. They send the surrounding words to
+the model as separate parts and write 200 ms of zero-valued PCM between parts
+inside a sentence. Between sentences, the existing sentence or paragraph pause
+applies. Speakers can lose the intonation cue carried by those marks. Other
+punctuation, including decimal points and apostrophes, stays available to the
+model for pronunciation. Previously accepted files keep their original audio.
+
 A set names a model from the [catalogue](#model-catalogue) (`POST …/sets` refuses anything else), and
 a job is only claimed by a device that runs exactly that model and version. Runners today:
 

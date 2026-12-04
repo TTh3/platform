@@ -10,9 +10,18 @@ import java.io.IOException
 import java.net.URL
 import java.security.DigestInputStream
 import java.security.MessageDigest
+import kotlin.math.roundToInt
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.json.JSONObject
+
+private val speechBreak = Regex("""[?!？！]+[”’"')\]）」』】》»]*""")
+private val invertedMark = Regex("[¿¡]")
+private val hasSpeech = Regex("""[\p{L}\p{N}]""")
+
+internal fun speechParts(text: String): List<String> = speechBreak.split(text)
+    .map { invertedMark.replace(it, "").trim() }
+    .filter { hasSpeech.containsMatchIn(it) }
 
 /**
  * One voice package (`Voices.kt`) as packaged for sherpa-onnx (#731, #887): Kokoro v1.0 (the weights Books' CI narration
@@ -119,9 +128,27 @@ class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int =
     override fun synthesize(text: String, params: JSONObject, language: Language, keepGoing: () -> Boolean): Audio? {
         val (sid, speed) = pkg.params(params) ?: return null
         loadedMs = 0
+        val parts = speechParts(text)
+        if (parts.isEmpty()) return Audio(FloatArray(0), 24_000)
+        val engine = tts(language == Language.MANDARIN)
         val callback = TtsCallback(keepGoing)
-        val audio = tts(language == Language.MANDARIN).generateWithCallback(text, sid, speed, callback)
-        return if (callback.stopped) null else Audio(audio.samples, audio.sampleRate)
+        val audio = mutableListOf<Audio>()
+        for (part in parts) {
+            if (!keepGoing()) return null
+            val spoken = engine.generateWithCallback(part, sid, speed, callback)
+            if (callback.stopped) return null
+            if (spoken.samples.isNotEmpty()) audio += Audio(spoken.samples, spoken.sampleRate)
+        }
+        val first = audio.firstOrNull() ?: return Audio(FloatArray(0), 24_000)
+        if (audio.size == 1) return first
+        val gap = (0.2 * first.sampleRate).roundToInt()
+        val samples = FloatArray(audio.sumOf { it.samples.size } + (audio.size - 1) * gap)
+        var offset = 0
+        for (part in audio) {
+            part.samples.copyInto(samples, offset)
+            offset += part.samples.size + gap
+        }
+        return Audio(samples, first.sampleRate)
     }
     override fun close() { engine?.second?.release(); engine = null }
 }

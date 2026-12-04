@@ -22,7 +22,7 @@
  */
 import { env, KokoroTTS } from 'kokoro-js';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
-import { narrationSentences } from './sentences.js';
+import { narrationSentences, speechParts } from './sentences.js';
 import {
   KOKORO_REPO,
   type KokoroDevice,
@@ -115,9 +115,16 @@ async function say(
   speed: number,
 ): Promise<Float32Array<ArrayBuffer>> {
   const parts: Float32Array[] = [];
-  for (const piece of pieces(text)) {
-    if (!/[\p{L}\p{N}]/u.test(piece)) continue;
-    parts.push((await model.generate(piece, { voice: voice as 'af_heart', speed })).audio);
+  for (const clause of speechParts(text)) {
+    let needsPause = parts.length > 0;
+    for (const piece of pieces(clause)) {
+      if (!/[\p{L}\p{N}]/u.test(piece)) continue;
+      const { audio } = await model.generate(piece, { voice: voice as 'af_heart', speed });
+      if (!audio.length) continue;
+      if (needsPause) parts.push(new Float32Array(Math.round(0.2 * RATE)));
+      needsPause = false;
+      parts.push(audio);
+    }
   }
   const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

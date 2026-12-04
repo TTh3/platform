@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOfflineTts } from '../dist/main/offline-tts.js';
+import { loadOfflineTts, speakOffline } from '../dist/main/offline-tts.js';
 import { packageById } from '../dist/main/voices.js';
 
 const PROFILE = 'zh-kokoro-v1-yunxi-v1';
-const FRONTEND = 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts';
+const FRONTEND = 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts-silent-breaks-v1';
 const CONTENT_TYPE = 'audio/mp4';
 const PRODUCTION = 'https://api.freeappstore.online';
 
@@ -16,9 +16,11 @@ async function run() {
   const api = new URL(process.env.FAS_SPEECH_API ?? PRODUCTION);
   const local = api.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(api.hostname);
   if (api.origin !== PRODUCTION && !local) throw new Error('Use the FAS API or a local Worker.');
-  const token = process.env.FAS_SPEECH_TOKEN ?? (local
-    ? null
-    : JSON.parse(await readFile(join(homedir(), '.fas', 'config.json'), 'utf8')).session?.token);
+  const token =
+    process.env.FAS_SPEECH_TOKEN ??
+    (local
+      ? null
+      : JSON.parse(await readFile(join(homedir(), '.fas', 'config.json'), 'utf8')).session?.token);
   if (!token) throw new Error(local ? 'Set a local FAS_SPEECH_TOKEN.' : 'Sign in with fas login.');
   const pkg = packageById('kokoro@v1.0');
   const sid = pkg.voices.indexOf('zm_yunxi');
@@ -33,7 +35,8 @@ async function run() {
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
     });
-    if (!response.ok) throw new Error(`Speech API returned ${response.status}: ${await response.text()}`);
+    if (!response.ok)
+      throw new Error(`Speech API returned ${response.status}: ${await response.text()}`);
     return response;
   };
   const response = await request('/claim', {
@@ -47,24 +50,48 @@ async function run() {
   }
   const { job } = await response.json();
   if (
-    job.profile.id !== PROFILE || job.profile.frontend !== FRONTEND ||
-    job.profile.language !== 'zh' || job.profile.model !== pkg.model ||
-    job.profile.modelVersion !== pkg.version || job.profile.voice !== pkg.voices[sid] ||
-    job.profile.speed !== 1 || job.profile.contentType !== CONTENT_TYPE
-  ) throw new Error('The claimed profile differs from this runner’s pinned configuration.');
+    job.profile.id !== PROFILE ||
+    job.profile.frontend !== FRONTEND ||
+    job.profile.language !== 'zh' ||
+    job.profile.model !== pkg.model ||
+    job.profile.modelVersion !== pkg.version ||
+    job.profile.voice !== pkg.voices[sid] ||
+    job.profile.speed !== 1 ||
+    job.profile.contentType !== CONTENT_TYPE
+  )
+    throw new Error('The claimed profile differs from this runner’s pinned configuration.');
 
-  const { samples, sampleRate } = tts.generate({
-    text: job.text, sid, speed: 1, enableExternalBuffer: false,
-  });
+  const { samples, sampleRate } = speakOffline(tts, job.text, sid, 1);
   if (!samples.length) throw new Error('Kokoro returned no samples.');
   const dir = await mkdtemp(join(tmpdir(), 'fas-speech-'));
   try {
     const file = join(dir, 'clip.m4a');
-    execFileSync('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-f', 'f32le', '-ar', String(sampleRate),
-      '-ac', '1', '-i', 'pipe:0', '-af', 'apad=whole_dur=1', '-c:a', 'aac', '-b:a', '32k',
-      '-movflags', '+faststart', file,
-    ], { input: Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength) });
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'f32le',
+        '-ar',
+        String(sampleRate),
+        '-ac',
+        '1',
+        '-i',
+        'pipe:0',
+        '-af',
+        'apad=whole_dur=1',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '32k',
+        '-movflags',
+        '+faststart',
+        file,
+      ],
+      { input: Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength) },
+    );
     await request(`/${encodeURIComponent(job.clipId)}/result`, {
       method: 'PUT',
       headers: { 'Content-Type': CONTENT_TYPE, 'X-Lease-Token': job.leaseToken },

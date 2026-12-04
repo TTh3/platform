@@ -7,9 +7,24 @@ import {
   sentences,
   speechLanguage,
 } from './kokoro.js';
+import { speakOffline } from './offline-tts.js';
 import { voicePackage } from './voices.js';
 
 const VOICES = voicePackage('kokoro', 'v1.0')!.voices;
+
+it('puts exact PCM silence at a question mark without sending it to the model', () => {
+  const input: string[] = [];
+  const tts = {
+    generate({ text }: { text: string }) {
+      input.push(text);
+      return { samples: new Float32Array([1, 1]), sampleRate: 10 };
+    },
+  };
+  const { samples } = speakOffline(tts, 'Ten? All right', 0, 1);
+  expect(input).toEqual(['Ten', 'All right']);
+  expect([...samples]).toEqual([1, 1, 0, 0, 1, 1]);
+  expect(speakOffline(tts, '?!', 0, 1).samples).toHaveLength(0);
+});
 
 const work = (params: Record<string, unknown>, language: string | null = null) => ({
   model: 'kokoro',

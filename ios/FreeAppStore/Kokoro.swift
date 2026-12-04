@@ -2,6 +2,22 @@ import CryptoKit
 import Foundation
 import SherpaOnnxC
 
+private let speechBreak = try! NSRegularExpression(pattern: #"[?!？！]+[”’"')\]）」』】》»]*"#)
+
+func speechParts(_ text: String) -> [String] {
+    let source = text as NSString
+    let end = NSRange(location: source.length, length: 0)
+    let breaks = speechBreak.matches(in: text, range: NSRange(location: 0, length: source.length)).map(\.range)
+    var start = 0
+    return (breaks + [end]).compactMap { boundary in
+        let part = source.substring(with: NSRange(location: start, length: boundary.location - start))
+            .replacingOccurrences(of: "[¿¡]", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        start = NSMaxRange(boundary)
+        return part.range(of: #"[\p{L}\p{N}]"#, options: .regularExpression) == nil ? nil : part
+    }
+}
+
 /// The sherpa-onnx configuration a voice package is run with.
 enum VoiceEngine { case kokoro, melo }
 
@@ -339,7 +355,25 @@ final class VoiceSynthesizer: Synthesizer {
 
     func synthesize(_ text: String, params: [String: Any], language: Language, keepGoing: @escaping () -> Bool) throws -> Audio? {
         guard let (sid, speed) = files.params(params) else { return nil }
+        let parts = speechParts(text)
+        if parts.isEmpty { return Audio(samples: [], sampleRate: 24_000) }
         let tts = try load(mandarin: language == .mandarin)
+        var samples: [Float] = []
+        var sampleRate = 24_000
+        for part in parts {
+            guard keepGoing(),
+                  let spoken = try synthesizePart(part, tts: tts, sid: sid, speed: speed, keepGoing: keepGoing)
+            else { return nil }
+            if spoken.samples.isEmpty { continue }
+            if !samples.isEmpty { samples.append(contentsOf: repeatElement(0, count: Int((0.2 * Double(sampleRate)).rounded()))) }
+            sampleRate = spoken.sampleRate
+            samples.append(contentsOf: spoken.samples)
+        }
+        return Audio(samples: samples, sampleRate: sampleRate)
+    }
+
+    private func synthesizePart(_ text: String, tts: OpaquePointer, sid: Int32, speed: Float,
+                                keepGoing: @escaping () -> Bool) throws -> Audio? {
         var generation = SherpaOnnxGenerationConfig()
         generation.sid = sid
         generation.speed = speed

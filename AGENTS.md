@@ -6,8 +6,8 @@
 
 ### Hard rule: No branches. No pull requests. Ever.
 
-Commit directly to `main`. Do not run `git checkout -b`, `git switch -c`, or `gh pr create`. If you
-find yourself on a non-`main` branch, stop and report it. (Declared 2026-08-16.)
+Commit directly to `main` and push completed work to `origin/main`. Do not run `git checkout -b`,
+`git switch -c`, or `gh pr create`. If you find yourself on a non-`main` branch, stop and report it.
 
 ## Issue placement: where issues belong
 
