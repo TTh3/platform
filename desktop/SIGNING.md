@@ -15,14 +15,14 @@ the DMG bytes. Publication waits for all Desktop CI and signing gates.
 
 The existing workflow requires the following repository-only configuration:
 
-| Name | Required value | Provisioning |
-| --- | --- | --- |
-| `MAC_CSC_LINK` | Base64 PKCS12 containing the issued Developer ID Application certificate and its matching private key | [ops#61](https://github.com/serge-ivo/ops/issues/61) |
-| `MAC_CSC_KEY_PASSWORD` | Password for that PKCS12 | ops#61 |
-| `ASC_API_KEY_P8_BASE64` | Base64 private key for a team App Store Connect API key | [ops#62](https://github.com/serge-ivo/ops/issues/62) |
-| `ASC_API_KEY_ID` | API key ID | ops#62 |
-| `ASC_API_ISSUER_ID` | Team API issuer ID | ops#62 |
-| `APPLE_TEAM_ID` | Public repository variable `55DT52UQXE` | Verify against the issued certificate |
+| Name                    | Required value                                                                                        | Provisioning                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `MAC_CSC_LINK`          | Base64 PKCS12 containing the issued Developer ID Application certificate and its matching private key | [ops#61](https://github.com/serge-ivo/ops/issues/61) |
+| `MAC_CSC_KEY_PASSWORD`  | Password for that PKCS12                                                                              | ops#61                                               |
+| `ASC_API_KEY_P8_BASE64` | Base64 private key for a team App Store Connect API key                                               | [ops#62](https://github.com/serge-ivo/ops/issues/62) |
+| `ASC_API_KEY_ID`        | API key ID                                                                                            | ops#62                                               |
+| `ASC_API_ISSUER_ID`     | Team API issuer ID                                                                                    | ops#62                                               |
+| `APPLE_TEAM_ID`         | Public repository variable `55DT52UQXE`                                                               | Verify against the issued certificate                |
 
 Store and place credentials through ops, limited to `freeappstore-online/platform`; never put
 values in issues, chat or command arguments. The raw CSR private key retains no CI consumer.
