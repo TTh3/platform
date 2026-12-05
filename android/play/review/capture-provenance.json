@@ -17,6 +17,13 @@
       "apkSignatureVerification": "passed",
       "pinnedUploadCertificateMatch": "passed",
       "packageVersion": "passed",
+      "static16kbVerification": {
+        "verifier": "parent release agent",
+        "apkZipAlignment": "SDK35 zipalign -c -P16 4 passed with exit0",
+        "arm64AndX8664ElfCount": 14,
+        "elfSegments": "All14 binaries passed 16KB PT_LOAD alignment and RELRO/trailing-writable-data checks",
+        "deviceRuntimeClaim": false
+      },
       "minSdk": 29,
       "targetSdk": 36,
       "nativeAbis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]

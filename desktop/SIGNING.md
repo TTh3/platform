@@ -70,8 +70,9 @@ Fresh anonymous downloads of all seven assets were verified on 2026-12-05 for
 [#936](https://github.com/freeappstore-online/platform/issues/936). GitHub SHA-256 digests,
 the signing manifest's installer hashes and updater SHA-512 values matched the downloaded
 bytes; both `desktop-latest` feeds matched version 1.0.9. The manifest and three installers
-passed Sigstore verification pinned to the exact promotion workflow and source/verifier
-commit, excluding self-hosted runners. Both extracted Mac apps passed deep signature,
+passed Sigstore verification pinned to the signing workflow
+`desktop-cloud-release.yml@refs/heads/main` and exact source/verifier commit, excluding
+self-hosted runners. Both extracted Mac apps passed deep signature,
 stapled-ticket and Gatekeeper checks with team `55DT52UQXE`, and contain the expected
 update feed. These checks did not replace or launch the owner's installed app. Evidence
 is retained in `build/public-desktop-1.0.9-verification-936/`. Windows Store delivery remains
