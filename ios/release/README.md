@@ -4,15 +4,29 @@ Issue [#863](https://github.com/freeappstore-online/platform/issues/863), part o
 
 Phone installs and updates use TestFlight. Do not use direct Xcode/devicectl installs as a substitute for this release path. This workflow does not submit a production App Store version or create an external/public beta invitation.
 
-## Current release — 2026-11-28
+## Current release — 2026-12-05
 
-**0.2.0 (62)** is **Testing** in the existing Internal testers group (one tester, two builds). Apple build ID: `077b5fe6-19d5-4901-ae61-ece9ae46ae94`. The App Store 0.2.0 draft selects build 62 and remains **Prepare for Submission**; no App Review submission was made. Build-specific What to Test was saved (1218 characters).
+**0.2.0 (74)** is **Testing** in the existing **Internal testers** group (one tester, four builds).
+Apple build ID: `406d0b3e-7090-48d8-b73e-6ad56e754093`. App Store Connect's group Builds page
+confirmed this status after processing. Build-specific What to Test was saved (755 characters).
 
-[CI run 46136360135](https://github.com/freeappstore-online/platform/actions/runs/46136360135) passed simulator tests, unsigned device compilation, release-tool checks and archive generation from `6b5e83ef89e8cc9ada296dd017f53ca4fad4f5bf`, using SDK 26.5. Before account-backed signing/upload, the artifact hash and expected commit/bundle/version/build were checked, along with the archived Product Interaction declaration (linked, App Functionality, no tracking), encryption flag and iPhone-only device family. Xcode returned upload/export success; App Store Connect subsequently confirmed **Testing**.
+[CI run 47452896848](https://github.com/freeappstore-online/platform/actions/runs/47452896848)
+passed simulator tests, unsigned device compilation, release-tool checks and archive generation
+from `b88fb7440f935c38136690ac704df5c35333cd7b`, using SDK 26.5. Before account-backed
+signing/upload, the downloaded archive's checksum, member paths and source manifest were verified
+against that exact commit, bundle, version and build. The archived Product Interaction declaration
+(linked, no tracking), encryption flag and iPhone-only device family were also checked.
+Xcode reported **Upload succeeded** at 2026-12-05 00:27:15 UTC; Apple subsequently processed the
+build and made it available to the internal group. Release evidence is tracked in
+[#932](https://github.com/freeappstore-online/platform/issues/932).
 
-Apple's tester record now confirms **Installed 0.2.0 (55)** on the iPhone 15 Pro. Installation of build 62 and a fresh contribution upload remain unverified. Evidence: [#863 release verification](https://github.com/freeappstore-online/platform/issues/863#issuecomment-7238215894), [#866 privacy fix](https://github.com/freeappstore-online/platform/issues/866#issuecomment-7238216127).
+Apple's tester record currently confirms **Installed 0.2.0 (67)** on the iPhone 15 Pro
+(iOS 27.2.1). Installation of build 74 and a fresh contribution upload from it remain unverified.
+Phone updates use TestFlight.
 
-Nonfatal upload advisories: SDK 27 becomes required from April 2027; the vendored SherpaOnnxC framework lacks a matching dSYM, limiting framework crash symbolication. Neither advisory prevented this upload. No direct phone install or new exported signing credential was used.
+Nonfatal upload advisories: SDK 27 becomes required from April 2027; the vendored SherpaOnnxC
+framework lacks a matching dSYM, limiting framework crash symbolication. Neither prevented this
+upload. The release used the existing Xcode account and internal tester group.
 
 ## One-time setup
 
