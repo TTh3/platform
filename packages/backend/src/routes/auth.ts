@@ -319,13 +319,24 @@ authRoutes.use(
   '/auth/reviewer/*',
   bodyLimit({ maxSize: 4096, onError: (c) => c.text('Sign-in form too large.', 413) }),
 );
+
+/** Only pass a return URL already accepted by beginFlow or verifyFlow. */
+function setReviewerCsp(c: Ctx, validatedReturnTo?: string): void {
+  const callbackOrigin = validatedReturnTo ? new URL(validatedReturnTo).origin : null;
+  const callback =
+    callbackOrigin && callbackOrigin !== new URL(c.req.url).origin ? ` ${callbackOrigin}` : '';
+  // Chrome also checks form-action against the successful POST's redirect.
+  // Allow this flow's validated client origin, not every app or https host.
+  c.header(
+    'Content-Security-Policy',
+    `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${callback}; frame-ancestors 'none'; base-uri 'none'`,
+  );
+}
+
 authRoutes.use('/auth/reviewer/*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
   c.header('Referrer-Policy', 'same-origin');
-  c.header(
-    'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  );
+  setReviewerCsp(c);
   await next();
 });
 
@@ -340,6 +351,7 @@ authRoutes.get('/auth/reviewer/start', async (c) => {
     return c.text('Too many pending sign-ins. Close the other sign-in tabs and try again.', 429);
   const flow = await beginFlow(c, 'Lax');
   if (!flow.ok) return flow.res;
+  setReviewerCsp(c, flow.claims.returnTo);
   const state = await signPayload<ReviewerState>(
     { ...flow.claims, typ: 'reviewer-login' },
     c.env.SESSION_SIGNING_KEY,
@@ -386,6 +398,7 @@ authRoutes.post('/auth/reviewer/login', async (c) => {
   if (!reviewer) return c.text('Username or password is incorrect. Go back to try again.', 401);
   const flow = await verifyFlow<ReviewerState>(c, form.state);
   if (!flow.ok) return flow.res;
+  setReviewerCsp(c, flow.state.returnTo);
   // Only these two identities can be created. No email matching, existing account
   // impersonation, ownership backfill, creator role or admin role is involved.
   await c.env.DB.prepare(`INSERT INTO users (id, github_id, github_login, created_at, provider, provider_id, display_name, sessions_valid_after)

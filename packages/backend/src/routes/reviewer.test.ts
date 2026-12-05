@@ -115,6 +115,57 @@ describe.skipIf(!hasSqlite)('store reviewer access', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 2 });
   });
 
+  it.each([
+    ['run', 'https://run.freeappstore.online/record?note=form-action%20*'],
+    ['console', 'https://freeappstore.online/app/settings'],
+    ['native', `${API}/v1/native/auth/callback`],
+  ])('allows only the validated %s callback in the form policy', async (appId, returnTo) => {
+    const flow = await start(new URLSearchParams({ app_id: appId, return_to: returnTo }));
+    const response = await login(flow);
+    expect(response.status).toBe(302);
+    const callbackOrigin = new URL(response.headers.get('location')!).origin;
+    const policy = flow.response.headers.get('content-security-policy')!;
+    const directives = policy.split(';').map((directive) => directive.trim().split(/\s+/));
+    const formActions = directives.filter(([name]) => name === 'form-action');
+    expect(formActions).toEqual([
+      ['form-action', "'self'", ...(callbackOrigin === API ? [] : [callbackOrigin])],
+    ]);
+    expect(directives).toContainEqual(['default-src', "'none'"]);
+    expect(directives).toContainEqual(['frame-ancestors', "'none'"]);
+    expect(directives).toContainEqual(['base-uri', "'none'"]);
+    expect(response.headers.get('content-security-policy')).toBe(policy);
+  });
+
+  it.each([
+    ['run', 'https://sayback.freeappstore.online/'],
+    ['run', 'https://run.freeappstore.online.evil.example/'],
+    ['run', 'https://user@run.freeappstore.online/'],
+    ['console', 'https://run.freeappstore.online/'],
+  ])('does not add a disallowed %s return URL to the form policy', async (appId, returnTo) => {
+    const response = await req(
+      `/v1/auth/reviewer/start?${new URLSearchParams({ app_id: appId, return_to: returnTo })}`,
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get('content-security-policy')).toContain("form-action 'self';");
+    expect(response.headers.get('content-security-policy')).not.toContain(new URL(returnTo).origin);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('keeps a failed or invalid-state login on the self-only policy', async () => {
+    const flow = await start();
+    const wrongPassword = await login(flow, { password: 'wrong' });
+    expect(wrongPassword.status).toBe(401);
+    expect(wrongPassword.headers.get('content-security-policy')).toContain("form-action 'self';");
+    const state = await verifyPayload<Record<string, unknown>>(flow.state, KEY);
+    const wrongReturn = await login(flow, {
+      state: await signPayload({ ...state, returnTo: 'https://evil.example/' }, KEY),
+    });
+    expect(wrongReturn.status).toBe(400);
+    expect(wrongReturn.headers.get('content-security-policy')).toContain("form-action 'self';");
+    expect(wrongReturn.headers.get('content-security-policy')).not.toContain('evil.example');
+    expect(db.prepare('SELECT * FROM users').all()).toEqual([]);
+  });
+
   it('rejects incorrect passwords, unknown identities, CSRF, stolen/expired state and oversized bodies', async () => {
     const flow = await start();
     expect((await login(flow, { password: `${PASSWORD}x` })).status).toBe(401);
