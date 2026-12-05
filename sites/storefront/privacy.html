@@ -34,7 +34,7 @@
       <p>What stays on your device, what platform features store, and what you control.</p>
     </div>
     <div class="page-content">
-      <p class="legal-date">Last updated: December 1, 2026</p>
+      <p class="legal-date">Last updated: December 5, 2026</p>
       <h2>Using apps without an account</h2>
       <p>Standalone apps can save progress in localStorage or IndexedDB on your device. Clearing browser storage removes that local copy. Features that fetch information, sync data, or call external services require network requests; an app being free does not mean all of its data stays on your device.</p>
       <h2>Accounts and connected apps</h2>
@@ -108,7 +108,7 @@
       </ul>
       <h3>Who sees it</h3>
       <ul>
-        <li><strong>Everyone</strong>: accepted audio is published for anyone to download and play, without your name.</li>
+        <li><strong>Everyone</strong>: accepted audio is published for anyone to download and play, without your name. Audio requested through the shared speech library can be reused by other apps.</li>
         <li><strong>The app's creator</strong> (who may be anyone who publishes on FreeAppStore): your user id and login, your uploads to their app, your reports and notes, and the attempt records. They can remove your audio and block you from their app.</li>
         <li>No AI judges the audio. The server checks its format and length; people listen.</li>
       </ul>
@@ -116,7 +116,7 @@
       <ul>
         <li>Attempt records: 14 days.</li>
         <li>Audio that is not accepted: deleted at once if it fails the checks, otherwise kept at most 7 days in private storage.</li>
-        <li>Accepted audio: public until the creator removes it or the app is removed.</li>
+        <li>Accepted audio for an app: public until the creator removes it or the app is removed. A copy published in the shared speech library is managed separately: removing the original app's audio does not remove that shared copy. Shared audio stays public until a platform administrator withdraws it.</li>
         <li>Your uploads' records, reports and notes: until you delete your account or the app is removed.</li>
         <li>On your device: the desktop keeps the latest 200 jobs and the audio of the latest 20; phones keep their record and the latest 20 recordings; the console keeps its records in that browser. The voice model (about 400 MB) stays until you delete it.</li>
       </ul>

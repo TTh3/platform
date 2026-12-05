@@ -100,7 +100,7 @@ The app owner wrote the text; it is public input.
 | Attempt records | 14 days (`GENERATION_LIMITS.eventsKeepMs`, pruned by the 15-minute cron) |
 | Generation activity | 14 days. App owners can see activity for their jobs and the shared clips they requested. Platform admins can see activity across apps. The log contains job identifiers, recorded state changes, and bounded diagnostics. |
 | Audio not (yet) accepted | Failed checks: deleted at once. Otherwise (pending, superseded, outvoted by replicas) in private quarantine at most 7 days (R2 lifecycle) |
-| Accepted recordings | Public until the owner withdraws them or the app is unpublished or deleted |
+| Accepted recordings | App-owned copy: public until the owner withdraws it or the app is removed. A copy published in the shared speech library is managed independently and remains public until a platform administrator withdraws that rendition. |
 | Submissions, leases, reports, owner reviews | Until you delete your account, or the app is removed |
 | Blocks and the owner's audit log | Until the app is removed. They hold your user id |
 

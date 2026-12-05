@@ -4,6 +4,51 @@ Checked 2026-11-28 for `online.freeappstore.companion`. The owner-saved English 
 
 ## Current Console requirements
 
+### Production submission work — 2026-12-05 (#934)
+
+The live Console identifies the app as **Draft**, with production **Inactive**. Internal
+version **77** is the current release baseline; internal distribution is not a public
+production release. At the start of this check, App content listed three declarations
+needing attention: **Data safety**, **Location permissions** and **Foreground service
+permissions**. The dashboard showed 10 of 11 setup tasks complete.
+
+**Data safety is now completed and saved**, confirmed by the Console's “Change saved.
+Send for review in Publishing overview” result. This change has **not** yet been sent for
+review. The preview lists the following saved disclosure:
+
+| Type | Collection / sharing | Purposes |
+| --- | --- | --- |
+| Name; Email address | Collected only | App functionality; Account management |
+| User IDs | Collected and shared | App functionality; Account management; Analytics; Fraud prevention, security and compliance |
+| Precise location; Fitness info | Collected only | App functionality |
+| Other audio files; Other user-generated content | Collected and shared | App functionality |
+| App interactions; Diagnostics | Collected and shared | App functionality; Analytics |
+| Device or other IDs | Collected only | App functionality; Account management; Fraud prevention, security and compliance |
+
+Every selected type is **optional** and **not processed ephemerally**. Store browsing
+works signed out; authenticated contribution, pairing and location features are optional.
+The form retains encrypted-in-transit **Yes**, OAuth and username/other-authentication
+account creation, and `https://freeappstore.online/delete-account` for account and partial
+data deletion requests. The source-backed transfer exception for user-enabled Run location
+does not extend to publisher-visible contribution identity, reports and diagnostics.
+Publisher responses contain generic runner type/device model, not the unique native
+device credential, so device IDs are not marked shared.
+
+The live background-location form requires an app-purpose text (500 characters), **one**
+core background-location feature text (500 characters), and a working review-video URL.
+Run route recording is the proposed single core feature; the prominent disclosure must
+still cover both Run and Places. The foreground-service form identifies undeclared
+`FOREGROUND_SERVICE_DATA_SYNC` and `FOREGROUND_SERVICE_LOCATION`, asks for task categories,
+and reveals a required demonstration-video URL for each selected task. Actual recordings
+and the final saved permission forms remain pending; no illustrative/fabricated footage
+has been submitted. See [review packet](play/review/README.md).
+
+The account banner says trader status is due by **February 2027**. Its detail view says
+only the account owner can declare it, and the current identity's Get started button is
+disabled. This is a confirmed account-owner dependency, but the banner alone does not
+establish that production submission is currently blocked. Production eligibility and
+publishing-review gates still require inspection after app setup is complete.
+
 ### Live installation check — 2026-11-29
 
 The Publisher API and owner Console independently confirm internal release **68 / 0.2.0**

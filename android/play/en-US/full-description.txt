@@ -8,10 +8,15 @@ Search the app catalogue or explore categories. Favourites and recently used sho
 CONTRIBUTE WHEN YOU CHOOSE
 Connect your FreeAppStore account and choose which apps this phone can help. Contribute generates audio, such as book narration, using a voice model that runs on your phone. The model is an additional download of about 350 MB; generated audio is uploaded to FreeAppStore for checking before it becomes available in the selected app.
 
+The selected app's creator can see your account login, contribution activity, optional reports and performance diagnostics. Accepted audio is public and may be reused by other apps through the shared speech library.
+
 See the next items awaiting generation and review this phone's contribution activity. Apps must publish jobs before there is work to do. Choose Auto, Run now or Off, and adjust network, charging and battery settings. Automatic work runs only when your conditions and Android's background scheduling allow it; it is not continuous or guaranteed.
 
 OPTIONAL LOCATION SHARING
 For compatible apps, such as route tracking, you can enable location sharing separately for each app. Background location is used only after you grant the required permissions and enable sharing. Pause sharing or turn an app's access off from the companion.
+
+PLACES YOU SET UP
+Set arrival or departure alerts for places you choose on an app's page. Background location lets Android deliver these alerts even when FreeAppStore is closed or not in use. Places and crossings stay on this phone. Tap an alert to open the selected app.
 
 YOU STAY IN CONTROL
 Contribution and location sharing are optional. You choose the apps that receive generated audio or location data. Review activity, manage this phone's connection and disconnect your account in Settings.

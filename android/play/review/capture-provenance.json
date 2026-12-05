@@ -1,0 +1,33 @@
+{
+  "issue": "https://github.com/freeappstore-online/platform/issues/934",
+  "status": "prepared-not-recorded",
+  "candidate": {
+    "packageName": "online.freeappstore.companion",
+    "versionName": "0.2.0",
+    "versionCode": 77,
+    "sourceCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+    "ciRun": "https://github.com/freeappstore-online/platform/actions/runs/47454595837",
+    "artifactName": "freeappstore-android-release-77",
+    "apkSha256": "06661a97bbc2622d0d81e49d2a75ebf9447b067601272931032b747269422035",
+    "aabSha256": "bfa29da32bd2ec0b2dc35ee5d764b2133829ff718b02feb49f1407e0e58bc6f5",
+    "mappingSha256": "68d54d19e236cdd00dc32c749333be9853e00965d34b855514cf90b38681921e",
+    "signingCertificateSha256": "5be2ec9502dc9e150b4ed84b62f0852675ba014122d9c4780f01bc88e5e9c3e8",
+    "checks": {
+      "releaseManifestHashes": "passed",
+      "apkSignatureVerification": "passed",
+      "pinnedUploadCertificateMatch": "passed",
+      "packageVersion": "passed",
+      "minSdk": 29,
+      "targetSdk": 36,
+      "nativeAbis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+    }
+  },
+  "environment": {
+    "avd": "fas_play_review_34",
+    "serial": "emulator-5582",
+    "systemImage": "system-images;android-34;google_apis;x86_64",
+    "display": { "width": 1080, "height": 1920, "densityDpi": 420 },
+    "physicalDeviceModified": false
+  },
+  "videos": []
+}
