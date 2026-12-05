@@ -1,7 +1,668 @@
 {
   "issue": "https://github.com/freeappstore-online/platform/issues/934",
-  "status": "source-recorded-final-videos-in-progress",
+  "status": "final-videos-public-anonymous-bytes-verified-production-draft82-not-submitted",
   "candidate": {
+    "packageName": "online.freeappstore.companion",
+    "versionName": "0.2.0",
+    "versionCode": 82,
+    "sourceCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+    "ciRun": "https://github.com/freeappstore-online/platform/actions/runs/47470847934",
+    "artifactName": "freeappstore-android-release-82",
+    "localIgnoredArtifactRoot": "build/android-939-release-82/freeappstore-android-release-82",
+    "apkSha256": "32a977e29bd4fc3bb8809fa9858d8ed8c1b31190a258d4fbc1fc94e7c405e14a",
+    "aabSha256": "614b23522dcfe7733c56d9a086ab76a989aa8746e4cc63871da6a7600fc10ec5",
+    "mappingSha256": "1c97de3129a118b7805e0c4340746b95b532e4b547f16c0fb27c53f664767565",
+    "signingCertificateSha256": "5be2ec9502dc9e150b4ed84b62f0852675ba014122d9c4780f01bc88e5e9c3e8",
+    "checks": {
+      "releaseManifestHashes": "passed: downloaded APK, AAB and mapping match release.json; source commit c1174669 verified",
+      "apkSignatureVerification": "passed: SDK35 apksigner verifies APK v2 signature",
+      "aabSignatureVerification": "passed: jarsigner verifies bundle; keytool certificate matches pinned upload certificate",
+      "pinnedUploadCertificateMatch": "passed for APK and AAB",
+      "packageVersion": "passed: aapt2 and installed package manager report online.freeappstore.companion, 82 / 0.2.0",
+      "debuggable": false,
+      "static16kbVerification": {
+        "apkZipAlignment": "SDK35 zipalign -c -P16 4 passed with exit 0",
+        "deviceRuntimeClaim": false
+      },
+      "minSdk": 29,
+      "targetSdk": 36,
+      "nativeAbis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "englishLexicon": {
+        "source": "BSD CMUdict commit 74790861f652b15e4ac49015a90074ad62a27690",
+        "asset": "lexicon-en-us-cmudict-74790861-kokoro-v1.txt",
+        "sha256": "a16da51d500ebeffa47df0cf81193326e7661d3028a4fa00d8af6b0d3c7e0fca",
+        "licenseSha256": "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+        "bundledAttribution": "Full LICENSE-cmudict.txt and english-lexicon-NOTICE.txt independently verified inside signed APK",
+        "supersededCombinedDictionaryPresent": false
+      }
+    },
+    "ciGenerationEvidence": {
+      "issue": "https://github.com/freeappstore-online/platform/issues/939",
+      "artifact": "https://github.com/freeappstore-online/platform/actions/runs/47470847934/artifacts/15912137487",
+      "instrumentationReport": {
+        "tests": 61,
+        "failures": 0,
+        "skipped": 1
+      },
+      "shortAacFixtures": 18,
+      "realKokoroFixtures": 9,
+      "rejectedWordsCovered": [
+        "Bookshop",
+        "ATM",
+        "Chopsticks",
+        "Vegetables",
+        "Parents",
+        "Congratulations"
+      ],
+      "backendReplay": "Exact Android codec output and actual sentence metadata passed unchanged backend parser/verdict; truncated files and forged sample counts rejected",
+      "originalFailureReproduced": "Original archive without supplement cannot pronounce Bookshop; corrected dictionary produces speech; empty PCM and genuine unknown word fail before upload",
+      "transport": "CI fixture transport, not a live production submission or accepted server receipt",
+      "freshSigned82GuiGeneration": "Completed actual release82 reviewer capture: six originally failing words generated and uploaded to Beingchecked; congratulations-en1s/9KB/9.8swall/3.3ssynthesis/130msAAC/2.9supload. Newverdicts stillpending; no finalacceptanceclaim."
+    },
+    "playPublication": {
+      "track": "internal",
+      "status": "completed",
+      "verified": true,
+      "verifiedAtUtc": "2026-12-05T03:15:09Z"
+    }
+  },
+  "environment": {
+    "avd": "fas_play_review_34",
+    "serial": "emulator-5554",
+    "systemImage": "system-images;android-34;google_apis;x86_64",
+    "display": {
+      "width": 1080,
+      "height": 1920,
+      "densityDpi": 420
+    },
+    "physicalDeviceModified": false,
+    "recordedAtUtc": "2026-12-05T03:19:30Z",
+    "apkInstallation": "Verified GitHub Actions signed82 installed with adb -s emulator-5554 install -r; Success. No app data clear, reset, permission mutation or physical-device install.",
+    "installedVersion": "0.2.0 (82, source c1174669)",
+    "firstInstallTimeLocal": "2026-12-05 12:01:40 Australia/Melbourne",
+    "lastUpdateTimeLocal": "2026-12-05 14:17:49 Australia/Melbourne",
+    "firstInstallTimeUnchanged": true,
+    "runtimePermissionReadback": {
+      "fineLocation": true,
+      "coarseLocation": true,
+      "backgroundLocation": true,
+      "method": "Read-only package-manager check after update; original grants retained"
+    },
+    "uiCoordination": "Parent paused CUA before install; no services or recordings active. Installer did not launch app or claim work; parent notified ready to resume.",
+    "reviewerAndModelReadback": "Actual updated82Sharing/Contribute UI retained reviewer setup, existing Kokoro model and per-app opt-ins. Parent exercised real Runsharing and RunNow; no model re-download, account/session insertion or permission reset.",
+    "reviewerBrowserSignIn": "Fresh normal ChromeIncognito reviewer sign-in succeeded after deployed #938 CSPfix; same reviewaccount Runstatus showed locked-screen recording enabled.",
+    "buildConstraint": "All app builds and compiled tests ran on GitHub Actions. Local operations only downloaded/verified artifacts and updated the identified emulator with the CI APK.",
+    "currentCaptureDependencies": [
+      "Finish truthful background-location and foreground-service declarations and submit production draft82. Record the observed review state separately; public video verification is complete."
+    ],
+    "gpsSimulation": {
+      "method": "Official Android emulator geo fix only on emulator-5554 after retained real consent; no point database insertion.",
+      "publicArea": "Royal Botanic Gardens Melbourne; synthetic nonpersonal walk.",
+      "stationaryTrial": {
+        "logSha256": "f6462eff9b50e2e7dc0defcd0d87a9b4199625ae6ef471d76a3b06f5f8b806c2",
+        "result": "Coordinates sent without optionalvelocity reported speed0withaccuracy. Native stationaryguard correctly ignored movement; no route-completion claim for this trial."
+      },
+      "correctedMovingTrial": {
+        "serial": "emulator-5554",
+        "avd": "fas_play_review_34",
+        "simulated": true,
+        "area": "Royal Botanic Gardens Melbourne; synthetic nonpersonal walk",
+        "method": "Official Android emulator geo fix, after real native consent and backgrounding",
+        "velocityKnots": 3,
+        "altitudeMeters": 10,
+        "satellites": 8,
+        "points": [
+          {
+            "utc": "2026-12-05T03:22:13.148690+00:00",
+            "longitude": 144.9795,
+            "latitude": -37.8303,
+            "emulatorAcknowledgement": "OK"
+          },
+          {
+            "utc": "2026-12-05T03:22:24.153526+00:00",
+            "longitude": 144.97965,
+            "latitude": -37.83022,
+            "emulatorAcknowledgement": "OK"
+          },
+          {
+            "utc": "2026-12-05T03:22:35.153290+00:00",
+            "longitude": 144.9798,
+            "latitude": -37.83014,
+            "emulatorAcknowledgement": "OK"
+          },
+          {
+            "utc": "2026-12-05T03:22:46.153216+00:00",
+            "longitude": 144.97995,
+            "latitude": -37.83006,
+            "emulatorAcknowledgement": "OK"
+          },
+          {
+            "utc": "2026-12-05T03:22:57.151860+00:00",
+            "longitude": 144.9801,
+            "latitude": -37.82998,
+            "emulatorAcknowledgement": "OK"
+          },
+          {
+            "utc": "2026-12-05T03:23:08.151296+00:00",
+            "longitude": 144.98025,
+            "latitude": -37.8299,
+            "emulatorAcknowledgement": "OK"
+          }
+        ]
+      },
+      "actualReadback": "Android gps location reported hAcc5.0m, velocity1.543332m/s, speedaccuracy0.5; actual LocationService foreground type00000008.",
+      "actualRunRecordingStarted": true,
+      "hostLocationGranted": false,
+      "nativeRunResult": "Actual browser Run imported0.08km with visible simulated parkroute after returning to hidden recording. Hostpermissionprompt remained unanswered until return; dismissing it then paused foreground recording with actual permissiondenied message. Actual GPSgap warning retained. Saved activity titled Playreview\u2014simulatedemulatorroute."
+    },
+    "hostStills": [
+      {
+        "localIgnoredPath": "build/play-review-934/run-host-ready.png",
+        "sha256": "af4d41840c91ebf25f28aa3841619c275088db48076e754dc08b1275c1d75376",
+        "bytes": 318802,
+        "actualFormat": "JPEG",
+        "width": 2048,
+        "height": 2254,
+        "kind": "ready",
+        "interpretation": "Actual ready Runpage, ordinary reviewer signedin, nativecoverage enabled. Original filename has .png extension but bytes are JPEG."
+      },
+      {
+        "localIgnoredPath": "build/play-review-934/run-host-started.jpg",
+        "sha256": "868664f5e590ec044354c1224b06623390f8dd35be46176a103322a7c04904d8",
+        "bytes": 43071,
+        "actualFormat": "JPEG",
+        "width": 640,
+        "height": 532,
+        "kind": "started-location-prompt",
+        "interpretation": "Actual Chrome locationpermissionprompt after StartRun; left unanswered while Runtab hidden. This frame is a prompt screenshot, not a continuous recording or proof of hostGPSgrant."
+      },
+      {
+        "localIgnoredPath": "build/play-review-934/run-host-route-result.jpg",
+        "sha256": "cee757decc56ee71d7c53f6de1a8511f63b6849198976c2426cf52a193198b6a",
+        "bytes": 431890,
+        "actualFormat": "JPEG",
+        "width": 2048,
+        "height": 2254,
+        "kind": "route-result",
+        "interpretation": "Actual0.08km nativeparkroute, paused state, hostlocationdenied notice and GPSgap warning unchanged."
+      },
+      {
+        "localIgnoredPath": "build/play-review-934/run-host-saved-result.jpg",
+        "sha256": "bda878a8a25335e3fed5260d904e5459750279e1e7dd46feff37b538d1827137",
+        "bytes": 357780,
+        "actualFormat": "JPEG",
+        "width": 2048,
+        "height": 2254,
+        "kind": "saved-activity",
+        "interpretation": "Actual saved simulatedroute modal with elapsed6:57 and GPSgap notice unchanged."
+      }
+    ],
+    "contributeDemonstration": {
+      "source": "contribute-82-source.mp4",
+      "explicitRunNowCaptured": true,
+      "app": "sayback",
+      "job": "congratulations-en",
+      "statusAtDetail": "Being checked",
+      "endReason": "submitted",
+      "audioLengthSeconds": 1,
+      "reportedSizeKB": 9,
+      "wallSeconds": 9.8,
+      "synthesisSeconds": 3.3,
+      "encodingMilliseconds": 130,
+      "uploadSeconds": 2.9,
+      "cpuSeconds": 7.1,
+      "realTimeFactor": 2.57,
+      "peakMemoryMB": 645,
+      "allSixPreviouslyRejectedWordsObservedBeingChecked": [
+        "bookshop-en",
+        "atm-en",
+        "chopsticks-en",
+        "vegetables-en",
+        "parents-en",
+        "congratulations-en"
+      ],
+      "lastObservedTotals": {
+        "inProgress": 0,
+        "acceptedPrevious": 21,
+        "checking": 11,
+        "rejectedOlder": 7,
+        "notDone": 0
+      },
+      "stoppedThroughActualOffUI": true,
+      "newFinalAcceptanceClaim": false,
+      "foregroundServiceReadback": "Real WorkManager SystemForegroundService foreground type00000001 during actual82generation; no notification-UI claim."
+    },
+    "locationResultObserved": "Actual82Sharing acknowledged points,0queued and Syncedjustnow; actual Pauseall\u2192Locationpaused/Resumeall/Notsharingnow. Actual hostRun imported0.08km and saved simulatedroute; warnings and elapsedtime preserved."
+  },
+  "videos": [
+    {
+      "kind": "location-permission-source",
+      "status": "recorded-source-reviewed-incomplete-declaration",
+      "localIgnoredPath": "build/play-review-934/location-setup-source.mp4",
+      "sha256": "55c030bceae7bd5b78a2225e3dc4361afab0d9b55b3734a076a399610bb73c22",
+      "durationSeconds": 151.308667,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "bytes": 4344514,
+      "sourceObservations": [
+        "Actual per-Run consent disclosure",
+        "Actual prominent background-location disclosure before runtime prompt",
+        "Actual Android precise while-using runtime prompt",
+        "Actual Android Settings allow-all-the-time choice, precise enabled"
+      ],
+      "stillRequired": [
+        "Background benefit and Run route/history evidence",
+        "Edited reviewed public declaration clip and URL"
+      ],
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "kind": "contribute-setup-source",
+      "status": "recorded-source-reviewed-incomplete-declaration",
+      "localIgnoredPath": "build/play-review-934/contribute-setup-source.mp4",
+      "sha256": "9b0576b90558e96517f03668213f6aa2355132ea8ff2fd2907b61ba3a870f040",
+      "durationSeconds": 181.834967,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "bytes": 2105714,
+      "sourceObservations": [
+        "Sayback enabled with actual open jobs",
+        "Native run-condition preferences for isolated emulator",
+        "Real Kokoro download0to41MB(11percent)"
+      ],
+      "notCaptured": "Native Sayback consent was observed live but recording startup missed the dialog; do not claim it appears in this source",
+      "stillRequired": [
+        "Explicit Run now initiation and actual synthesis/AAC/upload evidence",
+        "Reviewed final public declaration video URL"
+      ],
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "kind": "location-background-source",
+      "status": "recorded-source-reviewed-incomplete-declaration",
+      "localIgnoredPath": "build/play-review-934/location-background-source.mp4",
+      "sha256": "ae34e9c802cea97fdfc11e57cfd4b0d238b5db91fb78a7481016d2cfb8ea2f11",
+      "durationSeconds": 189.451722,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "bytes": 934142,
+      "sourceObservations": [
+        "Actual Android Home screen while companion was in background",
+        "Public-park simulated GPS delivered during source period; genuine location FGS independently remained foreground"
+      ],
+      "stillRequired": [
+        "Actual native background sharing history/results recording",
+        "Actual Run activity recording evidence",
+        "Edited reviewed declaration clip and public URL"
+      ],
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "kind": "generation-user-start-source",
+      "status": "recorded-source-reviewed",
+      "localIgnoredPath": "build/play-review-934/generation-user-start-source.mp4",
+      "sha256": "325fd7c4005d041df4faee71306035b2b2060a5882dd2dea3d97f0c29c583d68",
+      "durationSeconds": 130.417622,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "bytes": 1701312,
+      "sourceObservations": [
+        "Actual Off state followed by user Run now action",
+        "Real Sayback grandma-phone-3-en synthesis and Activity submitted result",
+        "Actual19.2s wall/4.8s synthesis/98ms encoding/2.9s upload metadata",
+        "Being checked retained as the demonstrated job outcome",
+        "Contribution stopped through actual Off and Stop controls"
+      ],
+      "stillRequired": [
+        "Reviewed edited public declaration clip and URL"
+      ],
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "kind": "location-history-source",
+      "status": "recorded-source-reviewed-incomplete-declaration",
+      "localIgnoredPath": "build/play-review-934/location-history-source.mp4",
+      "sha256": "abe50b3bcd859f6d945973bd0ff65c8b236d18b4885d69028f44484a40cfdae0",
+      "durationSeconds": 40.408267,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "bytes": 457447,
+      "sourceObservations": [
+        "Actual solid uploaded points,0waiting tosync",
+        "Activity shows permission/Run-sharing changes only",
+        "Actual Pause all -> Location paused/Not sharing now"
+      ],
+      "stillRequired": [
+        "Actual Run core-feature recording/result proof",
+        "Reviewed final declaration clip/publicURL"
+      ],
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "kind": "contribute-data-sync-declaration",
+      "status": "final-edited-reviewed-ready-for-public-hosting",
+      "localIgnoredPath": "build/play-review-934/contribute-data-sync-review.mp4",
+      "sha256": "5b0511e731052e586dd8c31854fb402437e996544765cffe329ed5ab3dcff125",
+      "durationSeconds": 69.2,
+      "width": 1080,
+      "height": 2060,
+      "codec": "h264",
+      "bytes": 1262006,
+      "source": "generation-user-start-source.mp4",
+      "sourceRangesSeconds": [
+        [
+          18,
+          46
+        ],
+        [
+          55,
+          84
+        ],
+        [
+          124,
+          130
+        ]
+      ],
+      "editing": "Real screen recording excerpts in chronological order. Added140px exterior black caption identifying Android emulator, signed77 and time-condensed demonstration; no app UI pixels, statuses or timings fabricated. Silent because Android screenrecord does not capture app audio.",
+      "reviewChecks": [
+        "Full video decoded byffmpeg without error",
+        "Contact sheet at4s intervals and final5s reviewed",
+        "Actual Run now transition, same-job synthesis, submitted Being checked result, encoding/upload metadata, final Off state all visible",
+        "No credentials, owner profile or personal location in footage"
+      ],
+      "publicUrl": null,
+      "sourceCandidateVersionCode": 77,
+      "sourceCandidateCommit": "b83a5cfacf96285a3afa398c0ff287357c280ddf",
+      "sourceEmulatorSerial": "emulator-5582"
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/location-run-82-source.mp4",
+      "sha256": "5880a344fc5559c717f9f1e777f183c248136fc6e1bd3833cd5f8c9366bf6518",
+      "bytes": 2096685,
+      "durationSeconds": 142.912444,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "kind": "location-run-82-start-source",
+      "status": "recorded-source-reviewed",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceObservations": [
+        "Actual signed82 Sharing paused state, Resume all action, active sharing, then AndroidHome.",
+        "Notification shade was opened, but only AndroidSystem notices were visible; no FAS-notification UI claim."
+      ]
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/location-run-82-continuation-source.mp4",
+      "sha256": "da2a18a23404de68911bf8f2acc79794338fe568748250acb3812ca369acdc92",
+      "bytes": 55774,
+      "durationSeconds": 178.419322,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "kind": "location-run-82-background-source",
+      "status": "recorded-source-reviewed",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceObservations": [
+        "Actual AndroidHome throughout all corrected public-park GPS fixes while companion was not visible.",
+        "Real native LocationService independently verified foreground type00000008; no direct application or backend point insertion."
+      ]
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/location-run-82-pause-source.mp4",
+      "sha256": "6c5c7b258a4ea7bc71138e31872c9e804dbad62edca12e2b62b1b123ce0c1f30",
+      "bytes": 838084,
+      "durationSeconds": 48.011278,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "kind": "location-run-82-pause-source",
+      "status": "recorded-source-reviewed",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceObservations": [
+        "Actual return to Sharing, acknowledged solid points and0queued uploads.",
+        "Actual Pause all action followed by Locationpaused, Resumeall and Notsharingnow."
+      ]
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/contribute-82-source.mp4",
+      "sha256": "4b809dd02c063711fd91b68e27d2d5868c1d0f3b9a98711c44f310ce0f7c50cc",
+      "bytes": 1689909,
+      "durationSeconds": 176.814311,
+      "width": 1080,
+      "height": 1920,
+      "codec": "h264",
+      "kind": "contribute-82-source",
+      "status": "recorded-source-reviewed",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceObservations": [
+        "Actual Off followed by user Run now and real Kokoro generation for Sayback.",
+        "All6previously failing named words appear Beingchecked in real Activity, not fixture jobs.",
+        "Actual congratulations-en detail transitions Inprogress/Uploading to Beingchecked;0.2.0(82,c117466),1s/9KB, submitted.",
+        "Actual Off after final upload completed;0inprogress,21previousaccepted,11checking,7olderrejected and0notdone."
+      ]
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/location-background-review.mp4",
+      "sha256": "f116125236408c25d5fcafd281446b3bb2a44af4c82db6c189ae459417926701",
+      "bytes": 1614758,
+      "durationSeconds": 121.2,
+      "width": 1080,
+      "height": 2060,
+      "codec": "h264",
+      "kind": "location-background-declaration",
+      "status": "final-edited-reviewed-public-anonymous-bytes-verified",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceSegments": [
+        {
+          "name": "01-run-consent",
+          "source": "location-setup-source.mp4",
+          "start": 6,
+          "end": 20,
+          "caption": "Android emulator - permission flow on signed77\nActual Run consent; no permissions injected\nThese grants were retained after the CI82 update"
+        },
+        {
+          "name": "02-disclosure-runtime",
+          "source": "location-setup-source.mp4",
+          "start": 22,
+          "end": 44,
+          "caption": "Android emulator - signed77 permission flow\nReal prominent disclosure BEFORE Android prompt\nActual precise while-using permission"
+        },
+        {
+          "name": "03-background-grant",
+          "source": "location-setup-source.mp4",
+          "start": 73,
+          "end": 88,
+          "caption": "Android emulator - signed77 permission flow\nActual Android settings: Allow all the time\nPrecise location remains enabled"
+        },
+        {
+          "name": "04-host-ready",
+          "source": "run-host-ready.png",
+          "still": 3,
+          "caption": "Host Run - actual screenshot, not continuous video\nSame reviewer account; no host GPS permission\nLocked-screen source is enabled"
+        },
+        {
+          "name": "05-native-resume",
+          "source": "location-run-82-source.mp4",
+          "start": 3,
+          "end": 26,
+          "caption": "Updated CI-signed82 - actual Android video\nReal Resume all control starts native sharing\nThe companion then moves to the background"
+        },
+        {
+          "name": "06-host-start",
+          "source": "run-host-started.jpg",
+          "still": 4,
+          "caption": "Host Run - actual screenshot after Start run\nLocation prompt left unanswered; Run tab then hidden\nNo real host location was granted"
+        },
+        {
+          "name": "07-background",
+          "source": "location-run-82-continuation-source.mp4",
+          "start": 12,
+          "end": 86,
+          "speed": 8,
+          "caption": "Signed82 Android Home - real video, 8x speed\nSimulated public-park GPS; not a real personal walk\nActual native service, queue and server transfer"
+        },
+        {
+          "name": "08-host-result",
+          "source": "run-host-route-result.jpg",
+          "still": 9,
+          "caption": "Host Run - actual result screenshot, not video\n0.08 km imported from Android82 background points\nHost GPS stayed ungranted; actual pause/gap warnings kept"
+        },
+        {
+          "name": "09-host-saved",
+          "source": "run-host-saved-result.jpg",
+          "still": 6,
+          "caption": "Host Run - actual saved-activity screenshot\nSimulated emulator route; elapsed time is unaltered\nActual GPS-gap notice remains visible"
+        },
+        {
+          "name": "10-native-pause",
+          "source": "location-run-82-pause-source.mp4",
+          "start": 7,
+          "end": 23,
+          "caption": "Signed82 - real Android video\nActual Pause all control stops sharing\nLocation paused; no queued uploads remain"
+        }
+      ],
+      "editing": "Chronological genuine Android video excerpts plus explicitly labeled genuine host screenshot stills. Captions are in an exterior140px black band; app pixels, warnings, timings and routes are not replaced. One Android Home excerpt is clearly marked8x. Original signed77 permission recording is explicitly separated from updated signed82 runtime. No host location access granted. Final standard BT709 limited-range normalization makes screenshot and video segments one consistent playback stream; all10segments independently confirmed, Android runtime prompt and final Allthetime selection explicitly reviewed.",
+      "publicUrl": "https://drive.google.com/file/d/1ovI34E-vNyEihttvdE670gZ5KeEC7OGM/view?usp=drivesdk",
+      "publicAccessVerified": true,
+      "reviewChecks": [
+        "Full final MP4 decoded by ffmpeg without error.",
+        "Final contact sheet reviewed: all intended source sections present.",
+        "No passwords, bearer tokens, pairing codes, owner profile or personal location in footage.",
+        "Prominent disclosure precedes actual Android runtime request; actual Precise choice visible.",
+        "Included Android settings segment ends with Allowallthetime selected and precise enabled.",
+        "Host frames explicitly labeled stills; real0.08km route, denied-host-location notice and GPS-gap warnings retained.",
+        "Real82 Resume/Home/Pause footage and source version transition clearly labeled; no claim of visible FAS notification."
+      ],
+      "sourceCandidateVersionCodes": [
+        77,
+        82
+      ],
+      "publicAccessVerification": {
+        "verifiedAtUtc": "2026-12-05T03:39:04Z",
+        "drivePermission": {
+          "type": "anyone",
+          "role": "reader",
+          "allowFileDiscovery": false
+        },
+        "method": "Independent Drive metadata readback plus full anonymous HTTPS download without cookies or authorization. Downloaded MP4 SHA-256 exactly matches the reviewed original.",
+        "anonymousDownloadedSha256": "f116125236408c25d5fcafd281446b3bb2a44af4c82db6c189ae459417926701",
+        "anonymousDownloadedBytes": 1614758,
+        "content": "video/mp4; identical to the fully decoded and reviewed local final MP4"
+      },
+      "playConsoleVideoUrl": "https://drive.usercontent.google.com/download?id=1ovI34E-vNyEihttvdE670gZ5KeEC7OGM&export=download",
+      "playConsoleUrlCheck": {
+        "recordedAtUtc": "2026-12-05T03:41:31.307995+00:00",
+        "source": "Parent observed actual Google Play Console UI.",
+        "result": "Background-location declaration saved using the direct public MP4 URL after the Drive view-link checker returned429. Console displayed Change saved and Send for review guidance.",
+        "approvalClaim": false
+      }
+    },
+    {
+      "localIgnoredPath": "build/play-review-934/contribute-82-data-sync-review.mp4",
+      "sha256": "b9e890b47cc8eea51df59934c49b942081525a30831bfd699156ddef443b67c8",
+      "bytes": 918294,
+      "durationSeconds": 73.733333,
+      "width": 1080,
+      "height": 2060,
+      "codec": "h264",
+      "kind": "contribute-82-data-sync-declaration",
+      "status": "final-edited-reviewed-public-anonymous-bytes-verified",
+      "sourceCandidateVersionCode": 82,
+      "sourceCandidateCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
+      "sourceEmulatorSerial": "emulator-5554",
+      "sourceSegments": [
+        {
+          "name": "01-run-now",
+          "source": "contribute-82-source.mp4",
+          "start": 14,
+          "end": 24,
+          "caption": "CI-signed82 Android emulator - actual video\nUser Run now starts real published Sayback work\nExisting installed Kokoro model; source c1174669"
+        },
+        {
+          "name": "02-words",
+          "source": "contribute-82-source.mp4",
+          "start": 24,
+          "end": 91,
+          "speed": 4,
+          "caption": "Signed82 - real generation, section at 4x speed\nBookshop, ATM, Chopsticks, Vegetables and Parents\nCongratulations also generated in this actual run"
+        },
+        {
+          "name": "03-result",
+          "source": "contribute-82-source.mp4",
+          "start": 95,
+          "end": 116,
+          "caption": "Actual congratulations-en result on signed82\nIn progress changes to Being checked\nSubmitted remains pending; no acceptance claim"
+        },
+        {
+          "name": "04-metadata",
+          "source": "contribute-82-source.mp4",
+          "start": 124,
+          "end": 131,
+          "caption": "Actual local processing and upload metadata\n9.8s wall; 3.3s synthesis; 130ms AAC encoding\n2.9s upload; server verdict still Being checked"
+        },
+        {
+          "name": "05-off",
+          "source": "contribute-82-source.mp4",
+          "start": 132,
+          "end": 151,
+          "caption": "Actual Off control after current upload completes\n0 in progress; 11 checking; older rejections retained\n21 previously accepted; new verdicts remain pending"
+        }
+      ],
+      "editing": "Chronological excerpts from genuine signed82 Android screenrecord. One generation section clearly marked4x; different real jobs remain visible. Exterior140px black captions only; no app pixels, counts, warnings, job metadata or verdicts replaced. congratulations-en transitions Inprogress to Beingchecked; no final acceptance claim. Actual Off state retained.",
+      "publicUrl": "https://drive.google.com/file/d/1vF27GSFCL05EIWs1uuHjRMriXYKKpzE7/view?usp=drivesdk",
+      "publicAccessVerified": true,
+      "reviewChecks": [
+        "Full final MP4 decoded by ffmpeg without error.",
+        "Final contact sheet reviewed: all intended source sections present.",
+        "No passwords, bearer tokens, pairing codes, owner profile or personal location in footage.",
+        "Actual Run now, real word processing, congratulations-en submitted/Beingchecked metadata and Off visible.",
+        "New11checking results remain pending;21accepted are prior results, not claimed as new acceptance."
+      ],
+      "publicAccessVerification": {
+        "verifiedAtUtc": "2026-12-05T03:39:04Z",
+        "drivePermission": {
+          "type": "anyone",
+          "role": "reader",
+          "allowFileDiscovery": false
+        },
+        "method": "Independent Drive metadata readback plus full anonymous HTTPS download without cookies or authorization. Downloaded MP4 SHA-256 exactly matches the reviewed original.",
+        "anonymousDownloadedSha256": "b9e890b47cc8eea51df59934c49b942081525a30831bfd699156ddef443b67c8",
+        "anonymousDownloadedBytes": 918294,
+        "content": "video/mp4; identical to the fully decoded and reviewed local final MP4"
+      }
+    }
+  ],
+  "previousCandidate": {
     "packageName": "online.freeappstore.companion",
     "versionName": "0.2.0",
     "versionCode": 77,
@@ -34,7 +695,7 @@
       ]
     }
   },
-  "environment": {
+  "previousCaptureEnvironment": {
     "avd": "fas_play_review_34",
     "serial": "emulator-5582",
     "systemImage": "system-images;android-34;google_apis;x86_64",
@@ -169,143 +830,13 @@
     },
     "locationResultObserved": "Actual Sharing map solid uploaded points,0updates waiting tosync; Activity contains real permission/Run-sharing changes only, not per-point history. Pause all was activated through actual UI; Location paused/Not sharing now then observed. Actual Run activity has not yet started."
   },
-  "videos": [
-    {
-      "kind": "location-permission-source",
-      "status": "recorded-source-reviewed-incomplete-declaration",
-      "localIgnoredPath": "build/play-review-934/location-setup-source.mp4",
-      "sha256": "55c030bceae7bd5b78a2225e3dc4361afab0d9b55b3734a076a399610bb73c22",
-      "durationSeconds": 151.308667,
-      "width": 1080,
-      "height": 1920,
-      "codec": "h264",
-      "bytes": 4344514,
-      "sourceObservations": [
-        "Actual per-Run consent disclosure",
-        "Actual prominent background-location disclosure before runtime prompt",
-        "Actual Android precise while-using runtime prompt",
-        "Actual Android Settings allow-all-the-time choice, precise enabled"
-      ],
-      "stillRequired": [
-        "Background benefit and Run route/history evidence",
-        "Edited reviewed public declaration clip and URL"
-      ]
-    },
-    {
-      "kind": "contribute-setup-source",
-      "status": "recorded-source-reviewed-incomplete-declaration",
-      "localIgnoredPath": "build/play-review-934/contribute-setup-source.mp4",
-      "sha256": "9b0576b90558e96517f03668213f6aa2355132ea8ff2fd2907b61ba3a870f040",
-      "durationSeconds": 181.834967,
-      "width": 1080,
-      "height": 1920,
-      "codec": "h264",
-      "bytes": 2105714,
-      "sourceObservations": [
-        "Sayback enabled with actual open jobs",
-        "Native run-condition preferences for isolated emulator",
-        "Real Kokoro download0to41MB(11percent)"
-      ],
-      "notCaptured": "Native Sayback consent was observed live but recording startup missed the dialog; do not claim it appears in this source",
-      "stillRequired": [
-        "Explicit Run now initiation and actual synthesis/AAC/upload evidence",
-        "Reviewed final public declaration video URL"
-      ]
-    },
-    {
-      "kind": "location-background-source",
-      "status": "recorded-source-reviewed-incomplete-declaration",
-      "localIgnoredPath": "build/play-review-934/location-background-source.mp4",
-      "sha256": "ae34e9c802cea97fdfc11e57cfd4b0d238b5db91fb78a7481016d2cfb8ea2f11",
-      "durationSeconds": 189.451722,
-      "width": 1080,
-      "height": 1920,
-      "codec": "h264",
-      "bytes": 934142,
-      "sourceObservations": [
-        "Actual Android Home screen while companion was in background",
-        "Public-park simulated GPS delivered during source period; genuine location FGS independently remained foreground"
-      ],
-      "stillRequired": [
-        "Actual native background sharing history/results recording",
-        "Actual Run activity recording evidence",
-        "Edited reviewed declaration clip and public URL"
-      ]
-    },
-    {
-      "kind": "generation-user-start-source",
-      "status": "recorded-source-reviewed",
-      "localIgnoredPath": "build/play-review-934/generation-user-start-source.mp4",
-      "sha256": "325fd7c4005d041df4faee71306035b2b2060a5882dd2dea3d97f0c29c583d68",
-      "durationSeconds": 130.417622,
-      "width": 1080,
-      "height": 1920,
-      "codec": "h264",
-      "bytes": 1701312,
-      "sourceObservations": [
-        "Actual Off state followed by user Run now action",
-        "Real Sayback grandma-phone-3-en synthesis and Activity submitted result",
-        "Actual19.2s wall/4.8s synthesis/98ms encoding/2.9s upload metadata",
-        "Being checked retained as the demonstrated job outcome",
-        "Contribution stopped through actual Off and Stop controls"
-      ],
-      "stillRequired": [
-        "Reviewed edited public declaration clip and URL"
-      ]
-    },
-    {
-      "kind": "location-history-source",
-      "status": "recorded-source-reviewed-incomplete-declaration",
-      "localIgnoredPath": "build/play-review-934/location-history-source.mp4",
-      "sha256": "abe50b3bcd859f6d945973bd0ff65c8b236d18b4885d69028f44484a40cfdae0",
-      "durationSeconds": 40.408267,
-      "width": 1080,
-      "height": 1920,
-      "codec": "h264",
-      "bytes": 457447,
-      "sourceObservations": [
-        "Actual solid uploaded points,0waiting tosync",
-        "Activity shows permission/Run-sharing changes only",
-        "Actual Pause all -> Location paused/Not sharing now"
-      ],
-      "stillRequired": [
-        "Actual Run core-feature recording/result proof",
-        "Reviewed final declaration clip/publicURL"
-      ]
-    },
-    {
-      "kind": "contribute-data-sync-declaration",
-      "status": "final-edited-reviewed-ready-for-public-hosting",
-      "localIgnoredPath": "build/play-review-934/contribute-data-sync-review.mp4",
-      "sha256": "5b0511e731052e586dd8c31854fb402437e996544765cffe329ed5ab3dcff125",
-      "durationSeconds": 69.2,
-      "width": 1080,
-      "height": 2060,
-      "codec": "h264",
-      "bytes": 1262006,
-      "source": "generation-user-start-source.mp4",
-      "sourceRangesSeconds": [
-        [
-          18,
-          46
-        ],
-        [
-          55,
-          84
-        ],
-        [
-          124,
-          130
-        ]
-      ],
-      "editing": "Real screen recording excerpts in chronological order. Added140px exterior black caption identifying Android emulator, signed77 and time-condensed demonstration; no app UI pixels, statuses or timings fabricated. Silent because Android screenrecord does not capture app audio.",
-      "reviewChecks": [
-        "Full video decoded byffmpeg without error",
-        "Contact sheet at4s intervals and final5s reviewed",
-        "Actual Run now transition, same-job synthesis, submitted Being checked result, encoding/upload metadata, final Off state all visible",
-        "No credentials, owner profile or personal location in footage"
-      ],
-      "publicUrl": null
-    }
-  ]
+  "captureHistoryNotice": "Entries explicitly marked sourceCandidateVersionCode77 are historical real recordings and retain original hashes/verdicts. New signed82 captures are separate. Final location clip clearly identifies historical77permission flow, preserved grants and updated82runtime; hostRunviews are explicitly labeled actual screenshot stills.",
+  "productionSubmissionCheckpoint": {
+    "atUtc": "2026-12-05T03:39:04Z",
+    "candidateVersionCode": 82,
+    "internalTrackStatus": "completed",
+    "productionReleaseStatus": "draft",
+    "submittedForReview": false,
+    "evidence": "Parent observed saved production draft82 in Play Console. This packet does not claim review submission, approval or public Play availability."
+  }
 }

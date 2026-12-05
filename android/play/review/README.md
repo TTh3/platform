@@ -5,6 +5,35 @@ This packet records source-backed form answers and required demonstrations. It i
 Google has approved or published the app. Actual Console state belongs in
 [submission readiness](../../store-submission-readiness.md).
 
+## Verified review videos
+
+At 2026-12-05 03:39 UTC, CI-signed `0.2.0 (82)`, source `c1174669`, is completed on the
+internal Play track. Production draft `82` is saved; it has **not been submitted for review**.
+
+| Declaration | Public review video | SHA-256 |
+| --- | --- | --- |
+| Background location and location foreground service | [Actual background route demonstration](https://drive.google.com/file/d/1ovI34E-vNyEihttvdE670gZ5KeEC7OGM/view?usp=drivesdk) | `f116125236408c25d5fcafd281446b3bb2a44af4c82db6c189ae459417926701` |
+| Data-sync processing and transfer | [Actual generation and upload](https://drive.google.com/file/d/1vF27GSFCL05EIWs1uuHjRMriXYKKpzE7/view?usp=drivesdk) | `b9e890b47cc8eea51df59934c49b942081525a30831bfd699156ddef443b67c8` |
+
+Drive metadata confirms anyone-with-link reader access. Independent anonymous full-file downloads
+match these hashes and the reviewed MP4s, without a sign-in or access request.
+
+Play Console's background-location declaration saved successfully with the
+[direct public location MP4](https://drive.usercontent.google.com/download?id=1ovI34E-vNyEihttvdE670gZ5KeEC7OGM&export=download).
+Its view-link URL checker returned HTTP 429 despite public playback. A saved declaration is not
+Google approval or a production release; final submission state belongs in submission readiness.
+
+The location video labels the original signed77 consent and Android permission flow, then the
+updated signed82 app with those grants preserved. Real Android background footage uses simulated
+public-park GPS. Actual host Run screenshots are labeled as stills: the imported `0.08 km` route,
+ungranted host location, pause notice and GPS-gap warnings remain visible. The video ends with the
+actual native **Pause all** control. Its 121.2-second length preserves the full permission steps.
+
+The 73.73-second contribution video shows signed82 **Run now**, actual generation of the six words
+that previously failed, a real `congratulations-en` upload becoming **Being checked**, its processing
+metadata, and **Off** after the last upload. The new verdicts remain pending. Original source files,
+edits, version boundaries and hashes are recorded in [capture provenance](capture-provenance.json).
+
 ## Pair the capture emulator
 
 Use the signed artifact from the selected GitHub Actions release run. All builds and packaging
