@@ -123,7 +123,9 @@ describe("deprovision endpoint", () => {
 
   it("deletes D1 route with correct domain for apps", async () => {
     const env = mockEnv();
-    const bindSpy = vi.fn().mockReturnValue({ run: vi.fn().mockResolvedValue({ success: true }) });
+    const bindSpy = vi
+      .fn()
+      .mockReturnValue({ run: vi.fn().mockResolvedValue({ success: true }), first: vi.fn().mockResolvedValue({ n: 0 }) });
     const prepareSpy = vi.fn().mockReturnValue({ bind: bindSpy });
     env.DB.prepare = prepareSpy as any;
 
