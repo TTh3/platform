@@ -1,12 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../index.js';
 import { M4A } from '../lib/generation-audio.testutil.js';
+import { GENERATION_MODELS } from '../lib/generation-models.js';
+import { nativeHash } from '../lib/native-companion.js';
 import { signSession } from '../lib/session.js';
+import { publishSpeechGeneration, syncSpeechGeneration } from '../lib/shared-speech-generation.js';
 import { hasSqlite, sqliteD1 } from '../lib/sqlite-d1.testutil.js';
 import type { Env } from '../types.js';
 import { pruneSpeechRenditions } from './shared-speech.js';
 
 const KEY = 'a'.repeat(64);
+const DEVICE = `ndev_${'b'.repeat(64)}`;
+const OTHER_DEVICE = `ndev_${'c'.repeat(64)}`;
 const PROFILE = 'zh-kokoro-v1-yunxi-v1';
 const PREFIX = '/v1/generation/speech';
 const requests = (id: string) => `/v1/apps/${id}/generation/speech/requests`;
@@ -24,28 +29,49 @@ async function setup() {
       ('speaker', 1, 'speaker', 0), ('alice', 2, 'alice', 0), ('bob', 3, 'bob', 0);
     INSERT INTO apps (id, owner_login, created_at) VALUES ('sayback', 'alice', 0), ('dialogue', 'bob', 0);
   `);
+  for (const [id, user, token] of [
+    ['phone', 'alice', DEVICE],
+    ['desktop', 'bob', OTHER_DEVICE],
+  ]) {
+    db.prepare(
+      'INSERT INTO native_devices (id, user_id, label, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, 0, ?)',
+    ).run(id, user, id, await nativeHash(token!), Date.now() + 86_400_000);
+  }
   const objects = new Map<string, Uint8Array>();
   const env = {
     DB: d1,
     SESSION_SIGNING_KEY: KEY,
     ADMIN_USER_IDS: 'speaker',
     GENERATED: {
-      async put(key: string, bytes: Uint8Array) {
-        objects.set(key, bytes);
+      async put(key: string, bytes: Uint8Array | ArrayBuffer | string) {
+        objects.set(
+          key,
+          typeof bytes === 'string' ? new TextEncoder().encode(bytes) : new Uint8Array(bytes),
+        );
       },
       async get(key: string) {
         const bytes = objects.get(key);
-        return bytes ? { body: bytes, size: bytes.length } : null;
+        return bytes
+          ? { body: bytes, size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
+          : null;
       },
-      async delete(keys: string[]) {
-        for (const key of keys) objects.delete(key);
+      async delete(keys: string | string[]) {
+        for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
       },
     },
   } as unknown as Env;
   const alice = await signSession('alice', KEY, { aud: 'sayback' });
   const bob = await signSession('bob', KEY, { aud: 'dialogue' });
   const operator = await signSession('speaker', KEY, { aud: 'console' });
-  const request = (path: string, init?: RequestInit) => app.request(path, init, env);
+  const background: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil: (p: Promise<unknown>) => background.push(p),
+    passThroughOnException() {},
+    props: {},
+  };
+  const request = (path: string, init?: RequestInit) =>
+    app.request(path, init, env, ctx as unknown as ExecutionContext);
+  const settled = () => Promise.all(background.splice(0));
   const json = (path: string, body: unknown, token?: string, method = 'POST') =>
     request(path, {
       method,
@@ -56,10 +82,263 @@ async function setup() {
       },
     });
   const claim = () => json(`${PREFIX}/claim`, { profileId: PROFILE }, operator);
-  return { db, env, objects, request, json, claim, alice, bob, operator };
+  const nativeClaim = (
+    appId: string,
+    token = DEVICE,
+    models = [{ model: 'kokoro', modelVersion: 'v1.0' }],
+  ) => json(`/v1/apps/${appId}/generation/claim`, { models }, token);
+  const nativeSubmit = (appId: string, job: { id: string; leaseToken: string }, token = DEVICE) => {
+    const body = new FormData();
+    body.set('file', new Blob([M4A], { type: 'audio/mp4' }), 'clip.m4a');
+    return request(`/v1/apps/${appId}/generation/jobs/${job.id}/result`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'X-Lease-Token': job.leaseToken },
+      body,
+    });
+  };
+  return {
+    db,
+    env,
+    objects,
+    request,
+    json,
+    claim,
+    alice,
+    bob,
+    operator,
+    settled,
+    nativeClaim,
+    nativeSubmit,
+  };
 }
 
 describe.skipIf(!hasSqlite)('shared speech', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('does not offer existing native aliases after their pinned model is disabled', async () => {
+    const s = await setup();
+    await s.json(requests('sayback'), batch('你好'), s.alice);
+    const model = GENERATION_MODELS.find(
+      (entry) => entry.model === 'kokoro' && entry.version === 'v1.0',
+    )!;
+    const state = model.state;
+    try {
+      model.state = 'disabled';
+      expect((await s.nativeClaim('sayback')).status).toBe(204);
+      expect((await s.claim()).status).toBe(400);
+      expect(
+        await payload(
+          await s.request('/v1/generation/open', {
+            headers: { Authorization: `Bearer ${DEVICE}` },
+          }),
+        ),
+      ).toEqual({ apps: [] });
+    } finally {
+      model.state = state;
+    }
+  });
+
+  it('atomically grants a clip to only one native app alias', async () => {
+    const s = await setup();
+    await s.json(requests('sayback'), batch('你好'), s.alice);
+    await s.json(requests('dialogue'), batch('你好'), s.bob);
+    const claims = await Promise.all([
+      s.nativeClaim('sayback'),
+      s.nativeClaim('dialogue', OTHER_DEVICE),
+    ]);
+    expect(claims.map((r) => r.status).sort()).toEqual([200, 204]);
+    expect(s.db.prepare('SELECT attempts FROM speech_clips').get()).toEqual({ attempts: 1 });
+    expect((await s.claim()).status).toBe(204);
+  });
+
+  it('recovers a failed catalog copy from the accepted native source without generating again', async () => {
+    const s = await setup();
+    const text = '你'.repeat(180);
+    await s.json(requests('sayback'), batch(text), s.alice);
+    const bucket = s.env.GENERATED!;
+    const put = bucket.put.bind(bucket);
+    let fail = true;
+    bucket.put = (async (key: string, body: Uint8Array) => {
+      if (key.startsWith('speech/') && fail) throw new Error('catalog storage interrupted');
+      return put(key, body);
+    }) as R2Bucket['put'];
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { job } = await payload<{ job: { id: string; leaseToken: string } }>(
+      await s.nativeClaim('sayback'),
+    );
+    expect((await s.nativeSubmit('sayback', job)).status).toBe(202);
+    await s.settled();
+    expect(s.db.prepare('SELECT status FROM generation_submissions').get()).toEqual({
+      status: 'accepted',
+    });
+    expect(s.db.prepare('SELECT rendition_id FROM speech_clips').get()).toEqual({
+      rendition_id: null,
+    });
+    expect((await s.nativeClaim('sayback', OTHER_DEVICE)).status).toBe(204);
+    expect((await s.claim()).status).toBe(204);
+    const staged = s.db.prepare('SELECT id,clip_id FROM speech_renditions').get() as {
+      id: string;
+      clip_id: string;
+    };
+    // A prior reaper can have selected/deleted this staging record. Recovery
+    // must write a new object key, including after account deletion prunes uploads.
+    s.db.exec('UPDATE speech_renditions SET created_at=0, deleted_at=1');
+    s.db.exec('DELETE FROM generation_submissions; UPDATE generation_artifacts SET user_id=NULL');
+    fail = false;
+    await pruneSpeechRenditions(s.env);
+    expect(
+      (await payload<{ clips: Clip[] }>(await s.json(`${PREFIX}/lookup`, batch(text)))).clips[0]
+        ?.state,
+    ).toBe('ready');
+    expect(s.db.prepare('SELECT attempts FROM speech_clips').get()).toEqual({ attempts: 1 });
+    expect(s.db.prepare('SELECT count(*) AS n FROM speech_renditions').get()).toEqual({ n: 2 });
+    const current = s.db.prepare('SELECT rendition_id FROM speech_clips').get() as {
+      rendition_id: string;
+    };
+    expect(current.rendition_id).not.toBe(staged.id);
+    await bucket.delete(`speech/${staged.clip_id}/${staged.id}`); // A late reaper finishes.
+    expect(
+      (await s.request(`${PREFIX}/${staged.clip_id}/audio/${current.rendition_id}.m4a`)).status,
+    ).toBe(200);
+  });
+
+  it('existing native clients generate once for opted-in apps and publish the shared catalog', async () => {
+    const s = await setup();
+    const text = '你'.repeat(180);
+    await s.json(requests('sayback'), batch(text), s.alice);
+    await s.json(requests('dialogue'), batch(text), s.bob);
+    const headers = { Authorization: `Bearer ${DEVICE}` };
+    const open = await payload<{ apps: { appId: string; sets: { open: number }[] }[] }>(
+      await s.request('/v1/generation/open', { headers }),
+    );
+    expect(open.apps.map((a) => a.appId)).toEqual(['dialogue', 'sayback']);
+    expect(open.apps.map((a) => a.sets[0]?.open)).toEqual([1, 1]);
+    expect(
+      (await s.nativeClaim('sayback', DEVICE, [{ model: 'missing', modelVersion: 'v0' }])).status,
+    ).toBe(204);
+    const { job: interrupted } = await payload<{ job: { id: string; leaseToken: string } }>(
+      await s.nativeClaim('sayback'),
+    );
+    expect((await s.nativeClaim('dialogue', OTHER_DEVICE)).status).toBe(204);
+    expect((await s.claim()).status).toBe(204); // Operator and native aliases share the same slot.
+    s.db
+      .prepare('UPDATE generation_leases SET expires_at = 1 WHERE job_id = ?')
+      .run(interrupted.id);
+    const { job } = await payload<{ job: { id: string; leaseToken: string } }>(
+      await s.nativeClaim('dialogue', OTHER_DEVICE),
+    );
+    expect((await s.nativeSubmit('sayback', interrupted)).status).toBe(403);
+    const response = await s.nativeSubmit('dialogue', job, OTHER_DEVICE);
+    expect(response.status).toBe(202);
+    await s.settled();
+    expect(s.db.prepare('SELECT status,reason FROM generation_submissions').all()).toEqual([
+      { status: 'accepted', reason: null },
+    ]);
+    const [clip] = (await payload<{ clips: Clip[] }>(await s.json(`${PREFIX}/lookup`, batch(text))))
+      .clips;
+    expect(clip).toMatchObject({ state: 'ready', review: 'unreviewed' });
+    expect(new Uint8Array(await (await s.request(clip!.url)).arrayBuffer())).toEqual(M4A);
+    expect(s.db.prepare('SELECT count(*) AS n FROM speech_renditions').get()).toEqual({ n: 1 });
+    expect((await s.claim()).status).toBe(204);
+    expect((await s.nativeClaim('sayback')).status).toBe(204);
+    expect(await payload(await s.request('/v1/generation/open', { headers }))).toEqual({
+      apps: [],
+    });
+    expect(s.db.prepare('SELECT attempts FROM speech_clips').get()).toEqual({ attempts: 2 });
+    const submissions = await s.request('/v1/apps/dialogue/generation/submissions', {
+      headers: { Authorization: `Bearer ${OTHER_DEVICE}` },
+    });
+    expect(await submissions.json()).toMatchObject({ submissions: [{ status: 'accepted' }] });
+  });
+
+  it('reconciles historical requests in bulk, remains idempotent, and honors requester removal and blocks', async () => {
+    const s = await setup();
+    const insertClip = s.db.prepare(
+      'INSERT INTO speech_clips (id,profile_id,text,queued_by_app,created_at) VALUES (?, ?, ?, ?, 0)',
+    );
+    const insertRequest = s.db.prepare(
+      'INSERT INTO speech_requests (app_id,clip_id) VALUES (?, ?)',
+    );
+    for (let i = 0; i < 250; i++) {
+      const id = await nativeHash(`historical-${i}`);
+      insertClip.run(id, PROFILE, `你好${i}`, 'sayback');
+      insertRequest.run('sayback', id);
+    }
+    await syncSpeechGeneration(s.env.DB);
+    await syncSpeechGeneration(s.env.DB);
+    expect(s.db.prepare('SELECT count(*) AS n FROM speech_generation_jobs').get()).toEqual({
+      n: 250,
+    });
+    expect(s.db.prepare('SELECT count(*) AS n FROM generation_sets').get()).toEqual({ n: 1 });
+    s.db.exec("INSERT INTO generation_blocks VALUES ('sayback','alice','speaker',0)");
+    expect((await s.nativeClaim('sayback')).status).toBe(403);
+    expect((await s.nativeClaim('dialogue', OTHER_DEVICE)).status).toBe(204);
+    s.db.exec("DELETE FROM speech_requests WHERE app_id='sayback'");
+    expect((await s.nativeClaim('sayback', OTHER_DEVICE)).status).toBe(204);
+    expect((await s.claim()).status).toBe(204);
+  });
+
+  it('shares the slot and attempt cap with the existing operator', async () => {
+    const s = await setup();
+    await s.json(requests('sayback'), batch('你好'), s.alice);
+    expect((await s.claim()).status).toBe(200);
+    expect((await s.nativeClaim('sayback')).status).toBe(204);
+    s.db.exec('UPDATE speech_clips SET lease_until=1');
+    expect((await s.nativeClaim('sayback')).status).toBe(200);
+    s.db.exec('UPDATE generation_leases SET expires_at=1');
+    expect((await s.nativeClaim('sayback', OTHER_DEVICE)).status).toBe(200);
+    s.db.exec('UPDATE generation_leases SET expires_at=1');
+    expect((await s.claim()).status).toBe(204);
+    expect((await s.nativeClaim('sayback')).status).toBe(204);
+    expect(s.db.prepare('SELECT attempts FROM speech_clips').get()).toEqual({ attempts: 3 });
+    const { id } = s.db.prepare('SELECT id FROM speech_clips').get() as { id: string };
+    expect((await s.json(`${PREFIX}/${id}/reopen`, {}, s.operator)).status).toBe(204);
+    expect((await s.nativeClaim('sayback')).status).toBe(200);
+  });
+
+  it('withdraws native catalog audio and regenerates through old clients without reviving old artifacts', async () => {
+    const s = await setup();
+    const text = '你'.repeat(180);
+    await s.json(requests('sayback'), batch(text), s.alice);
+    const { job } = await payload<{ job: { id: string; leaseToken: string } }>(
+      await s.nativeClaim('sayback'),
+    );
+    expect((await s.nativeSubmit('sayback', job)).status).toBe(202);
+    await s.settled();
+    expect(s.db.prepare('SELECT status,reason FROM generation_submissions').all()).toEqual([
+      { status: 'accepted', reason: null },
+    ]);
+    const {
+      clips: [clip],
+    } = await payload<{ clips: (Clip & { renditionId: string })[] }>(
+      await s.json(`${PREFIX}/lookup`, batch(text)),
+    );
+    expect(clip!.state).toBe('ready');
+    expect(
+      (
+        await s.json(
+          `${PREFIX}/${clip!.clipId}/review`,
+          { renditionId: clip!.renditionId, action: 'regenerate' },
+          s.operator,
+          'PUT',
+        )
+      ).status,
+    ).toBe(204);
+    expect((await s.request(clip!.url)).status).toBe(404);
+    await publishSpeechGeneration(s.env);
+    expect(s.db.prepare('SELECT rendition_id FROM speech_clips').get()).toEqual({
+      rendition_id: null,
+    });
+    expect(s.db.prepare('SELECT count(*) AS n FROM generation_artifacts').get()).toEqual({ n: 0 });
+    const { job: retry } = await payload<{ job: { id: string; leaseToken: string } }>(
+      await s.nativeClaim('sayback'),
+    );
+    expect(retry.id).toBe(job.id);
+    expect(retry.leaseToken).not.toBe(job.leaseToken);
+    expect((await s.nativeSubmit('sayback', retry)).status).toBe(202);
+    await s.settled();
+    expect(s.db.prepare('SELECT count(*) AS n FROM speech_renditions').get()).toEqual({ n: 2 });
+  });
   it('records a retry and a terminal failure for only the apps requesting the clip', async () => {
     const { env, request, json, claim, alice, operator } = await setup();
     await json(requests('sayback'), batch('你好'), alice);

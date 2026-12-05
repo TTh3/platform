@@ -1500,9 +1500,9 @@ function GenerationBacklog({ state }: { state: DesktopContribute }) {
 
 function ContributeApps({ state }: { state: DesktopContribute }) {
   return (
-    <section className={`${card} mb-6 p-5`} aria-label="Apps with open work">
+    <section className={`${card} mb-6 p-5`} aria-label="Generation apps">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-4">
-        <h3 className="m-0 text-base font-bold">Apps with open work</h3>
+        <h3 className="m-0 text-base font-bold">Generation apps</h3>
         <button
           type="button"
           className={secondary}
@@ -1537,8 +1537,9 @@ function ContributeApps({ state }: { state: DesktopContribute }) {
                 <div className="text-xs text-muted">
                   {app.problem
                     ? `This computer can't run its jobs (${app.problem})`
-                    : `${app.open.toLocaleString()} open job${app.open === 1 ? '' : 's'}`}
+                    : `${app.open.toLocaleString()} available job${app.open === 1 ? '' : 's'}`}
                 </div>
+                {app.availability && <p className="m-0 text-sm text-muted">{app.availability}</p>}
               </div>
               <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
                 <input

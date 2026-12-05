@@ -24,6 +24,8 @@ type TtsReply =
  */
 export class TtsProcess {
   private port: TtsPort | null = null;
+  /** A native crash ends this run; do not feed other apps to a replacement process immediately. */
+  private crashed: Error | null = null;
   private ids = 0;
   private pending = new Map<number, { resolve: (s: Speech) => void; reject: (e: Error) => void }>();
   private installing: {
@@ -32,9 +34,13 @@ export class TtsProcess {
     reject: (e: Error) => void;
   } | null = null;
 
-  constructor(private readonly fork: () => TtsPort) {}
+  constructor(
+    private readonly fork: () => TtsPort,
+    private readonly onCrash: (error: Error) => void = () => {},
+  ) {}
 
   private started(): TtsPort {
+    if (this.crashed) throw this.crashed;
     if (this.port) return this.port;
     const port = this.fork();
     this.port = port;
@@ -44,7 +50,9 @@ export class TtsProcess {
     port.on('exit', () => {
       if (this.port !== port) return;
       this.port = null;
-      this.failAll(new Error('the TTS process ended'));
+      this.crashed = new Error('the TTS process ended; generation will retry on the next run');
+      this.failAll(this.crashed);
+      this.onCrash(this.crashed);
     });
     return port;
   }
@@ -71,9 +79,17 @@ export class TtsProcess {
 
   /** Downloads, verifies and unpacks voice package `pkg` (`model.ts`) in the process. */
   install(pkg: string, progress: InstallProgress, source?: string): Promise<void> {
+    // Installing is an explicit user action and must remain retryable after a failed installer.
+    if (!this.port) this.crashed = null;
     return new Promise((resolve, reject) => {
+      const port = this.started();
       this.installing = { progress, resolve, reject };
-      this.started().postMessage({ type: 'install', pkg, ...(source && { source }) });
+      try {
+        port.postMessage({ type: 'install', pkg, ...(source && { source }) });
+      } catch (error) {
+        this.installing = null;
+        reject(error);
+      }
     });
   }
 
@@ -87,8 +103,14 @@ export class TtsProcess {
   ): Promise<Speech> {
     const id = ++this.ids;
     return new Promise((resolve, reject) => {
+      const port = this.started();
       this.pending.set(id, { resolve, reject });
-      this.started().postMessage({ type: 'say', id, pkg, text, sid, speed, mandarin, threads });
+      try {
+        port.postMessage({ type: 'say', id, pkg, text, sid, speed, mandarin, threads });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 
@@ -96,6 +118,7 @@ export class TtsProcess {
   close(): void {
     const port = this.port;
     this.port = null;
+    this.crashed = null;
     port?.kill();
     this.failAll(new Error('stopped'));
   }

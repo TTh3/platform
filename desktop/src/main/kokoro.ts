@@ -180,8 +180,10 @@ function unlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
-    if (signal.aborted) return onAbort();
-    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    // A synchronous crash callback may abort before say() returns its rejected promise.
+    // Still consume that promise so the cancellation does not leave an unhandled rejection.
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
   });
 }

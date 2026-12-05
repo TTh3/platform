@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AudioBurstCheck, AudioQualityError } from '../dist/main/audio-quality.js';
-import { loadOfflineTts } from '../dist/main/offline-tts.js';
+import { loadOfflineTts, speakOffline } from '../dist/main/offline-tts.js';
 import { packageById } from '../dist/main/voices.js';
 
 const PROFILE = 'zh-kokoro-v1-yunxi-v1';
@@ -87,12 +87,7 @@ async function run() {
     const file = join(dir, 'clip.m4a');
     const generate = () => {
       stage = 'synthesize audio';
-      const { samples, sampleRate } = tts.generate({
-        text: job.text,
-        sid,
-        speed: 1,
-        enableExternalBuffer: false,
-      });
+      const { samples, sampleRate } = speakOffline(tts, job.text, sid, 1);
       if (!samples.length) throw new Error('Kokoro returned no samples.');
       stage = 'encode AAC';
       execFileSync(

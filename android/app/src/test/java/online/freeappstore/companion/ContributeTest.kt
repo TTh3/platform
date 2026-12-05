@@ -38,6 +38,13 @@ class ContributeTest {
 
     class FakeLog : ContributionLog {
         val rows = LinkedHashMap<String, Contribution>()
+        val claims = HashSet<String>()
+        val history = mutableListOf<Contribution>()
+        override fun beginAttempt(jobId: String, claimId: String): Boolean {
+            if (!claims.add(claimId)) return false
+            rows[jobId]?.let { history += it }
+            return true
+        }
         val attempts = LinkedHashMap<String, JSONObject>()
         override fun attempt(jobId: String, record: JSONObject) { attempts[jobId] = record }
         override fun handled(jobId: String) = rows[jobId]?.let { !Contribution.retryable(it.status, it.reason) } ?: false
@@ -193,7 +200,9 @@ class ContributeTest {
         assertEquals("params", log.rows["e"]!!.reason)
         assertEquals("input", log.rows["f"]!!.reason)
     }
-    @Test fun neverUploadsTwiceForOneJob() {
+    @Test fun neverUploadsTwiceForOneIssuedLease() {
+        val claimId = java.security.MessageDigest.getInstance("SHA-256").digest("lease-j1".toByteArray()).joinToString("") { "%02x".format(it) }
+        log.beginAttempt("j1", claimId)
         log.record(Contribution("j1", "books", "book/j1", now, "uploading"))
         api.jobs += job("j1")
         assertEquals(0, contributor().run(books, { true }))
@@ -269,7 +278,7 @@ class ContributeTest {
             log.rows["j1"]!!.copy(at = now))
         assertFalse("the file is removed once given up", File(dir, "contribution.m4a").exists())
         assertEquals("network", api.events.single().getString("reason"))
-        api.uploadFailure = null; api.jobs += job("j1")
+        api.uploadFailure = null; api.jobs += job("j1").put("leaseToken", "fresh-after-network")
         // The server gives it back after a network end (#841): an upload that did land would have used the lease.
         assertEquals("generated again when offered again", 1, contributor().run(books, { true }))
         assertEquals(1, api.uploads.size)
@@ -634,14 +643,43 @@ class ContributeTest {
         assertEquals("skipped" to "stopped", log.rows["j1"]!!.let { it.status to it.reason })
         assertEquals("sent as an interruption", "thermal", api.events.last().getString("reason"))
         assertEquals("may be tried again", retryText(log.rows["j1"]!!))
-        api.jobs += job("j1") // the server offers it again
+        api.jobs += job("j1").put("leaseToken", "new-lease-j1") // fresh server authorization
         assertEquals(1, contributor().run(books, { true }))
         assertEquals("pending", log.rows["j1"]!!.status)
         assertEquals(1, api.uploads.size)
-        api.jobs += job("j1") // never twice once uploaded
+        api.jobs += job("j1").put("leaseToken", "new-lease-j1") // never twice for the same issued lease
         assertEquals(0, contributor().run(books, { true }))
         assertEquals(1, api.uploads.size)
     }
+    @Test fun aFreshServerLeaseCanRetryFailedAndPreviouslyUploadedWork() {
+        for (status in listOf("failed", "rejected", "accepted", "pending")) {
+            val id = "retry-$status"
+            log.rows[id] = Contribution(id, "books", id, now - 1, status, "old attempt", submissionId = "previous-$id")
+            api.jobs += job(id).put("leaseToken", "fresh-$id")
+            assertEquals(1, contributor().run(books, { true }))
+            assertEquals("pending", log.rows[id]!!.status)
+            assertTrue(log.history.any { it.jobId == id && it.submissionId == "previous-$id" })
+            val uploads = api.uploads.size
+            api.jobs += job(id).put("leaseToken", "fresh-$id")
+            assertEquals(0, contributor().run(books, { true }))
+            assertEquals(uploads, api.uploads.size)
+        }
+    }
+
+    @Test fun generationAppStatusesKeepCompletedAndUnavailableWorkVisible() {
+        fun row(id: String, total: Int, unfinished: Int, eligible: Int, model: String = "kokoro") = JSONObject().put("appId", id)
+            .put("counts", JSONObject().put("total", total).put("unfinished", unfinished).put("eligible", eligible))
+            .put("sets", JSONArray().put(JSONObject().put("model", model).put("modelVersion", "v1.0").put("formats", JSONArray().put("audio/mp4")).put("open", eligible)))
+        val body = JSONObject().put("apps", JSONArray().put(row("poetry", 15, 0, 0)).put(row("dialogue", 20, 3, 0))
+            .put(row("language", 250, 250, 250)).put(row("future", 2, 2, 2, "unknown")))
+        val parsed = GenerationAppAvailability.parse(body, setOf(VoicePackages.KOKORO_V1_0.id), emptySet())
+        assertEquals(setOf("poetry", "dialogue", "language", "future"), parsed.keys)
+        assertEquals("All 15 jobs are complete.", parsed["poetry"]!!.message)
+        assertTrue(parsed["dialogue"]!!.message.contains("3 unfinished jobs"))
+        assertTrue(parsed["language"]!!.message.contains("Download their voice model"))
+        assertTrue(parsed["future"]!!.message.contains("does not support"))
+    }
+
     /** #844: the summary counts uploads, accepted ones and CPU since the last one; due once a morning or after a long run. */
     @Test fun theOvernightSummary() {
         fun c(id: String, status: String, at: Long, cpu: Long?) = Contribution(id, "books", id, at, status, record = cpu?.let { JSONObject().put("cpuMs", it).toString() })
@@ -728,8 +766,8 @@ class ContributeTest {
     @Test fun recentResultsSayAStoppedJobIsNotRetried() {
         fun c(status: String, reason: String = "") = contributionDetail(Contribution("j", "books", "k", now, status, reason))
         assertEquals("stopped · may be tried again", c("skipped", "stopped"))
-        assertEquals("params · not retried on this phone", c("skipped", "params"))
-        assertEquals("409 Lease expired. · not retried on this phone", c("failed", "409 Lease expired."))
+        assertEquals("params · can retry if offered by the server", c("skipped", "params"))
+        assertEquals("409 Lease expired. · can retry if offered by the server", c("failed", "409 Lease expired."))
         assertEquals("transcript_mismatch", c("rejected", "transcript_mismatch"))
         assertEquals("", c("accepted"))
         assertFalse("no possessive on the app name", contributeDisclosure("Books").contains("Books's"))

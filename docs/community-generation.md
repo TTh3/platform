@@ -33,9 +33,30 @@ their playback fallback while clips are `missing`, `pending`, or `unavailable`.
 New jobs are limited to 250 per app and 2,000 platform-wide per UTC day. Ready
 and pending clips are reusable independently of those budgets.
 
-The pilot runner is an explicit, one-clip operator command. It uses the
-desktop companion's Kokoro frontend and needs the already-installed Kokoro v1.0
-package, FFmpeg, and a platform-admin `fas login` session.
+Shared requests also appear in each requesting app's ordinary contribution
+queue. Existing desktop, iOS and Android runners can generate them when the
+user enables that app and installs its supported voice model. They use the same
+app-scoped claim, lease, verified upload and history as other jobs; no admin
+credential is needed. The server gives every requesting app an alias of the
+clip, but allows only one alias or operator attempt in flight. Once its verified
+audio is copied into catalog-owned storage, all requesting apps reuse that
+rendition and the aliases stop offering work. Discovery and scheduled cleanup
+reconcile requests created before this compatibility path was deployed.
+
+There are at most three attempts per clip across native aliases and the operator,
+including expired attempts. An admin can reopen an exhausted clip. Catalog
+withdrawal or regeneration also reopens the native aliases and invalidates their
+old artifacts, so a later reconciliation cannot restore the withdrawn rendition.
+Human review remains separate from structural verification and publication.
+An app owner's review, withdrawal or contributor block applies to that app's
+artifact; it does not review or withdraw the independently published shared
+rendition. Global catalog review and withdrawal require the shared-speech admin
+actions below. Native publication creates an unreviewed catalog rendition even
+when an app artifact already has a review.
+
+The explicit, one-clip operator command remains available. It uses the desktop
+companion's Kokoro frontend and needs the already-installed Kokoro v1.0 package,
+FFmpeg, and a platform-admin `fas login` session.
 
 ```sh
 pnpm --dir desktop exec tsc -p tsconfig.main.json
@@ -175,6 +196,7 @@ pinned to. A repository is pinned by the app's first keyless deploy.
 | `POST /apps/:appId/generation/sets` | `{ kind: 'tts', model, modelVersion, params, formats, maxBytes, replicas, requireAttestation?, language?, minCharsPerSecond?, maxCharsPerSecond? }`; `model`, `modelVersion`, `params.voice` and `language` must be in the [catalogue](#model-catalogue) | `201 { set }`; `400 { error: 'unknown_model' \| 'unsupported_voice' \| 'unsupported_language' }` |
 | `POST /apps/:appId/generation/sets/:setId/jobs` | `{ jobs: [{ key, input: { text } }] }`, 1-500 | `{ jobs: [{ id, key, status }] }`; `409 { error, keys }` if a key exists with another input |
 | `DELETE /apps/:appId/generation/artifacts/:jobId` | | `{ withdrawn: 1 }`; the job reopens |
+| `POST /apps/:appId/generation/jobs/:jobId/reopen` | | `{ reopened: true }`; reset exhausted retries for an open job after fixing its runner; `409` while it has an artifact, active lease or pending upload |
 | `PUT /apps/:appId/generation/artifacts/:jobId/review` | `{ submissionId, status: 'reviewed' \| 'needs_changes', note? }`; console session of the owner only | `{ review: { status, note, by, at } }`; `409` when `submissionId` is no longer the job's artifact |
 | `POST /apps/:appId/generation/contributors/:userId/block` | | `{ blocked: true, withdrawn: n }` |
 | `GET /apps/:appId/generation/sets` | | `{ sets: [{ ...set, counts: { jobs, open, accepted, leased, pending, rejected, withdrawn } }] }`, newest first |
@@ -227,16 +249,21 @@ credential (`Bearer ndev_…`). Blocked contributors get `403`.
   2 hours after the claim; at the cap the call is `409` with the final `leaseExpiresAt`. An invalid,
   used, released or expired lease is `403`. Clients extend when within 5 minutes of expiry
   ([#783](https://github.com/freeappstore-online/platform/issues/783)). Claims, replica counts and
-  uploads all use the extended expiry. A user who uploaded for a job is never given it again (even
-  after a rejection), so nobody provides two replicas. A lease that ended without an upload gives
-  the job back to that user only when it was interrupted
-  ([#841](https://github.com/freeappstore-online/platform/issues/841)): the attempt record sent after
-  that claim (`…/events`) says `user_stop`, `unplugged`, `thermal`, `background_expired`, `network`,
-  `lease_403` or `server_5xx`, or, with no record, the lease ran out without being released (the app
-  was closed or killed). Any other end (a skip such as `unsupported` or `too_large`, a failure, the
-  2-hour cap) or a lease released by the runner's next claim with no record keeps the job given up.
-  Taking it again reuses the user's lease on that job with a new token; the old token can no longer
-  extend or upload. A runner that still holds its lease just keeps extending it.
+  uploads all use the extended expiry. A user cannot contribute another replica while their upload
+  is pending or accepted. Failed attempts can be tried on another device of that account, with at
+  most **three claims per user, job and owner-requested version**
+  ([#928](https://github.com/freeappstore-online/platform/issues/928)). Model/encoder failures and
+  rejected uploads wait 15 minutes before another claim. An explicit interruption (`user_stop`,
+  `unplugged`, `thermal`, `background_expired`, `network`, `lease_403` or `server_5xx`) can resume
+  after the prior active lease is released; with no report, even a released lease becomes retryable
+  after its original expiry. An unsupported/too-large skip, the 2-hour cap, or an unclassified error
+  stays unavailable until the owner reopens the job. Retry state survives diagnostic-log pruning.
+  Owner withdrawal starts a fresh version and retry budget, including for its original contributor;
+  blocking that contributor still prevents claims. The owner can explicitly reset exhausted open
+  work with `POST …/jobs/:jobId/reopen` after fixing the cause; active work and artifacts refuse it.
+  Taking a job again replaces its lease token, so an earlier attempt cannot extend or upload. Retry
+  actions are audited and prior submissions remain in history. A runner still holding a valid lease
+  keeps extending it rather than claiming again.
 - One open lease per *runner*, the device holding it
   ([#825](https://github.com/freeappstore-online/platform/issues/825)): claiming again releases
   only that runner's previous lease, so a user's phone, tablet and browsers each keep their own. A
@@ -249,10 +276,15 @@ credential (`Bearer ndev_…`). Blocked contributors get `403`.
 - Discovery: `GET /generation/open` → `{ apps: [{ appId, oneliner, sets: [{ setId, kind, model,
   modelVersion, params, formats, maxBytes, language, catalogue, open }] }] }`, the sets with jobs the caller could claim
   now, by app id. `open` counts them under the claim's own rules: not blocked by the app, no
-  attestation required, never held by the caller, a free replica slot. Models are not matched: the
+  attestation required, eligible under the retry policy, a free replica slot. Models are not matched: the
   device skips sets it cannot run. A console session or a native device sees every store app;
   `?appId=` narrows to one app and then authenticates exactly like claim (that app's session too,
   `403` if blocked).
+  Native app selection uses `GET /generation/open?include=all`: it also retains registered
+  generation apps with no eligible work and returns each app's `counts` (`total`, `accepted`,
+  `unfinished`, `eligible`) and `blocked` status. A shared clip published through another app or
+  the operator counts as accepted for every requesting app. Each set's `open` still counts only
+  work this account can claim; default discovery remains eligible-only for older clients.
 - Backlog: `GET /generation/backlog` → `{ jobs: [{ id, appId, key, createdAt, inputPreview,
   inputChars, model, modelVersion }], hasMore }`. Uses discovery's authentication, optional
   `?appId=`, and claim eligibility. Returns at most 100 jobs, oldest first (creation time then

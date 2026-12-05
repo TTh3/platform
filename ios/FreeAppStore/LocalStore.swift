@@ -84,6 +84,8 @@ final class LocalStore: @unchecked Sendable {
                 try exec("PRAGMA user_version = 3")
             }
         }
+        try exec("CREATE TABLE IF NOT EXISTS generation_claims(job_id TEXT NOT NULL, claim_id TEXT NOT NULL, PRIMARY KEY(job_id, claim_id))")
+        try exec("CREATE TABLE IF NOT EXISTS generation_attempt_history AS SELECT * FROM generation_jobs WHERE 0")
         for path in [fileURL.path, fileURL.path + "-wal", fileURL.path + "-shm"] where FileManager.default.fileExists(atPath: path) {
             try FileManager.default.setAttributes(protection, ofItemAtPath: path)
         }
@@ -313,6 +315,8 @@ final class LocalStore: @unchecked Sendable {
             try exec("DELETE FROM share_events")
             try exec("DELETE FROM share_points")
             try exec("DELETE FROM generation_jobs")
+            try exec("DELETE FROM generation_claims")
+            try exec("DELETE FROM generation_attempt_history")
         }
         attemptAudio.clear()
     }
@@ -595,6 +599,19 @@ extension LocalStore: ContributionLog {
     func handled(_ jobId: String) -> Bool {
         guard let row = try? contributions(limit: 1, jobId: jobId).first else { return false }
         return !GenerationPolicy.retryable(row)
+    }
+
+    func beginAttempt(_ jobId: String, claimId: String) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var started = false
+        try transaction {
+            let duplicate = try query("SELECT 1 FROM generation_claims WHERE job_id = ? AND claim_id = ?", [jobId, claimId]) { _ in true }.first ?? false
+            if duplicate { return }
+            try exec("INSERT INTO generation_attempt_history SELECT * FROM generation_jobs WHERE job_id = ?", [jobId])
+            try exec("INSERT OR REPLACE INTO generation_claims(job_id, claim_id) VALUES (?, ?)", [jobId, claimId])
+            started = true
+        }
+        return started
     }
 
     func record(_ contribution: Contribution) throws {

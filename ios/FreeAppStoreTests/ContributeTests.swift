@@ -33,6 +33,13 @@ final class ContributeTests: XCTestCase {
 
     final class FakeLog: ContributionLog {
         var rows: [String: Contribution] = [:]
+        var claims: Set<String> = []
+        var history: [Contribution] = []
+        func beginAttempt(_ jobId: String, claimId: String) -> Bool {
+            guard claims.insert(claimId).inserted else { return false }
+            if let row = rows[jobId] { history.append(row) }
+            return true
+        }
         func handled(_ jobId: String) -> Bool { rows[jobId].map { !GenerationPolicy.retryable($0) } ?? false }
         func record(_ contribution: Contribution) { rows[contribution.jobId] = contribution }
         func updateStatus(_ jobId: String, status: String, reason: String, submissionId: String?, durationMs: Int64?, input: String?,
@@ -281,7 +288,9 @@ final class ContributeTests: XCTestCase {
         XCTAssertEqual(Set(server.events.map { $0["reason"] as? String }), ["unsupported", "lease_cap"])
     }
 
-    func testNeverUploadsTwiceForOneJob() async throws {
+    func testNeverUploadsTwiceForOneIssuedLease() async throws {
+        let claimId = SHA256.hash(data: Data("lease-j1".utf8)).map { String(format: "%02x", $0) }.joined()
+        _ = log.beginAttempt("j1", claimId: claimId)
         log.record(Contribution(jobId: "j1", appId: "books", key: "book/j1", at: now, status: "uploading"))
         server.jobs = [job("j1")]
         let submitted = try await contributor().run(["books"], keepGoing: { true })
@@ -1051,6 +1060,67 @@ final class ContributeTests: XCTestCase {
         XCTAssertEqual(submitted, 1)
         XCTAssertEqual(server.uploads.count, 1)
         XCTAssertEqual(log.rows["j1"]?.status, "pending")
+    }
+
+    func testFreshServerLeaseRetriesFailedAndPreviouslyUploadedWork() async throws {
+        for status in ["failed", "rejected", "accepted", "pending"] {
+            let id = "retry-\(status)"
+            log.rows[id] = Contribution(jobId: id, appId: "books", key: id, at: now - 1, status: status, reason: "old attempt", submissionId: "previous-\(id)")
+            var offered = job(id); offered["leaseToken"] = "fresh-\(id)"
+            server.jobs = [offered]
+            let count = try await contributor().run(["books"], keepGoing: { true })
+            XCTAssertEqual(count, 1)
+            XCTAssertEqual(log.rows[id]?.status, "pending")
+            XCTAssertTrue(log.history.contains { $0.jobId == id && $0.submissionId == "previous-\(id)" })
+            let uploads = server.uploads.count
+            server.jobs = [offered]
+            let repeated = try await contributor().run(["books"], keepGoing: { true })
+            XCTAssertEqual(repeated, 0)
+            XCTAssertEqual(server.uploads.count, uploads)
+        }
+    }
+
+    func testGenerationAppStatusesKeepUnavailableWorkVisible() throws {
+        func row(_ id: String, total: Int, unfinished: Int, eligible: Int, model: String = "kokoro") -> [String: Any] {
+            ["appId": id, "counts": ["total": total, "unfinished": unfinished, "eligible": eligible],
+             "sets": [["model": model, "modelVersion": "v1.0", "formats": ["audio/mp4"], "open": eligible]]]
+        }
+        let parsed = try GenerationAppAvailability.parse(["apps": [row("poetry", total: 15, unfinished: 0, eligible: 0),
+            row("dialogue", total: 20, unfinished: 3, eligible: 0), row("language", total: 250, unfinished: 250, eligible: 250),
+            row("future", total: 2, unfinished: 2, eligible: 2, model: "unknown")]], models: [VoicePackage.standard.id], installed: [])
+        XCTAssertEqual(Set(parsed.keys), ["poetry", "dialogue", "language", "future"])
+        XCTAssertEqual(parsed["poetry"]?.message, "All 15 jobs are complete.")
+        XCTAssertTrue(parsed["dialogue"]!.message.contains("3 unfinished jobs"))
+        XCTAssertTrue(parsed["language"]!.message.contains("Download their voice model"))
+        XCTAssertTrue(parsed["future"]!.message.contains("does not support"))
+        XCTAssertNotNil(FasApi.endpoint("/generation/open?include=all"))
+        XCTAssertNil(FasApi.endpoint("/generation/open?include=all&redirect=evil"))
+    }
+
+    func testNewLeasePreservesPriorLocalRecordAndDuplicateProtectionAcrossRestart() throws {
+        let directory = dir.appendingPathComponent("lease-history")
+        let local = try LocalStore(directory: directory)
+        try local.record(Contribution(jobId: "j", appId: "books", key: "k", at: now - 1, status: "accepted", submissionId: "old-submission"))
+        XCTAssertTrue(try local.beginAttempt("j", claimId: "first"))
+        XCTAssertFalse(try local.beginAttempt("j", claimId: "first"))
+        try local.record(Contribution(jobId: "j", appId: "books", key: "k", at: now, status: "failed", reason: "model_error"))
+        XCTAssertTrue(try local.beginAttempt("j", claimId: "second"))
+        local.close()
+        let reopened = try LocalStore(directory: directory)
+        XCTAssertFalse(try reopened.beginAttempt("j", claimId: "first"))
+        XCTAssertFalse(try reopened.beginAttempt("j", claimId: "second"))
+        var db: OpaquePointer?; XCTAssertEqual(sqlite3_open(reopened.fileURL.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var statement: OpaquePointer?; defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_prepare_v2(db, "SELECT count(*) FROM generation_attempt_history WHERE job_id = 'j'", -1, &statement, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(statement, 0), 2)
+        sqlite3_finalize(statement); statement = nil
+        try reopened.clear()
+        XCTAssertTrue(try reopened.beginAttempt("j", claimId: "first"), "account wipe clears the duplicate ledger")
+        XCTAssertEqual(sqlite3_prepare_v2(db, "SELECT count(*) FROM generation_attempt_history", -1, &statement, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(statement, 0), 0, "account wipe clears archived attempt summaries")
     }
 
     /// #844: the overnight summary's text and when it is due.

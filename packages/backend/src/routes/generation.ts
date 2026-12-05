@@ -17,6 +17,7 @@ import {
   requireConsoleUser,
 } from '../lib/auth.js';
 import { diagnosticText, generationActivity } from '../lib/generation-activity.js';
+import { generationDiscovery } from '../lib/generation-discovery.js';
 import { approvedModel, GENERATION_MODELS, setProblem } from '../lib/generation-models.js';
 import { acceptSubmission, pruneArtifactStaging } from '../lib/generation-publication.js';
 import { cpsBand, type Verdict, verdict } from '../lib/generation-verify.js';
@@ -24,6 +25,11 @@ import { verifyGithubOidc } from '../lib/github-oidc.js';
 import { nativeBody, nativeDevice, nativeHash, nativeRandom } from '../lib/native-companion.js';
 import { queryLimit } from '../lib/paging.js';
 import { d1UsageStore, dayKey } from '../lib/proxy-rate-limit.js';
+import {
+  publishSpeechGeneration,
+  sharedGenerationClaimable,
+  syncSpeechGeneration,
+} from '../lib/shared-speech-generation.js';
 import type { Env } from '../types.js';
 import { APP_ORG_ID, DEPLOY_AUDIENCE } from './deploy.js';
 
@@ -38,6 +44,10 @@ export const GENERATION_LIMITS = {
   leaseMaxMs: 2 * 60 * 60_000,
   /** Open leases one user holds at once, across their runners (devices, browsers) (#825). */
   userLeases: 4,
+  /** At most three attempts per contributor and owner-requested version. */
+  retryAttempts: 3,
+  /** Faults and rejected uploads cool down before a different device can retry. */
+  retryCooldownMs: 15 * 60_000,
   appDaily: 5_000,
   jobsPerRequest: 500,
   /** A whole chapter. */
@@ -218,11 +228,7 @@ const setRow = (db: D1Database, appId: string, setId: string) =>
     .bind(setId, appId)
     .first<SetRow>();
 
-/**
- * How an attempt that ended without an upload lets its user take the job again (#841): it was
- * interrupted (the device's own end reason, #813), not refused. A job the device skipped
- * (`unsupported`, `too_large`), failed on or ran past the 2-hour cap stays given up.
- */
+/** Explicit interruptions can resume immediately after the active lease is released. */
 const INTERRUPTED = [
   'user_stop',
   'unplugged',
@@ -233,26 +239,28 @@ const INTERRUPTED = [
   'server_5xx',
 ];
 
-/**
- * Jobs (`j`, of set `s`) the user may be given now: open, in a set that needs
- * no attestation (#732), in an app that has not blocked the user, with a free
- * replica slot, and not held by the user. A user holds a job while their lease
- * on it is open, and for good once it uploaded (so nobody provides two
- * replicas) or once it ended otherwise than by an interruption (#841): the
- * attempt's record, sent after this lease was claimed, says how it ended; with
- * none, a lease that ran out unreleased (the app was closed or killed) was
- * interrupted and one the runner released by claiming again was skipped.
- * Claim and discovery (#794) share it; `user` and `now` name the SQL parameters.
- */
-const claimable = (user: string, now: string) => `j.status = 'open' AND s.require_attestation = 0
+/** Claim, discovery and backlog use the same durable, bounded retry eligibility (#928). */
+export const generationClaimable = (
+  user: string,
+  now: string,
+) => `j.status = 'open' AND s.require_attestation = 0
   AND NOT EXISTS (SELECT 1 FROM generation_blocks b WHERE b.app_id = j.app_id AND b.user_id = ${user})
+  AND NOT EXISTS (SELECT 1 FROM generation_submissions x WHERE x.job_id = j.id AND x.user_id = ${user}
+    AND x.status IN ('pending', 'accepted'))
   AND NOT EXISTS (SELECT 1 FROM generation_leases l WHERE l.job_id = j.id AND l.user_id = ${user}
-    AND (l.state = 'used' OR (l.state = 'open' AND l.expires_at > ${now})
-      OR NOT COALESCE((SELECT e.reason IN (${INTERRUPTED.map((r) => `'${r}'`).join(', ')})
-        FROM generation_events e WHERE e.job_id = l.job_id AND e.user_id = l.user_id AND e.created_at >= l.created_at),
-        l.state = 'open')))
+    AND ((l.state = 'open' AND l.expires_at > ${now})
+      OR (l.retry_epoch = j.retry_epoch AND (l.attempt_count >= ${GENERATION_LIMITS.retryAttempts}
+        OR CASE
+          WHEN l.state = 'used' THEN NOT EXISTS (SELECT 1 FROM generation_submissions x
+            WHERE x.id = l.submission_id AND x.status = 'rejected'
+              AND coalesce(x.decided_at, x.created_at) + ${GENERATION_LIMITS.retryCooldownMs} <= ${now})
+          WHEN l.end_reason IN (${INTERRUPTED.map((r) => `'${r}'`).join(', ')}) THEN 0
+          WHEN l.end_reason IN ('model_missing', 'model_error', 'encode_error') THEN l.retry_after > ${now}
+          WHEN l.end_reason IS NULL THEN l.expires_at > ${now}
+          ELSE 1 END))))
   AND (SELECT COUNT(*) FROM generation_leases l WHERE l.job_id = j.id AND l.state = 'open' AND l.expires_at > ${now})
-    + (SELECT COUNT(*) FROM generation_submissions x WHERE x.job_id = j.id AND x.status = 'pending') < s.replicas`;
+    + (SELECT COUNT(*) FROM generation_submissions x WHERE x.job_id = j.id AND x.status = 'pending') < s.replicas
+  AND ${sharedGenerationClaimable(user, now)}`;
 
 /** Public URL of a job's artifact (or its `/meta`). `?v=` pins it to these exact bytes. */
 const artifactUrl = (c: Ctx, a: Pick<ArtifactRow, 'app_id' | 'job_id' | 'sha256'>, path = '') =>
@@ -794,6 +802,7 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
   ) {
     throw new HttpError(400, 'invalid claim');
   }
+  await syncSpeechGeneration(c.env.DB);
   const now = Date.now();
   // A claim the upload would refuse (the app's daily cap) leases nothing (#828): a runner that claimed
   // anyway generated the job, was refused, and that user could never take the job again. There is no
@@ -805,9 +814,8 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
   const token = `glt_${nativeRandom()}`;
   const tokenHash = await nativeHash(token);
   // One open lease per runner (#825): a new claim releases this runner's
-  // previous one, whose job that user is given again only if its attempt record
-  // says it was interrupted (#841). The user's other devices keep theirs, up to
-  // `userLeases` open leases in all.
+  // previous one. Durable retry eligibility decides when that user can take it
+  // again (#928). Other devices keep theirs, up to `userLeases` in all.
   await c.env.DB.prepare(
     "UPDATE generation_leases SET state = 'released' WHERE user_id = ? AND runner = ? AND state = 'open' AND expires_at > ?",
   )
@@ -826,13 +834,13 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
   // One statement, so concurrent claims cannot over-assign a job's replicas
   // or exceed the user's lease cap.
   // Sets that require attestation are not claimable until it is verified (#732).
-  // A job taken again after an interruption (#841) reuses the user's lease row
-  // (one per user and job) with a new token: the old one can no longer extend or upload.
+  // A retry reuses the user's lease row with a new token and durable counter;
+  // old tokens cannot extend or upload and previous submissions remain recorded.
   const claimed = await c.env.DB.prepare(
-    `INSERT INTO generation_leases (job_id, user_id, app_id, token_hash, state, created_at, expires_at, runner)
-     SELECT j.id, ?1, ?2, ?3, 'open', ?4, ?5, ?8
+    `INSERT INTO generation_leases (job_id, user_id, app_id, token_hash, state, created_at, expires_at, runner, retry_epoch)
+     SELECT j.id, ?1, ?2, ?3, 'open', ?4, ?5, ?8, j.retry_epoch
      FROM generation_jobs j JOIN generation_sets s ON s.id = j.set_id
-     WHERE j.app_id = ?2 AND (?6 IS NULL OR j.set_id = ?6) AND ${claimable('?1', '?4')}
+     WHERE j.app_id = ?2 AND (?6 IS NULL OR j.set_id = ?6) AND ${generationClaimable('?1', '?4')}
        AND EXISTS (SELECT 1 FROM json_each(?7) m WHERE json_extract(m.value, '$.model') = s.model
          AND json_extract(m.value, '$.modelVersion') = s.model_version)
        AND NOT EXISTS (SELECT 1 FROM generation_leases l WHERE l.user_id = ?1 AND l.runner = ?8 AND l.state = 'open' AND l.expires_at > ?4)
@@ -840,7 +848,10 @@ generationRoutes.post('/apps/:appId/generation/claim', async (c) => {
      ORDER BY j.created_at, j.rowid LIMIT 1
      ON CONFLICT (job_id, user_id) DO UPDATE SET token_hash = excluded.token_hash, state = 'open',
        submission_id = NULL, created_at = excluded.created_at, expires_at = excluded.expires_at,
-       runner = excluded.runner
+       runner = excluded.runner, retry_epoch = excluded.retry_epoch,
+       attempt_count = CASE WHEN generation_leases.retry_epoch = excluded.retry_epoch
+         THEN generation_leases.attempt_count + 1 ELSE 1 END,
+       end_reason = NULL, retry_after = 0
      RETURNING job_id`,
   )
     .bind(
@@ -1469,12 +1480,23 @@ generationRoutes.get('/generation/open', async (c) => {
   const appId = c.req.query('appId');
   if (appId !== undefined && !APP_ID_RE.test(appId)) throw new HttpError(400, 'invalid appId');
   const who = await contributor(c, appId);
+  await syncSpeechGeneration(c.env.DB);
+  if (c.req.query('include') === 'all')
+    return c.json(
+      await generationDiscovery(
+        c.env.DB,
+        who.id,
+        Date.now(),
+        generationClaimable('?1', '?2'),
+        appId ?? null,
+      ),
+    );
   const { results } = await c.env.DB.prepare(
     `SELECT s.app_id, a.oneliner, s.id, s.kind, s.model, s.model_version, s.params, s.formats, s.max_bytes,
        s.language, COUNT(*) AS open
      FROM generation_sets s JOIN apps a ON a.id = s.app_id AND ${FAS_APP_ROWS}
      JOIN generation_jobs j ON j.set_id = s.id
-     WHERE (?3 IS NULL OR s.app_id = ?3) AND ${claimable('?1', '?2')}
+     WHERE (?3 IS NULL OR s.app_id = ?3) AND ${generationClaimable('?1', '?2')}
      GROUP BY s.id ORDER BY s.app_id, s.created_at, s.id`,
   )
     .bind(who.id, Date.now(), appId ?? null)
@@ -1525,6 +1547,7 @@ generationRoutes.get('/generation/backlog', async (c) => {
     throw new HttpError(400, 'invalid backlog filter');
   // A session scoped to one app cannot broaden its access by supplying multiple app IDs.
   const who = await contributor(c, appIds.length === 1 ? appIds[0] : undefined);
+  await syncSpeechGeneration(c.env.DB);
   const [minChars, maxChars] = sizes[size]!;
   const { results } = await c.env.DB.prepare(
     `SELECT j.id, j.app_id, j.key, j.created_at,
@@ -1532,7 +1555,7 @@ generationRoutes.get('/generation/backlog', async (c) => {
        length(json_extract(j.input, '$.text')) AS chars, s.model, s.model_version
      FROM generation_jobs j JOIN generation_sets s ON s.id = j.set_id
      JOIN apps a ON a.id = j.app_id AND ${FAS_APP_ROWS}
-     WHERE (?3 IS NULL OR j.app_id IN (SELECT value FROM json_each(?3))) AND ${claimable('?1', '?2')}
+     WHERE (?3 IS NULL OR j.app_id IN (SELECT value FROM json_each(?3))) AND ${generationClaimable('?1', '?2')}
        AND instr(lower(j.key || ' ' || coalesce(json_extract(j.input, '$.text'), '')), lower(?4)) > 0
        AND coalesce(length(json_extract(j.input, '$.text')), 0) >= ?5
        AND (?6 IS NULL OR coalesce(length(json_extract(j.input, '$.text')), 0) < ?6)
@@ -1679,6 +1702,40 @@ generationRoutes.delete('/apps/:appId/generation/artifacts/:jobId', async (c) =>
   const n = await withdraw(c.env, appId, 'job_id', jobId, actor, 'artifact.withdraw');
   if (!n) throw new HttpError(404, 'artifact not found');
   return c.json({ withdrawn: n });
+});
+
+/** An owner can explicitly reopen exhausted work after correcting its runner or model (#928). */
+generationRoutes.post('/apps/:appId/generation/jobs/:jobId/reopen', async (c) => {
+  const appId = c.req.param('appId');
+  const actor = await requireGenerationOwner(c, appId);
+  const jobId = c.req.param('jobId');
+  const now = Date.now();
+  const eligible = `id = ?1 AND app_id = ?2 AND status = 'open'
+       AND NOT EXISTS (SELECT 1 FROM generation_leases l WHERE l.job_id = ?1
+         AND l.state = 'open' AND l.expires_at > ?3)
+       AND NOT EXISTS (SELECT 1 FROM generation_submissions x WHERE x.job_id = ?1 AND x.status = 'pending')`;
+  const [, changed] = await c.env.DB.batch<{ retry_epoch: number }>([
+    c.env.DB.prepare(
+      `INSERT INTO generation_audit (app_id, actor, action, target, created_at)
+       SELECT app_id, ?4, 'job.reopen', id, ?3 FROM generation_jobs WHERE ${eligible}`,
+    ).bind(jobId, appId, now, actor),
+    c.env.DB.prepare(
+      `UPDATE generation_jobs SET retry_epoch = retry_epoch + 1 WHERE ${eligible} RETURNING retry_epoch`,
+    ).bind(jobId, appId, now),
+  ]);
+  const reopened = changed?.results[0];
+  if (!reopened) {
+    const exists = await c.env.DB.prepare(
+      'SELECT id FROM generation_jobs WHERE id = ? AND app_id = ?',
+    )
+      .bind(jobId, appId)
+      .first();
+    throw new HttpError(
+      exists ? 409 : 404,
+      exists ? 'job has an artifact, active lease or pending upload' : 'job not found',
+    );
+  }
+  return c.json({ reopened: true });
 });
 
 /** Block a contributor (#842: also automatically): release their leases, reject their pending uploads, withdraw their artifacts. */
@@ -1892,6 +1949,7 @@ async function settleJob(env: Env, jobId: string, set: SetRow): Promise<void> {
   const agreeing = rest.filter(agrees);
   if (1 + agreeing.length >= set.replicas) {
     await acceptSubmission(env, first.id, first.duration_ms);
+    await publishSpeechGeneration(env, first.id);
     return;
   }
   // Every replica passed but they disagree: free the dissenters' slots for others.

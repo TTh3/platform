@@ -4,31 +4,32 @@ import { diagnosticText } from '../lib/generation-activity.js';
 import { setProblem } from '../lib/generation-models.js';
 import { cpsBand, verdict } from '../lib/generation-verify.js';
 import { nativeBody, nativeHash, nativeRandom } from '../lib/native-companion.js';
+import {
+  nativeSpeechBusy,
+  publishSpeechGeneration,
+  syncSpeechGeneration,
+} from '../lib/shared-speech-generation.js';
+import {
+  checkedSpeechProfile,
+  SPEECH_ATTEMPTS,
+  SPEECH_MAX_BYTES,
+  SPEECH_PROFILES,
+} from '../lib/shared-speech-profiles.js';
 import type { Env } from '../types.js';
 import { boundedBody, GENERATION_LIMITS, hex, requireGenerationOwner } from './generation.js';
 
 type Ctx = Context<{ Bindings: Env }>;
 export const sharedSpeechRoutes = new Hono<{ Bindings: Env }>();
 
-// Published IDs are immutable. A change to the frontend or render settings needs a new ID.
-const MANDARIN = {
-  id: 'zh-kokoro-v1-yunxi-v1',
-  language: 'zh',
-  model: 'kokoro',
-  modelVersion: 'v1.0',
-  voice: 'zm_yunxi',
-  speed: 1,
-  frontend: 'sherpa-onnx-2.0.3-kokoro-zh-lexicon-fsts',
-  contentType: 'audio/mp4',
-} as const;
-const PROFILES = [MANDARIN];
+const MANDARIN = SPEECH_PROFILES[0];
+const PROFILES = SPEECH_PROFILES;
 const ID = /^[a-f0-9]{64}$/;
 const BATCH = 100;
 const TEXT_CHARS = 500;
-const MAX_BYTES = 1_000_000;
+const MAX_BYTES = SPEECH_MAX_BYTES;
 const APP_DAILY = 250;
 const GLOBAL_DAILY = 2_000;
-const ATTEMPTS = 3;
+const ATTEMPTS = SPEECH_ATTEMPTS;
 const DAY = 86_400_000;
 const PUBLIC_CACHE = 'public, max-age=30';
 
@@ -48,14 +49,10 @@ type Entry = {
   duration_ms: number | null;
   reviewed_at: number | null;
   lease_until: number | null;
+  native_busy: number;
 };
 
-function checkedProfile(id: unknown) {
-  const profile = PROFILES.find((p) => p.id === id);
-  if (!profile || setProblem(profile.model, profile.modelVersion, profile, profile.language))
-    throw new HttpError(400, 'unknown or unavailable speech profile');
-  return profile;
-}
+const checkedProfile = checkedSpeechProfile;
 
 async function readClips(c: Ctx): Promise<Clip[]> {
   const { clips } = await nativeBody(c, 320_000);
@@ -89,10 +86,60 @@ const validId = (id: string) => {
   return id;
 };
 
+/** A catalog withdrawal also reopens its compatibility jobs; never reuse their old rendition. */
+function reopenNativeJobs(
+  db: D1Database,
+  id: string,
+  renditionId: string | null,
+  now: number,
+  current: string,
+) {
+  const jobs = 'SELECT job_id FROM speech_generation_jobs WHERE clip_id = ?1';
+  return [
+    db
+      .prepare(
+        `INSERT INTO generation_artifact_staging (submission_id, object_key, meta_key, created_at)
+       SELECT submission_id, object_key, meta_key, ?3 FROM generation_artifacts
+       WHERE job_id IN (${jobs}) AND ${current} ON CONFLICT DO NOTHING`,
+      )
+      .bind(id, renditionId, now),
+    db
+      .prepare(
+        `DELETE FROM generation_artifacts WHERE job_id IN (${jobs}) AND ${current} AND ?3 >= 0`,
+      )
+      .bind(id, renditionId, now),
+    db
+      .prepare(
+        `UPDATE generation_submissions SET status = 'rejected',
+       reason = 'withdrawn by the shared speech catalog admin', decided_at = ?3
+       WHERE job_id IN (${jobs}) AND status IN ('pending', 'accepted') AND ${current}`,
+      )
+      .bind(id, renditionId, now),
+    db
+      .prepare(
+        `UPDATE generation_leases SET state = 'released' WHERE job_id IN (${jobs})
+       AND state = 'open' AND ${current} AND ?3 >= 0`,
+      )
+      .bind(id, renditionId, now),
+    db
+      .prepare(
+        `UPDATE generation_jobs SET retry_epoch = retry_epoch + CASE WHEN status = 'open' THEN 1 ELSE 0 END,
+       status = 'open' WHERE id IN (${jobs}) AND ${current} AND ?3 >= 0`,
+      )
+      .bind(id, renditionId, now),
+  ];
+}
+
 async function entries(db: D1Database, ids: string[]) {
   const { results } = await db
     .prepare(
-      `SELECT clip.id, clip.attempts, clip.blocked_at, clip.lease_until,
+      `SELECT clip.id, clip.attempts, clip.blocked_at,
+            max(coalesce(clip.lease_until, 0), coalesce((
+              SELECT max(l.expires_at) FROM speech_generation_jobs sg
+              JOIN generation_leases l ON l.job_id = sg.job_id AND l.state = 'open'
+              WHERE sg.clip_id = clip.id
+            ), 0)) AS lease_until,
+            ${nativeSpeechBusy('clip.id', "CAST(unixepoch('subsec') * 1000 AS INTEGER)")} AS native_busy,
             ${HAS_REQUESTER} AS has_requester, clip.rendition_id,
             rendition.sha256, rendition.duration_ms, rendition.reviewed_at
        FROM speech_clips AS clip
@@ -119,7 +166,9 @@ function describeClip(clipId: string, entry?: Entry) {
     };
   }
   const exhausted =
-    entry.attempts >= ATTEMPTS && !(entry.lease_until && entry.lease_until > Date.now());
+    entry.attempts >= ATTEMPTS &&
+    !entry.native_busy &&
+    !(entry.lease_until && entry.lease_until > Date.now());
   return {
     clipId,
     state:
@@ -189,6 +238,7 @@ sharedSpeechRoutes.post('/apps/:appId/generation/speech/requests', async (c) => 
   ]);
   if (result?.results[0]?.count !== distinct.length)
     throw new HttpError(429, 'daily speech generation budget exceeded');
+  await syncSpeechGeneration(db);
   const ids = clips.map(({ id }) => id);
   const found = await entries(db, ids);
   return c.json({ clips: ids.map((id) => describeClip(id, found.get(id))) });
@@ -238,6 +288,7 @@ sharedSpeechRoutes.post('/generation/speech/claim', async (c) => {
        SELECT clip.id FROM speech_clips AS clip
        WHERE clip.profile_id = ?4 AND clip.rendition_id IS NULL AND clip.blocked_at IS NULL
          AND coalesce(clip.lease_until, 0) <= ?5 AND clip.attempts < ?6 AND ${HAS_REQUESTER}
+         AND NOT ${nativeSpeechBusy('clip.id', '?5')}
          AND NOT EXISTS (SELECT 1 FROM speech_clips WHERE leased_to = ?1 AND lease_until > ?5)
        ORDER BY clip.created_at, clip.id LIMIT 1
      ) RETURNING id, text`,
@@ -374,6 +425,7 @@ sharedSpeechRoutes.put('/generation/speech/:clipId/review', async (c) => {
       : (
           await db.batch([
             mark,
+            ...reopenNativeJobs(db, id, renditionId, now, current),
             db
               .prepare(
                 'UPDATE speech_clips SET rendition_id = NULL, blocked_at = ?, attempts = 0 WHERE id = ? AND rendition_id = ?',
@@ -388,20 +440,30 @@ sharedSpeechRoutes.put('/generation/speech/:clipId/review', async (c) => {
 sharedSpeechRoutes.post('/generation/speech/:clipId/reopen', async (c) => {
   await requireAdmin(c);
   const id = validId(c.req.param('clipId'));
-  const result = await c.env.DB.prepare(
-    `UPDATE speech_clips SET blocked_at = NULL, attempts = 0, lease_until = NULL,
+  const db = c.env.DB;
+  const now = Date.now();
+  const current = `EXISTS (SELECT 1 FROM speech_clips WHERE id = ?1 AND rendition_id IS NULL
+    AND coalesce(lease_until, 0) <= ?3 AND (blocked_at IS NOT NULL OR attempts >= ${ATTEMPTS})
+    AND ?2 IS NULL AND NOT ${nativeSpeechBusy('?1', '?3')})`;
+  const results = await db.batch([
+    ...reopenNativeJobs(db, id, null, now, current),
+    db
+      .prepare(
+        `UPDATE speech_clips SET blocked_at = NULL, attempts = 0, lease_until = NULL,
                              lease_hash = NULL, leased_to = NULL
-     WHERE id = ? AND rendition_id IS NULL AND coalesce(lease_until, 0) <= ?
-       AND (blocked_at IS NOT NULL OR attempts >= ?)`,
-  )
-    .bind(id, Date.now(), ATTEMPTS)
-    .run();
+       WHERE id = ?1 AND ${current}`,
+      )
+      .bind(id, null, now),
+  ]);
+  const result = results.at(-1)!;
   if (!result.meta.changes) throw new HttpError(409, 'speech clip is not eligible to reopen');
   return c.body(null, 204);
 });
 
 export async function pruneSpeechRenditions(env: Env, now = Date.now()) {
   if (!env.GENERATED) return;
+  await syncSpeechGeneration(env.DB);
+  await publishSpeechGeneration(env);
   // Leave a full day for a staged write to settle, well past the lease deadline.
   const { results } = await env.DB.prepare(
     `SELECT rendition.id, rendition.clip_id

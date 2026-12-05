@@ -131,6 +131,8 @@ export const APP_DATA_TABLES = [
   "app_deploy_limits",
   // Community generation (0053). Children first; artifact R2 objects become unreachable.
   "generation_events", // 0058 (#827)
+  "generation_activity", // 0065: includes account-linked generation diagnostics.
+  "speech_requests", // 0064: remove this app's catalog associations.
   "generation_leases",
   "generation_submissions",
   "generation_artifacts",

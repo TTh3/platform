@@ -2,6 +2,7 @@ package online.freeappstore.companion
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -11,8 +12,45 @@ import org.json.JSONObject
 /**
  * Community generation (#727, #731): this phone claims an app's open jobs, generates each one on the phone and uploads
  * the result against the job's lease. The server decides what is generated and verifies every upload; the phone only
- * ever generates the exact input it claimed, never text the user chooses, and never uploads twice for one job.
+ * ever generates the exact input it claimed, never text the user chooses, and never uploads twice for one issued lease.
  */
+/** App selection includes completed and unavailable work without changing opt-ins (#930). */
+data class GenerationAppAvailability(
+    val available: Int, val ready: Int, val eligible: Int,
+    val total: Int?, val unfinished: Int?, val blocked: Boolean,
+) {
+    val message: String get() = when {
+        blocked -> "Contributions are blocked for this account."
+        total == 0 -> "This app has not queued any jobs yet."
+        unfinished == 0 -> "All ${total ?: 0} jobs are complete."
+        eligible > 0 && available == 0 -> "Available jobs need a model this phone does not support."
+        available > 0 && ready == 0 -> "$available available jobs. Download their voice model to generate them."
+        available > 0 -> "$available available jobs"
+        unfinished != null -> "$unfinished unfinished jobs are unavailable to this account right now. Previous attempts, active leases or checking uploads can hold work."
+        else -> "No jobs are available to this account right now."
+    }
+    companion object {
+        fun parse(body: JSONObject, models: Set<ModelId>, installed: Set<ModelId>): Map<String, GenerationAppAvailability> {
+            val apps = body.getJSONArray("apps")
+            return (0 until apps.length()).associate { i ->
+                val app = apps.getJSONObject(i)
+                val sets = app.getJSONArray("sets")
+                val supported = (0 until sets.length()).map { sets.getJSONObject(it) }.filter { set ->
+                    val formats = set.optJSONArray("formats") ?: JSONArray()
+                    ModelId(set.optString("model"), set.optString("modelVersion")) in models &&
+                        (0 until formats.length()).any { formats.optString(it) == GenerationPolicy.CONTENT_TYPE }
+                }
+                val available = supported.sumOf { it.optInt("open").coerceAtLeast(0) }
+                val ready = supported.filter { ModelId(it.optString("model"), it.optString("modelVersion")) in installed }.sumOf { it.optInt("open").coerceAtLeast(0) }
+                val counts = app.optJSONObject("counts")
+                val id = app.getString("appId").also { require(Regex("^[a-z0-9][a-z0-9-]{0,62}$").matches(it)) }
+                id to GenerationAppAvailability(available, ready, counts?.optInt("eligible") ?: available,
+                    counts?.takeUnless { it.isNull("total") }?.optInt("total"), counts?.takeUnless { it.isNull("unfinished") }?.optInt("unfinished"), app.optBoolean("blocked"))
+            }
+        }
+    }
+}
+
 data class BacklogJob(val id: String, val appId: String, val key: String, val inputPreview: String,
                       val inputChars: Int, val model: String, val modelVersion: String)
 data class GenerationBacklog(val jobs: List<BacklogJob>, val hasMore: Boolean) {
@@ -90,10 +128,12 @@ data class Segment(val start: Int, val end: Int, val startMs: Long, val endMs: L
 /** Where the record lives: [LocalStore] on the phone, a list in tests. */
 interface ContributionLog {
     /**
-     * Whether this job was started on this phone and ended for good. Such a job is never generated or uploaded again; one
-     * that was only interrupted ([Contribution.retryable]) is, when the server offers it again (#841).
+     * Historical summary for older callers. A newly issued server lease uses [beginAttempt] rather than this summary
+     * to decide duplication, so reopened jobs and bounded server retries work across devices (#928).
      */
     fun handled(jobId: String): Boolean
+    /** A fresh server lease authorizes another attempt; old local verdicts do not veto it. */
+    fun beginAttempt(jobId: String, claimId: String): Boolean = true
     fun record(contribution: Contribution)
     fun updateStatus(jobId: String, status: String, reason: String, server: ServerVerdict? = null)
     /** Keeps the attempt record (#827), or the record so far while it runs (#835), with the job's row. */
@@ -182,6 +222,8 @@ class GenerationClient(private val api: FasApi, private val credential: () -> St
 
     /** Open jobs this phone could take now, by app (#820): discovery's counts for sets in [models] and `audio/mp4`. */
     fun openJobs(models: Set<ModelId>): Map<String, Int> = parseOpen(api.request("GET", "/generation/open", token()), models)
+    fun availability(models: Set<ModelId>, installed: Set<ModelId>): Map<String, GenerationAppAvailability> =
+        GenerationAppAvailability.parse(api.request("GET", "/generation/open?include=all", token()), models, installed)
     /** An accepted artifact's sentence timings from its public [metaUrl] (an API URL); empty for any other URL. */
     fun segments(metaUrl: String): List<Segment> {
         val path = metaUrl.removePrefix("${FasApi.ORIGIN}/v1").takeIf { it != metaUrl } ?: return emptyList()
@@ -380,13 +422,14 @@ class Contributor(
             }
         }
     }
+    private val seenClaims = HashSet<String>()
     private fun process(appId: String, job: GenerationJob, sentence: (Int, Int, Double) -> Unit, keepGoing: () -> Boolean): Boolean {
         fun row(status: String, reason: String = "", durationMs: Long? = null, bytes: Long? = null) =
             Contribution(job.id, appId, job.key, now(), status, reason, job.text.take(Contribution.PREVIEW), durationMs, bytes)
-        val handled = log.handled(job.id)
+        val claimId = MessageDigest.getInstance("SHA-256").digest(job.leaseToken.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (!seenClaims.add(claimId) || !log.beginAttempt(job.id, claimId)) return false
         val attempt = Attempt(job.id, probes, now)
-        GenerationPolicy.refusal(job, synth, handled, now())?.let { reason ->
-            if (handled) return false // already on the record: this attempt is not, and is not sent either
+        GenerationPolicy.refusal(job, synth, false, now())?.let { reason ->
             log.record(row("skipped", reason))
             finish(appId, job, attempt.end(AttemptReason.refusal(reason)))
             return false

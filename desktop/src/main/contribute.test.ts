@@ -128,7 +128,7 @@ describe('Contribute', () => {
   it('looks for work with the device credential, generates and uploads, then waits', async () => {
     const claims = [json({ job }), new Response(null, { status: 204 })];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === `${api}/generation/open`)
+      if (url === `${api}/generation/open?include=all`)
         return json({
           apps: [
             {
@@ -238,7 +238,7 @@ describe('Contribute', () => {
     expect(contribute.state.message).toMatch(/^No more work for now/);
     const calls = fetch.mock.calls.map(([url, init]) => [init?.method ?? 'GET', url]);
     expect(calls).toEqual([
-      ['GET', `${api}/generation/open`],
+      ['GET', `${api}/generation/open?include=all`],
       ['POST', `${api}/apps/books/generation/claim`],
       ['PUT', `${api}/apps/books/generation/jobs/j1/result`],
       ['POST', `${api}/apps/books/generation/events`],
@@ -334,7 +334,7 @@ describe('Contribute', () => {
 
   it('claims nothing when paused while it was still looking for work', async () => {
     const fetch = vi.fn(async (url: string) =>
-      url.endsWith('/generation/open')
+      url.endsWith('/generation/open?include=all')
         ? json({
             apps: [
               {
@@ -374,7 +374,7 @@ describe('Contribute', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.endsWith('/generation/open'))
+        if (url.endsWith('/generation/open?include=all'))
           return json({
             apps: [
               {
@@ -432,7 +432,7 @@ describe('Contribute', () => {
   it('takes sets only for the voice packages that are installed, and says which to download (#886)', async () => {
     const claimed: unknown[] = [];
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/generation/open'))
+      if (url.endsWith('/generation/open?include=all'))
         return json({
           apps: [
             {
@@ -519,7 +519,7 @@ describe('Contribute', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.endsWith('/generation/open'))
+        if (url.endsWith('/generation/open?include=all'))
           return json({
             apps: [
               {
@@ -582,7 +582,7 @@ describe('Contribute', () => {
       release = resolve;
     });
     const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
-      if (url.endsWith('/generation/open'))
+      if (url.endsWith('/generation/open?include=all'))
         return json({
           apps: [
             {
@@ -640,7 +640,7 @@ describe('Contribute', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
-        if (url.endsWith('/generation/open')) {
+        if (url.endsWith('/generation/open?include=all')) {
           sent.opens++;
           return json({
             apps: [
@@ -771,6 +771,86 @@ describe('Contribute', () => {
     expect(contribute.state.appsLoading).toBe(false);
     expect([sent.opens, sent.claims, sent.uploads]).toEqual([1, 0, 0]);
     expect(engine).not.toHaveBeenCalled();
+  });
+
+  it('keeps completed, unavailable and selected unregistered apps visible without opting them in', async () => {
+    const optedIn = ['dialogue', 'old-app'];
+    vi.stubGlobal('fetch', async () =>
+      json({
+        apps: [
+          {
+            appId: 'poetry',
+            oneliner: null,
+            sets: [{ ...kokoroSet('poems', { voice: 'af_heart' }, 'en'), open: 0 }],
+            counts: { total: 15, accepted: 15, unfinished: 0, eligible: 0 },
+          },
+          {
+            appId: 'dialogue',
+            oneliner: null,
+            sets: [{ ...kokoroSet('dialogues', { voice: 'zm_yunxi' }, 'zh'), open: 0 }],
+            counts: { total: 20, accepted: 17, unfinished: 3, eligible: 0 },
+          },
+        ],
+      }),
+    );
+    const { contribute } = setup({ optedIn: () => optedIn, mode: () => 'off' });
+    await contribute.refreshApps();
+    expect(contribute.state.apps).toEqual([
+      expect.objectContaining({
+        appId: 'poetry',
+        open: 0,
+        availability: 'All 15 jobs are complete.',
+      }),
+      expect.objectContaining({
+        appId: 'dialogue',
+        open: 0,
+        availability: expect.stringContaining('3 unfinished jobs'),
+      }),
+      expect.objectContaining({
+        appId: 'old-app',
+        open: 0,
+        availability: expect.stringContaining('No generation jobs'),
+      }),
+    ]);
+    expect(optedIn).toEqual(['dialogue', 'old-app']);
+  });
+
+  it('explains when the only available work belongs to disabled apps without claiming it', async () => {
+    const sent = serve([job]);
+    const { contribute } = setup({ optedIn: () => ['sayback'] });
+    contribute.wake();
+    await until(
+      () => contribute.state.message?.startsWith('Work is available for other apps.') === true,
+    );
+    expect(sent.claims).toBe(0);
+    contribute.stop();
+  });
+
+  it('stops the run on a native process crash before draining more jobs', async () => {
+    const sent = serve([job, { ...job, id: 'j2' }]);
+    let contribute: Contribute;
+    ({ contribute } = setup({
+      createRunner: () =>
+        new NativeRunner({
+          say: async () => {
+            contribute.modelFailed('the TTS process ended');
+            throw new Error('the TTS process ended');
+          },
+          encode: () => ({
+            write: () => {},
+            finish: async () => new Uint8Array(),
+            cancel: () => {},
+          }),
+          bitrate: 32_000,
+          dispose: () => {},
+        }),
+    }));
+    contribute.wake();
+    await until(() => history[0]?.outcome === 'failed' && contribute.state.status === 'idle');
+    expect(sent.claims).toBe(1);
+    expect(history[0]?.record.reason).toBe('model_error');
+    expect(contribute.state.message).toContain('the TTS process ended');
+    contribute.stop();
   });
 
   it('finishes a stalled discovery with a retryable error and recovers (#858)', async () => {

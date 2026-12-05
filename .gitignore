@@ -15,5 +15,5 @@ screencheck-out/
 test-results/
 .playwright-mcp/
 
-# xcodebuild -derivedDataPath used by ios/ and .github/workflows/ios.yml (#617)
-/build/ios/
+# Native archives, derived data and isolated release-source copies.
+/build/

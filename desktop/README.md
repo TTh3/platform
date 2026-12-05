@@ -274,6 +274,10 @@ the real `/v1/publish`), the CLI's sign-in in a temporary home and a local bare 
 `e2e/account.spec.ts` checks the header summary and the Account page against a stand-in `/native/me`, and that Sign
 out revokes the credential (`DELETE /v1/native/device`).
 
+The native speech call uses sherpa-onnx's configuration API, which handles an empty synthesis
+result safely. A word absent from the installed lexicon is reported as a failed attempt instead
+of crashing the utility process (#931). This does not add pronunciations to the model's lexicon.
+
 ## Build
 
 ```bash

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -49,7 +50,7 @@ internal fun contributionDetail(c: Contribution): String = listOfNotNull(c.reaso
 internal fun retryText(c: Contribution): String? = when {
     c.status != "skipped" && c.status != "failed" -> null
     Contribution.retryable(c.status, c.reason) -> "may be tried again"
-    else -> "not retried on this phone"
+    else -> "can retry if offered by the server"
 }
 
 /**
@@ -404,22 +405,35 @@ private fun Playback(c: Contribution, url: String, loadPlayback: suspend (Contri
 /** The apps (opted in, or with open jobs for this phone), the voice model, when it runs and the storage it uses. */
 @Composable
 private fun ContributeSettings(state: CompanionState, name: (String) -> String, actions: CompanionActions, back: () -> Unit) {
-    var open by remember { mutableStateOf<Map<String, Int>?>(null) }
+    var apps by remember { mutableStateOf<Map<String, GenerationAppAvailability>?>(null) }
+    var appsError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val refreshApps: suspend () -> Unit = {
+        loading = true
+        try { apps = actions.generationApps(); appsError = null }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { appsError = "Could not refresh generation apps. Try again." }
+        finally { loading = false }
+    }
     var storage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    LaunchedEffect(Unit) { open = actions.openJobs() }
+    LaunchedEffect(state.models) { refreshApps() }
     LaunchedEffect(state.model) { storage = actions.contributeStorage() }
     Column(Modifier.padding(horizontal = 24.dp).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         BackRow("Contribute", back)
         Text("Contribute settings", style = MaterialTheme.typography.headlineMedium)
         StatusMessages(state)
         Text("Apps", style = MaterialTheme.typography.titleLarge)
-        val ids = (state.contributeApps + open.orEmpty().filterValues { it > 0 }.keys).sortedBy(name)
+        Text("Apps stay listed when their jobs are complete or unavailable. Turn on an app with available jobs, then use Run now.", style = MaterialTheme.typography.bodySmall)
+        appsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(onClick = { scope.launch { refreshApps() } }, enabled = !loading) { Text(if (loading) "Looking…" else "Look again") }
+        val ids = (state.contributeApps + apps.orEmpty().keys).sortedBy(name)
         if (ids.isEmpty()) Text("No apps yet. Turn on Contribute on an app's page in the Store, or from an app that asks for help.")
         ids.forEach { id ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ContributeSwitch(id, name(id), state, actions.contribute, label = name(id))
-                    val detail = listOfNotNull(open?.let { openJobsText(it[id] ?: 0) }, state.contributedToday[id]?.let { "$it today" })
+                    val detail = listOfNotNull(apps?.let { it[id]?.message ?: "No generation jobs are currently registered for this app." }, state.contributedToday[id]?.let { "$it today" })
                     if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

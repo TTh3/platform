@@ -6,7 +6,7 @@ import { acceptSubmission } from '../lib/generation-publication.js';
 import { _resetJwksCache } from '../lib/github-oidc.js';
 import { nativeHash } from '../lib/native-companion.js';
 import { signSession } from '../lib/session.js';
-import { hasSqlite, sqliteD1 } from '../lib/sqlite-d1.testutil.js';
+import { hasSqlite, migration, sqliteD1 } from '../lib/sqlite-d1.testutil.js';
 import { APP_ORG_ID, DEPLOY_AUDIENCE } from './deploy.js';
 import { GENERATION_LIMITS, pruneGenerated, verifyPending } from './generation.js';
 
@@ -171,6 +171,33 @@ async function setup({ verify = true } = {}) {
 }
 
 describe.skipIf(!hasSqlite)('community generation jobs API', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('backfills durable retry state before old diagnostics are pruned (#928)', () => {
+    const { db } = sqliteD1({ before: '0067_generation_retry.sql' });
+    db.exec(`
+      INSERT INTO users (id, github_id, github_login, created_at) VALUES ('u2', 2, 'bob', 0);
+      INSERT INTO apps (id, owner_login, created_at) VALUES ('books', 'bob', 0);
+      INSERT INTO generation_sets
+        (id, app_id, kind, model, model_version, params, formats, max_bytes, replicas, created_by, created_at)
+        VALUES ('set', 'books', 'tts', 'kokoro', 'v1.0', '{}', '["audio/wav"]', 1000, 1, 'u2', 0);
+      INSERT INTO generation_jobs (id, set_id, app_id, key, input, status, created_at)
+        VALUES ('job', 'set', 'books', 'old', '{"text":"A."}', 'open', 0);
+      INSERT INTO generation_leases (job_id, user_id, app_id, token_hash, state, created_at, expires_at)
+        VALUES ('job', 'u2', 'books', 'old-hash', 'released', 100, 1000);
+      INSERT INTO generation_events (job_id, user_id, app_id, runner, reason, record, created_at)
+        VALUES ('job', 'u2', 'books', 'desktop', 'model_error', '{}', 200);
+    `);
+    db.exec(migration('0067_generation_retry.sql'));
+    db.exec('DELETE FROM generation_events');
+    expect(
+      db.prepare('SELECT attempt_count, end_reason, retry_after FROM generation_leases').get(),
+    ).toEqual({
+      attempt_count: 1,
+      end_reason: 'model_error',
+      retry_after: 200 + GENERATION_LIMITS.retryCooldownMs,
+    });
+  });
+
   it('only the owner creates sets and jobs; invalid sets are refused', async () => {
     const s = await setup();
     expect(
@@ -432,6 +459,162 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     expect(await report(second.leaseAttemptId)).toEqual({ recorded: 1 });
     const log = s.db.prepare('SELECT record FROM generation_events WHERE job_id = ?').get(first.id);
     expect(log).toEqual({ record: '{}' });
+  });
+
+  it('retries model failures across devices after cooldown, with a durable three-attempt bound (#928)', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const s = await setup();
+    const setId = await s.createSet();
+    await s.addJobs(setId, [{ key: 'recover', input: { text: 'A.' } }]);
+    const record = (job: { id: string; leaseAttemptId: string }) =>
+      s.request('/events', {
+        method: 'POST',
+        user: 'u2',
+        json: {
+          events: [
+            {
+              jobId: job.id,
+              leaseAttemptId: job.leaseAttemptId,
+              runner: 'desktop',
+              reason: 'model_error',
+            },
+          ],
+        },
+      });
+    let job = (await s.claim('u2', { runner: 'desktop-001' }))!;
+    const firstToken = job.leaseToken;
+    for (let n = 1; n <= GENERATION_LIMITS.retryAttempts; n++) {
+      expect((await record(job)).status).toBe(200);
+      // A fault does not steal an active lease on another device.
+      expect(await s.claim('u2', { runner: 'phone-001' })).toBeNull();
+      // The original runner releases it, but cannot drain jobs in a retry loop.
+      expect(await s.claim('u2', { runner: n === 1 ? 'desktop-001' : 'phone-001' })).toBeNull();
+      now += GENERATION_LIMITS.retryCooldownMs + 1;
+      if (n < GENERATION_LIMITS.retryAttempts)
+        job = (await s.claim('u2', { runner: 'phone-001' }))!;
+    }
+    expect(await s.claim('u2', { runner: 'phone-001' })).toBeNull();
+    s.db.exec('DELETE FROM generation_events; DELETE FROM generation_activity;');
+    expect(await s.claim('u2', { runner: 'phone-001' })).toBeNull();
+    expect(
+      s.db
+        .prepare('SELECT attempt_count, end_reason FROM generation_leases WHERE user_id = ?')
+        .get('u2'),
+    ).toEqual({ attempt_count: GENERATION_LIMITS.retryAttempts, end_reason: 'model_error' });
+    expect(
+      s.db.prepare("SELECT COUNT(*) n FROM generation_audit WHERE action = 'job.retry'").get(),
+    ).toEqual({ n: GENERATION_LIMITS.retryAttempts - 1 });
+    expect((await s.submit('u2', job.id, firstToken)).status).toBe(403);
+    // Only the owner can deliberately reset the exhausted version, after work is idle.
+    expect((await s.request(`/jobs/${job.id}/reopen`, { method: 'POST', user: 'u2' })).status).toBe(
+      403,
+    );
+    expect((await s.request(`/jobs/${job.id}/reopen`, { method: 'POST' })).status).toBe(200);
+    expect((await s.claim('u2', { runner: 'phone-001' }))?.id).toBe(job.id);
+    expect(
+      s.db
+        .prepare('SELECT attempt_count, retry_epoch FROM generation_leases WHERE user_id = ?')
+        .get('u2'),
+    ).toEqual({ attempt_count: 1, retry_epoch: 1 });
+  });
+
+  it('recovers historical released work without a report after its lease expires (#928)', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const s = await setup();
+    const setId = await s.createSet();
+    await s.addJobs(setId, [{ key: 'old-phone', input: { text: 'A.' } }]);
+    const first = (await s.claim('u2'))!;
+    expect(await s.claim('u2')).toBeNull();
+    now += GENERATION_LIMITS.leaseMs + 1;
+    expect((await s.claim('u2', { runner: 'updated-phone' }))?.id).toBe(first.id);
+    expect((await s.request(`/jobs/${first.id}/reopen`, { method: 'POST' })).status).toBe(409);
+    expect((await s.request('/jobs/does-not-exist/reopen', { method: 'POST' })).status).toBe(404);
+  });
+
+  it('resets owner retry budgets and records the audit atomically, without auditing refused resets (#928)', async () => {
+    const s = await setup();
+    const setId = await s.createSet();
+    await s.addJobs(setId, [{ key: 'audit', input: { text: 'A.' } }]);
+    const job = s.db.prepare('SELECT id FROM generation_jobs').get() as { id: string };
+    const reopen = (user = 'u1') => s.request(`/jobs/${job.id}/reopen`, { method: 'POST', user });
+    const epoch = () => s.db.prepare('SELECT retry_epoch FROM generation_jobs').get();
+    const audits = () =>
+      s.db.prepare("SELECT COUNT(*) n FROM generation_audit WHERE action = 'job.reopen'").get();
+    expect((await reopen('u2')).status).toBe(403);
+    expect(audits()).toEqual({ n: 0 });
+    s.db.exec(`CREATE TRIGGER fail_reopen_audit BEFORE INSERT ON generation_audit
+      WHEN NEW.action = 'job.reopen' BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await reopen()).status).toBe(500);
+    expect(epoch()).toEqual({ retry_epoch: 0 });
+    s.db.exec('DROP TRIGGER fail_reopen_audit');
+    expect((await reopen()).status).toBe(200);
+    expect(epoch()).toEqual({ retry_epoch: 1 });
+    expect(audits()).toEqual({ n: 1 });
+    await s.claim('u2');
+    expect((await reopen()).status).toBe(409);
+    expect(epoch()).toEqual({ retry_epoch: 1 });
+    expect(audits()).toEqual({ n: 1 });
+  });
+
+  it('retries rejected uploads without giving the same user a second live replica (#928)', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const s = await setup({ verify: false });
+    const setId = await s.createSet({ replicas: 2 });
+    await s.addJobs(setId, [{ key: 'rejected', input: { text: 'A.' } }]);
+    const first = (await s.claim('u2'))!;
+    const sub = await s.submissionId(await s.submit('u2', first.id, first.leaseToken));
+    await s.settled();
+    expect(await s.claim('u2', { runner: 'other-phone' })).toBeNull();
+    expect((await s.request(`/jobs/${first.id}/reopen`, { method: 'POST' })).status).toBe(409);
+    s.db
+      .prepare(
+        "UPDATE generation_submissions SET status = 'rejected', reason = 'audio is too short for the text', decided_at = ? WHERE id = ?",
+      )
+      .run(now, sub.submissionId);
+    expect(await s.claim('u2', { runner: 'other-phone' })).toBeNull();
+    now += GENERATION_LIMITS.retryCooldownMs + 1;
+    expect((await s.claim('u2', { runner: 'other-phone' }))?.id).toBe(first.id);
+    expect(
+      s.db.prepare('SELECT COUNT(*) n FROM generation_submissions WHERE user_id = ?').get('u2'),
+    ).toEqual({ n: 1 });
+    expect((await s.claim('u3'))?.id).toBe(first.id);
+  });
+
+  it('owner withdrawal starts a fresh version that the original contributor can generate (#928)', async () => {
+    const s = await setup({ verify: false });
+    const setId = await s.createSet();
+    await s.addJobs(setId, [{ key: 'withdrawn', input: { text: 'A.' } }]);
+    const first = (await s.claim('u2'))!;
+    const sub = await s.submissionId(await s.submit('u2', first.id, first.leaseToken));
+    await s.settled();
+    s.db
+      .prepare('UPDATE generation_submissions SET passed = 1, duration_ms = 1000 WHERE id = ?')
+      .run(sub.submissionId);
+    await acceptSubmission(s.env as never, sub.submissionId, 1000);
+    expect(await s.claim('u2')).toBeNull();
+    expect((await s.request(`/jobs/${first.id}/reopen`, { method: 'POST' })).status).toBe(409);
+    expect((await s.request(`/artifacts/${first.id}`, { method: 'DELETE' })).status).toBe(200);
+    const next = (await s.claim('u2', { runner: 'phone-001' }))!;
+    expect(next.id).toBe(first.id);
+    expect(next.leaseToken).not.toBe(first.leaseToken);
+    expect(
+      s.db
+        .prepare('SELECT attempt_count, retry_epoch FROM generation_leases WHERE user_id = ?')
+        .get('u2'),
+    ).toEqual({ attempt_count: 1, retry_epoch: 1 });
+    expect(
+      s.db
+        .prepare('SELECT status, reason FROM generation_submissions WHERE id = ?')
+        .get(sub.submissionId),
+    ).toEqual({ status: 'rejected', reason: 'withdrawn by the app owner' });
+    await s.request('/contributors/u2/block', { method: 'POST' });
+    expect(
+      (await s.request('/claim', { method: 'POST', user: 'u2', json: { models: [MODEL] } })).status,
+    ).toBe(403);
   });
 
   it("one open lease per runner: a user's devices keep theirs, up to 4 in all (#825)", async () => {

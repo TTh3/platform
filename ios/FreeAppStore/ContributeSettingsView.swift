@@ -48,7 +48,9 @@ struct ContributeSettingsView: View {
     /// The apps opted in, and those with open jobs this phone could take, by name.
     @ViewBuilder private var apps: some View {
         Text("Apps").font(.title3.bold())
-        let ids = model.contributeApps.union(model.openJobs.keys).sorted { catalogue.name($0).localizedStandardCompare(catalogue.name($1)) == .orderedAscending }
+        if let error = model.generationAppsError { Text(error).foregroundStyle(.red) }
+        Text("Apps stay listed when their jobs are complete or unavailable. Turn on an app with available jobs, then use Run now.").font(.footnote).foregroundStyle(.secondary)
+        let ids = model.contributeApps.union(model.generationApps.keys).sorted { catalogue.name($0).localizedStandardCompare(catalogue.name($1)) == .orderedAscending }
         if ids.isEmpty {
             Text("No apps yet. Turn on Contribute on an app's page in the Store, or from an app that asks for help.").foregroundStyle(.secondary)
         }
@@ -56,7 +58,8 @@ struct ContributeSettingsView: View {
             GroupBox {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(catalogue.name(id)).font(.headline)
-                    Text("\(model.openJobs[id] ?? 0) open jobs · \(model.contributedToday[id] ?? 0) today").font(.footnote).foregroundStyle(.secondary)
+                    Text(model.generationApps[id]?.message ?? "No generation jobs are currently registered for this app.").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(model.contributedToday[id] ?? 0) today").font(.footnote).foregroundStyle(.secondary)
                     ContributeToggle(appId: id, name: catalogue.name(id), model: model)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

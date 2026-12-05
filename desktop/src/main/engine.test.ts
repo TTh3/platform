@@ -81,6 +81,43 @@ describe('TtsProcess', () => {
     old.emitter.emit('exit', 0);
     expect((await speech).sampleRate).toBe(24_000);
   });
+
+  it('stops automatic process replacements after a native crash until the run closes', async () => {
+    const first = fakePort();
+    first.port.postMessage = () => {};
+    const next = fakePort();
+    let forks = 0;
+    const crashes: Error[] = [];
+    const tts = new TtsProcess(
+      () => (++forks === 1 ? first.port : next.port),
+      (error) => crashes.push(error),
+    );
+    const speech = tts.say('kokoro@v1.0', 'bookshop', 3, 1, false, 1);
+    first.emitter.emit('exit', 139);
+    await expect(speech).rejects.toThrow('the TTS process ended');
+    await expect(tts.say('kokoro@v1.0', 'hello', 3, 1, false, 1)).rejects.toThrow('next run');
+    expect(forks).toBe(1);
+    expect(crashes).toHaveLength(1);
+    tts.close();
+    expect((await tts.say('kokoro@v1.0', 'hello', 3, 1, false, 1)).samples).toHaveLength(1);
+    expect(forks).toBe(2);
+    tts.close();
+    expect(crashes).toHaveLength(1);
+  });
+
+  it('allows an explicit model installation retry after the installer process crashes', async () => {
+    const first = fakePort();
+    first.port.postMessage = () => {};
+    const next = fakePort();
+    const processes = [first, next];
+    const tts = new TtsProcess(() => processes.shift()!.port);
+    const install = tts.install('kokoro@v1.0', () => {});
+    first.emitter.emit('exit', 1);
+    await expect(install).rejects.toThrow('the TTS process ended');
+    await expect(tts.install('kokoro@v1.0', () => {})).resolves.toBeUndefined();
+    expect(next.sent).toEqual([{ type: 'install', pkg: 'kokoro@v1.0' }]);
+    tts.close();
+  });
 });
 
 describe('EncoderRelay', () => {

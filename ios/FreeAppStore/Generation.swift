@@ -1,13 +1,54 @@
 import Foundation
+import CryptoKit
 import os
 
 /// Community generation (#727, #733), ported from the Android companion's Generation.kt: this phone claims an app's open
 /// jobs, generates each one on the phone and uploads the result against the job's lease. The server decides what is
 /// generated and verifies every upload; the phone only ever generates the exact input it claimed, never text the user
-/// chooses, and never uploads twice for one job.
+/// chooses, and never uploads twice for one issued lease.
 struct ModelId: Equatable {
     let model: String
     let version: String
+}
+
+/// App selection includes completed and temporarily unavailable work (#930).
+struct GenerationAppAvailability {
+    let available: Int
+    let ready: Int
+    let eligible: Int
+    let total: Int?
+    let unfinished: Int?
+    let blocked: Bool
+
+    var message: String {
+        if blocked { return "Contributions are blocked for this account." }
+        if total == 0 { return "This app has not queued any jobs yet." }
+        if unfinished == 0 { return "All \(total ?? 0) jobs are complete." }
+        if eligible > 0 && available == 0 { return "Available jobs need a model this phone does not support." }
+        if available > 0 && ready == 0 { return "\(available) available jobs. Download their voice model to generate them." }
+        if available > 0 { return "\(available) available jobs" }
+        if let unfinished { return "\(unfinished) unfinished jobs are unavailable to this account right now. Previous attempts, active leases or checking uploads can hold work." }
+        return "No jobs are available to this account right now."
+    }
+
+    static func parse(_ body: [String: Any], models: [ModelId], installed: [ModelId]) throws -> [String: Self] {
+        guard let apps = body["apps"] as? [[String: Any]] else { throw CompanionError("The app list response was invalid.") }
+        var result: [String: Self] = [:]
+        for app in apps {
+            guard let id = app["appId"] as? String, FasApi.endpoint("/apps/\(id)/generation/claim") != nil,
+                  let sets = app["sets"] as? [[String: Any]] else { throw CompanionError("The app list response was invalid.") }
+            let supported = sets.filter { set in
+                (set["formats"] as? [String] ?? []).contains("audio/mp4") && models.contains { set["model"] as? String == $0.model && set["modelVersion"] as? String == $0.version }
+            }
+            let available = supported.reduce(0) { $0 + max(0, $1["open"] as? Int ?? 0) }
+            let ready = supported.filter { set in installed.contains { set["model"] as? String == $0.model && set["modelVersion"] as? String == $0.version } }
+                .reduce(0) { $0 + max(0, $1["open"] as? Int ?? 0) }
+            let counts = app["counts"] as? [String: Int]
+            result[id] = Self(available: available, ready: ready, eligible: counts?["eligible"] ?? available,
+                              total: counts?["total"], unfinished: counts?["unfinished"], blocked: app["blocked"] as? Bool ?? false)
+        }
+        return result
+    }
 }
 
 /// Read-only awaiting work, with bounded text previews (#861).
@@ -93,8 +134,10 @@ struct SubmissionReport: Equatable {
 
 /// Where the record lives: `LocalStore` on the phone, a dictionary in tests.
 protocol ContributionLog: AnyObject {
-    /// Whether this job was ever started on this phone. Such a job is never generated or uploaded again.
+    /// Historical summary for older callers; fresh server leases use beginAttempt instead (#928).
     func handled(_ jobId: String) -> Bool
+    /// Only the same issued lease is a duplicate; a fresh lease may retry an old job.
+    func beginAttempt(_ jobId: String, claimId: String) throws -> Bool
     func record(_ contribution: Contribution) throws
     /// The server's record (#824, #831), each nil to keep the one recorded: `submissionId`, `durationMs` (the audio's
     /// length as verification measured it), `input`, which only fills a row recorded without its text, and `report`.
@@ -105,6 +148,7 @@ protocol ContributionLog: AnyObject {
 }
 
 extension ContributionLog {
+    func beginAttempt(_ jobId: String, claimId: String) throws -> Bool { true }
     func updateStatus(_ jobId: String, status: String, reason: String) throws {
         try updateStatus(jobId, status: status, reason: reason, submissionId: nil, durationMs: nil, input: nil, report: nil)
     }
@@ -247,6 +291,10 @@ final class GenerationClient: @unchecked Sendable {
             }
         }
         return counts
+    }
+
+    func availability(models: [ModelId], installed: [ModelId]) async throws -> [String: GenerationAppAvailability] {
+        try GenerationAppAvailability.parse(await api.request("GET", "/generation/open?include=all", token: try token()), models: models, installed: installed)
     }
 
     /// The public URL of a job's accepted audio (no credential), or of its sentence timings with `meta`.
@@ -565,15 +613,17 @@ final class Contributor {
         return submitted
     }
 
+    private var seenClaims: Set<String> = []
     private func attempt(_ appId: String, _ job: GenerationJob, _ keepGoing: @escaping () -> Bool, optedIn: @escaping () -> Bool,
                          meter: AttemptMeter, file: URL) async throws -> Bool {
-        let handled = log.handled(job.id)
+        let claimId = SHA256.hash(data: Data(job.leaseToken.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard seenClaims.insert(claimId).inserted, try log.beginAttempt(job.id, claimId: claimId) else { meter.skip = true; return false }
         func row(_ status: String, _ reason: String = "") -> Contribution {
             Contribution(jobId: job.id, appId: appId, key: job.key, at: now(), status: status, reason: reason, input: job.text, setId: job.setId)
         }
         let synth = synths.first { $0.model == job.model }
-        if let reason = GenerationPolicy.refusal(job, synth: synth, handled: handled, now: now()) {
-            if handled { meter.skip = true } else { meter.reason = GenerationPolicy.endReason(reason); try log.record(row("skipped", reason)) }
+        if let reason = GenerationPolicy.refusal(job, synth: synth, handled: false, now: now()) {
+            meter.reason = GenerationPolicy.endReason(reason); try log.record(row("skipped", reason))
             return false
         }
         guard let synth else { return false } // refused above

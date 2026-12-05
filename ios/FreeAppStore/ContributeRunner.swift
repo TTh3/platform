@@ -194,6 +194,9 @@ final class ContributeRunner: ObservableObject {
     func backlog() async throws -> GenerationBacklog { try await client.backlog() }
 
     func openJobs() async throws -> [String: Int] { try await client.open(models: models.map(\.package.id)) }
+    func appAvailability() async throws -> [String: GenerationAppAvailability] {
+        try await client.availability(models: models.map(\.package.id), installed: models.filter(\.installed).map(\.package.id))
+    }
 
     /// The server's verdicts on this phone's contributions, for every app with a job on this phone's record, opted in or
     /// not (#820). A refresh only.

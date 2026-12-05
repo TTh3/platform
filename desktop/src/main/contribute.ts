@@ -156,6 +156,11 @@ interface Attempt {
   generatedAt: number | null;
 }
 
+interface DiscoveredApp extends GenerationOpenApp {
+  counts?: { total: number; accepted: number; unfinished: number; eligible: number };
+  blocked?: boolean;
+}
+
 export interface ContributeApp {
   appId: string;
   oneliner: string | null;
@@ -163,6 +168,8 @@ export interface ContributeApp {
   open: number;
   /** Why this computer can't run any of the app's sets, or null. */
   problem: string | null;
+  /** Explain absence of eligible work without hiding the app. */
+  availability?: string;
 }
 
 export interface ContributeState {
@@ -312,6 +319,11 @@ export class Contribute {
     this.discovery?.controller.abort();
   }
 
+  /** A native process crash ends this run before another app can claim work. */
+  modelFailed(reason: string): void {
+    this.controller?.abort(new KokoroError(reason, 'worker'));
+  }
+
   encoderFailed(reason: string): void {
     this.controller?.abort(new KokoroError(reason, 'encode'));
   }
@@ -365,8 +377,8 @@ export class Contribute {
     }
   }
 
-  private async fetchApps(token: string, signal: AbortSignal): Promise<GenerationOpenApp[]> {
-    const response = await fetch(`${this.origin}/v1/generation/open`, {
+  private async fetchApps(token: string, signal: AbortSignal): Promise<DiscoveredApp[]> {
+    const response = await fetch(`${this.origin}/v1/generation/open?include=all`, {
       signal,
       redirect: 'error',
       headers: {
@@ -376,7 +388,7 @@ export class Contribute {
     });
     if (response.status === 401) throw new Error('Not signed in.');
     if (!response.ok) throw new Error(`Looking for work failed (HTTP ${response.status}).`);
-    const body = (await response.json()) as { apps?: GenerationOpenApp[] };
+    const body = (await response.json()) as { apps?: DiscoveredApp[] };
     if (
       !Array.isArray(body.apps) ||
       body.apps.some((app) => !app || typeof app.appId !== 'string' || !Array.isArray(app.sets))
@@ -406,18 +418,48 @@ export class Contribute {
     const promise = this.fetchApps(token, controller.signal)
       .then((discovered) => {
         if (!current()) return null;
-        const apps = discovered.map((app) => {
+        const apps: ContributeApp[] = discovered.map((app) => {
           // Whether a package is downloaded is not a problem with the app: it can still be chosen
           const runnable = app.sets.filter((set) => !kokoroProblem(set));
+          const offered = app.sets.filter((set) => set.open > 0);
+          const unsupported = offered.length > 0 && !runnable.some((set) => set.open > 0);
           return {
             appId: app.appId,
             oneliner: app.oneliner,
             open: runnable.reduce((count, set) => count + set.open, 0),
-            problem: runnable.length
-              ? null
-              : (app.sets.map((set) => kokoroProblem(set))[0] ?? null),
+            problem: unsupported
+              ? (offered.map((set) => kokoroProblem(set)).find(Boolean) ?? null)
+              : runnable.length
+                ? null
+                : (app.sets.map((set) => kokoroProblem(set))[0] ?? null),
+            availability: app.blocked
+              ? 'Contributions are blocked for this account.'
+              : app.counts?.total === 0
+                ? 'This app has not queued any jobs yet.'
+                : app.counts?.unfinished === 0
+                  ? `All ${app.counts.accepted.toLocaleString()} jobs are complete.`
+                  : app.counts?.eligible === 0
+                    ? `${app.counts.unfinished.toLocaleString()} unfinished jobs are unavailable to this account right now. Previous attempts, active leases or checking uploads can hold work.`
+                    : runnable.some((set) => set.open > 0) &&
+                        !runnable.some(
+                          (set) =>
+                            set.open > 0 &&
+                            this.host.modelReady(voicePackage(set.model, set.modelVersion)!.id),
+                        )
+                      ? 'Download the voice model in Generation preferences to generate these jobs.'
+                      : undefined,
           };
         });
+        for (const appId of this.host.optedIn()) {
+          if (!apps.some((app) => app.appId === appId))
+            apps.push({
+              appId,
+              oneliner: null,
+              open: 0,
+              problem: null,
+              availability: 'No generation jobs are currently registered for this app.',
+            });
+        }
         this.set({ apps, appsError: null });
         return discovered;
       })
@@ -541,7 +583,8 @@ export class Contribute {
     const requestEpoch = this.epoch;
     const discovered = await this.refreshApps();
     if (!discovered || requestEpoch !== this.epoch || token !== this.host.token()) return;
-    const runnable = (app: GenerationOpenApp) => app.sets.filter((s) => !this.problem(s));
+    const runnable = (app: GenerationOpenApp) =>
+      app.sets.filter((s) => s.open > 0 && !this.problem(s));
     let engine: Engine;
     try {
       engine = await this.engine();
@@ -573,7 +616,11 @@ export class Contribute {
       const message = missing.size
         ? `Download the ${[...missing].join(' and ')} voice model${missing.size > 1 ? 's' : ''} to run the apps you chose.`
         : this.host.optedIn().length
-          ? 'No work for the apps you chose right now. FreeAppStore looks again every 15 minutes.'
+          ? discovered.some(
+              (app) => !this.host.optedIn().includes(app.appId) && runnable(app).length,
+            )
+            ? 'Work is available for other apps. Turn on an app with open jobs in Contribute to start.'
+            : 'No work for the apps you chose right now. See each app below for its status. FreeAppStore looks again every 15 minutes.'
           : 'Choose the apps to generate for.';
       return this.set({ status: 'idle', message });
     }

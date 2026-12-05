@@ -61,7 +61,7 @@ function serveApi(): Promise<Server> {
         url: 'freeappstore://native/pair?code=ABCDEFGHJKMNPQRS',
         expiresAt: Date.now() + 300_000,
       });
-    if (req.url === '/v1/generation/open') return send(200, { apps: [] });
+    if (req.url === '/v1/generation/open?include=all') return send(200, { apps: [] });
     send(404, { error: 'not found' });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));

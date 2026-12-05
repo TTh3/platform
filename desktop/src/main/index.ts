@@ -652,6 +652,7 @@ const tts = new TtsProcess(
         serviceName: 'FreeAppStore Contribute',
       },
     ) as unknown as TtsPort,
+  (error) => contribute.modelFailed(error.message),
 );
 const encoders = new EncoderRelay((message) => {
   const contents = engineWindowContents();

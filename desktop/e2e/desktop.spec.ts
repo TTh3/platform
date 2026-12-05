@@ -487,6 +487,7 @@ test('open_app opens a desktop window whose tools go over IPC, under the windowâ
     })),
   ).toEqual({ require: 'undefined', process: 'undefined', bridge: ['send', 'onMessage'] });
 
+  await home.getByTestId('profile-summary').click();
   await expect(home.getByText('Desktop window')).toBeVisible();
   await home.getByRole('button', { name: 'Activity' }).click();
   await expect(home.getByText('echo', { exact: false }).first()).toBeVisible();

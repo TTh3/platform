@@ -14,9 +14,10 @@ import org.json.JSONObject
  * never leave the phone. Version 4 adds `generation_jobs`, this phone's contribution record (#731); version 5 its input
  * preview, audio length and size and the accepted artifact's URLs, for the Activity detail (#820); version 6 its attempt
  * record (#827); version 7 its submission id and this phone's Good / Not good report (#831). A version 5 or 6 table also
- * has a `wer` column, no longer read or written (#831).
+ * has a `wer` column, no longer read or written (#831). Version 8 retains one-way lease fingerprints and prior attempt
+ * summaries so a new server-authorized attempt preserves history without replaying a consumed lease (#928).
  */
-class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-native.db", null, 7), ContributionLog {
+class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-native.db", null, 8), ContributionLog {
     private val prefs = context.getSharedPreferences("native-settings", Context.MODE_PRIVATE)
     /** The audio of this phone's latest attempts, for playback in Activity (#827); cleared with the record. */
     val kept = KeptAudio(java.io.File(context.filesDir, "generated"))
@@ -44,6 +45,8 @@ class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-
         db.execSQL("CREATE INDEX IF NOT EXISTS share_points_app_sent ON share_points(app_id, sent_at)")
         db.execSQL("CREATE TABLE IF NOT EXISTS generation_jobs(job_id TEXT PRIMARY KEY, app_id TEXT NOT NULL, job_key TEXT NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', ${(GENERATION_V5 + GENERATION_V6 + GENERATION_V7).joinToString()})")
         db.execSQL("CREATE INDEX IF NOT EXISTS generation_jobs_at ON generation_jobs(at)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS generation_claims(job_id TEXT NOT NULL, claim_id TEXT NOT NULL, PRIMARY KEY(job_id, claim_id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS generation_attempt_history AS SELECT * FROM generation_jobs WHERE 0")
     }
 
     /** Pause all. A change is recorded as `paused_all` / `resumed_all`; a forced stop goes through [stop]. */
@@ -210,7 +213,7 @@ class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-
     @Synchronized fun count(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM points", null).use { it.moveToFirst(); it.getInt(0) }
     /** Disconnect, or pairing a different account: everything. */
     @Synchronized fun clear() {
-        transaction { db -> listOf("points", "share_events", "share_points", "generation_jobs").forEach { db.delete(it, null, null) } }
+        transaction { db -> listOf("points", "share_events", "share_points", "generation_jobs", "generation_claims", "generation_attempt_history").forEach { db.delete(it, null, null) } }
         kept.clear()
         check(prefs.edit().clear().commit())
     }
@@ -358,6 +361,18 @@ class LocalStore(private val context: Context) : SQLiteOpenHelper(context, "fas-
     @Synchronized override fun handled(jobId: String): Boolean =
         readableDatabase.rawQuery("SELECT status, reason FROM generation_jobs WHERE job_id = ?", arrayOf(jobId))
             .use { it.moveToFirst() && !Contribution.retryable(it.getString(0), it.getString(1)) }
+    @Synchronized override fun beginAttempt(jobId: String, claimId: String): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val duplicate = db.rawQuery("SELECT 1 FROM generation_claims WHERE job_id = ? AND claim_id = ?", arrayOf(jobId, claimId)).use { it.moveToFirst() }
+            if (duplicate) return false
+            db.execSQL("INSERT INTO generation_attempt_history SELECT * FROM generation_jobs WHERE job_id = ?", arrayOf(jobId))
+            db.insertWithOnConflict("generation_claims", null, ContentValues().apply { put("job_id", jobId); put("claim_id", claimId) }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+            return true
+        } finally { db.endTransaction() }
+    }
     @Synchronized override fun record(contribution: Contribution) {
         writableDatabase.insertWithOnConflict("generation_jobs", null, ContentValues().apply {
             put("job_id", contribution.jobId); put("app_id", contribution.appId); put("job_key", contribution.key.take(200))

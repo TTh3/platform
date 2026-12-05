@@ -48,6 +48,8 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
     @Published private(set) var todayCounts: [String: Int] = [:]
     /// Open jobs this phone could take now, by app, from discovery; empty until loaded.
     @Published private(set) var openJobs: [String: Int] = [:]
+    @Published private(set) var generationApps: [String: GenerationAppAvailability] = [:]
+    @Published private(set) var generationAppsError: String?
     /// The mode and conditions (#830).
     @Published private(set) var prefs = ContributePrefs()
     /// Opens Contribute's Activity, from the overnight summary (#844).
@@ -244,7 +246,14 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
         return report
     }
     func loadOpenJobs() async {
-        if let counts = try? await contribute.openJobs() { openJobs = counts }
+        do {
+            let apps = try await contribute.appAvailability()
+            generationApps = apps
+            openJobs = apps.mapValues(\.available)
+            generationAppsError = nil
+        } catch {
+            generationAppsError = "Could not refresh generation apps. Pull down to try again. \(error.localizedDescription)"
+        }
     }
     func setPrefs(_ prefs: ContributePrefs) {
         if prefs.summary && !self.prefs.summary { contribute.askForSummaryPermission() }
