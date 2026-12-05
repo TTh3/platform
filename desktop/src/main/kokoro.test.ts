@@ -4,6 +4,7 @@ import { AudioQualityError } from './audio-quality.js';
 import {
   kokoroLanguage,
   kokoroProblem,
+  type Language,
   NativeRunner,
   sentences,
   speechLanguage,
@@ -137,8 +138,8 @@ describe('the catalogue’s other voice packages (#886)', () => {
   it('speaks a job with the package it names and that package’s speaker id', async () => {
     const calls: unknown[] = [];
     const native = new NativeRunner({
-      say: async (pkg, text, sid, _speed, mandarin) => {
-        calls.push([pkg, text, sid, mandarin]);
+      say: async (pkg, text, sid, _speed, language) => {
+        calls.push([pkg, text, sid, language]);
         return { samples: new Float32Array(44_100), sampleRate: 44_100, loadMs: 0 };
       },
       encode: () => ({ write: () => {}, finish: async () => new Uint8Array(4), cancel: () => {} }),
@@ -152,8 +153,8 @@ describe('the catalogue’s other voice packages (#886)', () => {
     });
     await native.generate({ ...job('你好。', 'zm_100', 'zh'), modelVersion: 'v1.1-zh' });
     expect(calls).toEqual([
-      ['melotts@zh_en', '你好。', 0, true],
-      ['kokoro@v1.1-zh', '你好。', 102, true],
+      ['melotts@zh_en', '你好。', 0, 'zh'],
+      ['kokoro@v1.1-zh', '你好。', 102, 'zh'],
     ]);
   });
 });
@@ -194,12 +195,12 @@ describe('NativeRunner', () => {
 
   /** Speaks `seconds` of samples a sentence; records what the encoder got. */
   function runner(seconds = 1, rest?: (ms: number) => number) {
-    const said: { text: string; mandarin: boolean }[] = [];
+    const said: { text: string; language: Language }[] = [];
     const written: number[] = [];
     const events: string[] = [];
     const native = new NativeRunner({
-      say: async (_pkg, text, _sid, _speed, mandarin) => {
-        said.push({ text, mandarin });
+      say: async (_pkg, text, _sid, _speed, language) => {
+        said.push({ text, language });
         return { samples: new Float32Array(24_000 * seconds), sampleRate: 24_000, loadMs: 0 };
       },
       encode: (rate) => {
@@ -224,8 +225,8 @@ describe('NativeRunner', () => {
       onProgress: (p) => progress.push(p.sentence),
     });
     expect(said).toEqual([
-      { text: '你好。', mandarin: true },
-      { text: '再见。', mandarin: true },
+      { text: '你好。', language: 'zh' },
+      { text: '再见。', language: 'zh' },
     ]);
     expect(written).toEqual([24_000, 9_600, 24_000]); // a sentence, 0.4 s, a sentence
     expect(result.meta.segments).toEqual([

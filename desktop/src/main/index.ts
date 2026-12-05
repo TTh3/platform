@@ -686,8 +686,8 @@ const contribute = new Contribute(
     },
     createRunner: (encoder, rest) =>
       new NativeRunner({
-        say: (pkg, text, sid, speed, mandarin) =>
-          tts.say(pkg, text, sid, speed, mandarin, cpuThreads(settings.contributeWhen.cpu)),
+        say: (pkg, text, sid, speed, language) =>
+          tts.say(pkg, text, sid, speed, language, cpuThreads(settings.contributeWhen.cpu)),
         encode: (rate) => encoders.start(rate),
         bitrate: encoder.bitrate ?? 32_000,
         dispose: () => tts.close(),

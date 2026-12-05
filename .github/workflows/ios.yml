@@ -13,6 +13,8 @@ on:
       - '!ios/release/README.md'
       - '!ios/Privacy/README.md'
       - '.github/workflows/ios.yml'
+      - 'scripts/prepare-english-lexicon.mjs'
+      - 'scripts/english-lexicon.test.mjs'
   pull_request:
     paths:
       - 'ios/**'
@@ -23,6 +25,8 @@ on:
       - '!ios/release/README.md'
       - '!ios/Privacy/README.md'
       - '.github/workflows/ios.yml'
+      - 'scripts/prepare-english-lexicon.mjs'
+      - 'scripts/english-lexicon.test.mjs'
   workflow_dispatch:
     inputs:
       testflight:
@@ -42,6 +46,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: '16' }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '22' }
+      - name: Prepare licensed English pronunciation resources
+        run: node scripts/prepare-english-lexicon.mjs ios/Vendor/EnglishLexicon
       # XcodeGen is pinned (not brew's latest): generator versions change the output, e.g. 2.47 adds
       # buildArchitectures to schemes. Bump this and regenerate locally with the same version together.
       - name: Project is in sync with project.yml
@@ -61,7 +69,13 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; ios=sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-",1)[1].split("-")]); print(next(x["udid"] for k in reversed(ios) for x in d[k] if x["name"].startswith("iPhone")))')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-      - name: Unit tests (simulator, ad-hoc signed)
+      - name: Fetch pinned real Kokoro test model
+        run: |
+          curl --retry 3 -fsSLo "$RUNNER_TEMP/kokoro-multi-lang-v1_0.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2
+          echo "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4  $RUNNER_TEMP/kokoro-multi-lang-v1_0.tar.bz2" | shasum -a 256 -c -
+      - name: Unit tests (simulator, ad-hoc signed, real Kokoro required)
+        env:
+          TEST_RUNNER_FAS_KOKORO_ARCHIVE: ${{ runner.temp }}/kokoro-multi-lang-v1_0.tar.bz2
         run: xcodebuild -project ios/FreeAppStore.xcodeproj -scheme FreeAppStore -destination 'id=${{ steps.sim.outputs.udid }}' -derivedDataPath build/ios test CODE_SIGN_IDENTITY=- CURRENT_PROJECT_VERSION=${{ github.run_number }} FAS_COMMIT="${GITHUB_SHA::7}" FAS_DEV_BUILD=NO
       - name: Device build (unsigned)
         run: xcodebuild -project ios/FreeAppStore.xcodeproj -scheme FreeAppStore -destination 'generic/platform=iOS' -derivedDataPath build/ios build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} FAS_COMMIT="${GITHUB_SHA::7}" FAS_DEV_BUILD=NO
@@ -72,7 +86,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: '22' }
-      - run: node --test ios/release/testflight.test.mjs
+      - run: node --test ios/release/testflight.test.mjs scripts/english-lexicon.test.mjs
       - run: python3 -m unittest discover -s ios/release -p '*_test.py'
       - run: bash -n ios/release/upload.sh && shellcheck ios/release/upload.sh
 
@@ -120,6 +134,8 @@ jobs:
           ASC_APP_ID: ${{ vars.ASC_APP_ID }}
           ASC_BETA_GROUP_ID: ${{ vars.ASC_BETA_GROUP_ID }}
         run: node ios/release/testflight.mjs preflight
+      - name: Prepare licensed English pronunciation resources
+        run: node scripts/prepare-english-lexicon.mjs ios/Vendor/EnglishLexicon
       - name: Archive, validate signing, export and upload
         env:
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
@@ -150,6 +166,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: latest-stable }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '22' }
+      - name: Prepare licensed English pronunciation resources
+        run: node scripts/prepare-english-lexicon.mjs ios/Vendor/EnglishLexicon
       - name: Archive without credentials
         run: |
           major=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)

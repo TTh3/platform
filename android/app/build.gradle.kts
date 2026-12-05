@@ -78,21 +78,17 @@ if (!sherpaOnnxAar.isFile || sha256(sherpaOnnxAar) != sherpaOnnxSha256) {
     check(part.renameTo(sherpaOnnxAar))
 }
 // #939: the model archive's historical dictionary omits common inflections and words
-// (parents, vegetables, bookshop). Bundle the official v2 English lexicon, pinned
+// (parents, vegetables, bookshop). Bundle the pinned BSD CMUdict supplement,
 // independently of the unchanged voice weights. Existing model installs need no download.
-val englishLexiconSha256 = "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a"
 val generatedTtsAssets = layout.buildDirectory.dir("generated/tts-assets").get().asFile
-val englishLexicon = File(generatedTtsAssets, "lexicon-en-us-$englishLexiconSha256.txt")
-val prepareEnglishLexicon = tasks.register("prepareEnglishLexicon") {
-    outputs.file(englishLexicon)
-    outputs.upToDateWhen { englishLexicon.isFile && sha256(englishLexicon) == englishLexiconSha256 }
-    doLast {
+val englishLexiconScript = rootProject.file("../scripts/prepare-english-lexicon.mjs")
+val prepareEnglishLexicon = tasks.register<Exec>("prepareEnglishLexicon") {
+    inputs.file(englishLexiconScript)
+    outputs.dir(generatedTtsAssets)
+    commandLine("node", englishLexiconScript.path, generatedTtsAssets.path)
+    doFirst {
+        generatedTtsAssets.deleteRecursively()
         generatedTtsAssets.mkdirs()
-        val part = File(englishLexicon.path + ".part")
-        URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt").toURL()
-            .openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
-        check(sha256(part) == englishLexiconSha256) { part.delete(); "The English pronunciation dictionary did not match its pinned SHA-256" }
-        check(part.renameTo(englishLexicon))
     }
 }
 android.sourceSets["main"].assets.srcDir(generatedTtsAssets)

@@ -46,7 +46,7 @@ describe('TtsProcess', () => {
       'http://x/m.tar.bz2',
     );
     expect(progress).toEqual([['download', 0.5]]);
-    const speech = await tts.say('kokoro@v1.0', '你好。', 47, 1, true, 2);
+    const speech = await tts.say('kokoro@v1.0', '你好。', 47, 1, 'zh', 2);
     expect([speech.sampleRate, speech.loadMs]).toEqual([24_000, 5]);
     expect(fake.sent).toEqual([
       { type: 'install', pkg: 'kokoro@v1.0', source: 'http://x/m.tar.bz2' },
@@ -57,14 +57,14 @@ describe('TtsProcess', () => {
         text: '你好。',
         sid: 47,
         speed: 1,
-        mandarin: true,
+        language: 'zh',
         threads: 2,
       },
     ]);
     expect(forks).toBe(1);
     // A request in flight fails when the process goes
     fake.port.postMessage = () => {};
-    const pending = tts.say('kokoro@v1.0', 'x', 0, 1, false, 1);
+    const pending = tts.say('kokoro@v1.0', 'x', 0, 1, 'en', 1);
     tts.close();
     await expect(pending).rejects.toThrow();
   });
@@ -75,9 +75,9 @@ describe('TtsProcess', () => {
     const replacement = fakePort();
     const processes = [old, replacement];
     const tts = new TtsProcess(() => processes.shift()!.port);
-    await tts.say('kokoro@v1.0', 'Hello.', 0, 1, false, 1);
+    await tts.say('kokoro@v1.0', 'Hello.', 0, 1, 'en', 1);
     tts.close();
-    const speech = tts.say('kokoro@v1.0', 'Again.', 0, 1, false, 1);
+    const speech = tts.say('kokoro@v1.0', 'Again.', 0, 1, 'en', 1);
     old.emitter.emit('exit', 0);
     expect((await speech).sampleRate).toBe(24_000);
   });
@@ -92,14 +92,14 @@ describe('TtsProcess', () => {
       () => (++forks === 1 ? first.port : next.port),
       (error) => crashes.push(error),
     );
-    const speech = tts.say('kokoro@v1.0', 'bookshop', 3, 1, false, 1);
+    const speech = tts.say('kokoro@v1.0', 'bookshop', 3, 1, 'en', 1);
     first.emitter.emit('exit', 139);
     await expect(speech).rejects.toThrow('the TTS process ended');
-    await expect(tts.say('kokoro@v1.0', 'hello', 3, 1, false, 1)).rejects.toThrow('next run');
+    await expect(tts.say('kokoro@v1.0', 'hello', 3, 1, 'en', 1)).rejects.toThrow('next run');
     expect(forks).toBe(1);
     expect(crashes).toHaveLength(1);
     tts.close();
-    expect((await tts.say('kokoro@v1.0', 'hello', 3, 1, false, 1)).samples).toHaveLength(1);
+    expect((await tts.say('kokoro@v1.0', 'hello', 3, 1, 'en', 1)).samples).toHaveLength(1);
     expect(forks).toBe(2);
     tts.close();
     expect(crashes).toHaveLength(1);

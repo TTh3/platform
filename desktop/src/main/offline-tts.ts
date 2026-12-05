@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Language } from './kokoro.js';
 import type { VoicePackage } from './voices.js';
 
 export interface OfflineTts {
@@ -42,7 +45,7 @@ export function speakOffline(tts: OfflineTts, text: string, sid: number, speed: 
 export function loadOfflineTts(
   pkg: VoicePackage,
   modelRoot: string,
-  mandarin: boolean,
+  language: Language,
   threads: number,
 ): OfflineTts {
   const sherpa = createRequire(import.meta.url)('sherpa-onnx-node') as {
@@ -64,12 +67,39 @@ export function loadOfflineTts(
             model: file('model.onnx'),
             voices: file('voices.bin'),
             tokens: file('tokens.txt'),
-            lexicon: [file('lexicon-us-en.txt'), file('lexicon-zh.txt')].join(','),
+            lexicon: offlineLexicons(pkg, modelRoot, language).join(','),
             dictDir: file('dict'),
           },
         };
   return new sherpa.OfflineTts({
     model: { ...model, numThreads: threads, provider: 'cpu' },
-    ruleFsts: mandarin ? pkg.rules.map(file).join(',') : '',
+    ruleFsts: language === 'zh' ? pkg.rules.map(file).join(',') : '',
   });
+}
+
+/** Pinned build resource; it supplements installed weights without another model download. */
+export const ENGLISH_LEXICON = 'lexicon-en-us-cmudict-74790861-kokoro-v1.txt';
+
+export function offlineLexicons(
+  pkg: VoicePackage,
+  modelRoot: string,
+  language: Language,
+  resources = speechResources(),
+): string[] {
+  const original = ['lexicon-us-en.txt', 'lexicon-zh.txt'].map((name) => join(modelRoot, name));
+  if (pkg.engine !== 'kokoro' || language !== 'en') return original;
+  const supplement = join(resources, ENGLISH_LEXICON);
+  if (!existsSync(supplement))
+    throw new Error(
+      'The bundled English pronunciation dictionary is missing. Reinstall or update FreeAppStore.',
+    );
+  // sherpa loads in order: original entries overwrite the supplement, preserving existing audio.
+  return [supplement, ...original];
+}
+
+function speechResources(): string {
+  const packaged = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  // In development Electron's resourcesPath belongs to Electron itself, not this app.
+  if (packaged && existsSync(join(packaged, ENGLISH_LEXICON))) return packaged;
+  return fileURLToPath(new URL('../../resources/', import.meta.url));
 }

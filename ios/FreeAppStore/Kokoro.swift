@@ -319,13 +319,14 @@ private final class Bz2Reader {
 }
 
 /// A voice package through sherpa-onnx's offline TTS C API (CPU): Kokoro, or MeloTTS as a VITS model. Loads the model on
-/// first use; `close` frees it. Mandarin gets its own engine with the Mandarin number and date rules (which would read
-/// digits in English text as Chinese), loaded in place of the other one when the language changes.
+/// first use; `close` frees it. Each language gets its own engine configuration: Mandarin has number/date rules,
+/// and English has the bundled pronunciation supplement (#941). Spanish retains the original lexicons.
 final class VoiceSynthesizer: Synthesizer {
     let model: ModelId
     private let files: VoiceModel
     private var tts: OpaquePointer?
-    private var mandarin = false
+    private var loadedLanguage: Language?
+    static let englishLexiconName = "lexicon-en-us-cmudict-74790861-kokoro-v1"
     /// sherpa-onnx threads, from the CPU setting (#830).
     private let threads: Int
 
@@ -339,7 +340,7 @@ final class VoiceSynthesizer: Synthesizer {
 
     func synthesize(_ text: String, params: [String: Any], language: Language, keepGoing: @escaping () -> Bool) throws -> Audio? {
         guard let (sid, speed) = files.params(params) else { return nil }
-        let tts = try load(mandarin: language == .mandarin)
+        let tts = try engine(language)
         var generation = SherpaOnnxGenerationConfig()
         generation.sid = sid
         generation.speed = speed
@@ -358,25 +359,41 @@ final class VoiceSynthesizer: Synthesizer {
         if callback.stopped { return nil }
         guard let audio else { throw CompanionError("The voice model could not narrate this text.") }
         let n = Int(audio.pointee.n)
+        if n <= 0 && text.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }) {
+            throw CompanionError("The voice model could not pronounce this text.")
+        }
         let samples = n > 0 ? Array(UnsafeBufferPointer(start: audio.pointee.samples, count: n)) : []
         return Audio(samples: samples, sampleRate: Int(audio.pointee.sample_rate))
     }
 
     func load(_ language: Language) throws -> Bool {
-        if tts != nil, mandarin == (language == .mandarin) { return false }
-        _ = try load(mandarin: language == .mandarin)
+        if tts != nil, loadedLanguage == language { return false }
+        _ = try engine(language)
         return true
     }
 
     func close() {
         if let tts { SherpaOnnxDestroyOfflineTts(tts) }
         tts = nil
+        loadedLanguage = nil
     }
 
     deinit { close() }
 
-    private func load(mandarin: Bool) throws -> OpaquePointer {
-        if let tts, self.mandarin == mandarin { return tts }
+    /// Later dictionaries override earlier entries in sherpa-onnx. Original model pronunciations keep priority.
+    static func lexicons(root: URL, language: Language) throws -> [String] {
+        var paths = ["lexicon-us-en.txt", "lexicon-zh.txt"].map { root.appendingPathComponent($0).path }
+        if language == .english {
+            guard let supplement = Bundle.main.url(forResource: englishLexiconName, withExtension: "txt", subdirectory: "EnglishLexicon") else {
+                throw CompanionError("The English pronunciation dictionary is missing. Update the app and try again.")
+            }
+            paths.insert(supplement.path, at: 0)
+        }
+        return paths
+    }
+
+    private func engine(_ language: Language) throws -> OpaquePointer {
+        if let tts, loadedLanguage == language { return tts }
         close()
         let root = files.root
         // The C strings live until the engine is created, which copies them.
@@ -392,7 +409,7 @@ final class VoiceSynthesizer: Synthesizer {
             config.model.kokoro.tokens = c(file("tokens.txt"))
             // No data_dir: sherpa-onnx 2.x ignores espeak-ng-data and phonemizes through the lexicons; Mandarin is looked up
             // in lexicon-zh character by character, longest phrase first (`lang` and the jieba `dict_dir` are ignored too).
-            config.model.kokoro.lexicon = c(["lexicon-us-en.txt", "lexicon-zh.txt"].map(file).joined(separator: ","))
+            config.model.kokoro.lexicon = c(try Self.lexicons(root: root, language: language).joined(separator: ","))
             config.model.kokoro.length_scale = 1
         case .melo:
             // A VITS model with one lexicon for Mandarin and English, at sherpa-onnx's own settings for it.
@@ -407,10 +424,10 @@ final class VoiceSynthesizer: Synthesizer {
         config.model.provider = c("cpu")
         config.max_num_sentences = 1
         config.silence_scale = 0.2
-        if mandarin { config.rule_fsts = c(files.package.rules.map(file).joined(separator: ",")) }
+        if language == .mandarin { config.rule_fsts = c(files.package.rules.map(file).joined(separator: ",")) }
         guard let created = SherpaOnnxCreateOfflineTts(&config) else { throw CompanionError("The voice model could not be loaded. Delete it and download it again.") }
         tts = created
-        self.mandarin = mandarin
+        loadedLanguage = language
         return created
     }
 

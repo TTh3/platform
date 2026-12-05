@@ -27,7 +27,7 @@ async function run() {
   const sid = pkg.voices.indexOf('zm_yunxi');
   if (sid < 0) throw new Error('The installed model package has no zm_yunxi voice.');
   execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-  const tts = loadOfflineTts(pkg, modelRoot, true, 2);
+  const tts = loadOfflineTts(pkg, modelRoot, 'zh', 2);
 
   const request = async (path, { headers, ...init }) => {
     const response = await fetch(new URL(`/v1/generation/speech${path}`, api), {

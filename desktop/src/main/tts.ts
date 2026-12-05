@@ -3,11 +3,12 @@
 // do (android `KokoroSynthesizer`) and installs the model package (`model.ts`). The main process
 // ends it after each run, which frees the model's memory.
 //
-// main → tts: { type: 'install', pkg, source? } | { type: 'say', id, pkg, text, sid, speed, mandarin, threads }
+// main → tts: { type: 'install', pkg, source? } | { type: 'say', id, pkg, text, sid, speed, language, threads }
 // tts → main: { type: 'progress', stage, fraction } | { type: 'installed' }
 //           | { type: 'said', id, samples, sampleRate, loadMs } | { type: 'error', id?, message }
 
 import { join } from 'node:path';
+import type { Language } from './kokoro.js';
 import { installModel } from './model.js';
 import { loadOfflineTts, type OfflineTts, speakOffline } from './offline-tts.js';
 import { packageById, type VoicePackage } from './voices.js';
@@ -22,7 +23,7 @@ export type TtsRequest =
       text: string;
       sid: number;
       speed: number;
-      mandarin: boolean;
+      language: Language;
       /** sherpa-onnx threads: Contribute's CPU setting (#830). */
       threads: number;
     };
@@ -31,8 +32,8 @@ export type TtsRequest =
 const userData = process.argv[2]!;
 const packageDir = (pkg: VoicePackage) => join(userData, pkg.dir);
 const port = process.parentPort;
-/** The loaded engine: its package, whether it is the Mandarin one, and its threads. */
-let engine: { pkg: string; mandarin: boolean; threads: number; tts: OfflineTts } | null = null;
+/** The loaded engine: its package, language and threads (English and Spanish use different lexicons). */
+let engine: { pkg: string; language: Language; threads: number; tts: OfflineTts } | null = null;
 
 port.on('message', async ({ data }: { data: TtsRequest }) => {
   if (data.type === 'install') {
@@ -54,7 +55,7 @@ port.on('message', async ({ data }: { data: TtsRequest }) => {
     let loadMs = 0;
     if (
       engine?.pkg !== data.pkg ||
-      engine.mandarin !== data.mandarin ||
+      engine.language !== data.language ||
       engine.threads !== data.threads
     ) {
       engine = null; // one engine at a time
@@ -62,9 +63,9 @@ port.on('message', async ({ data }: { data: TtsRequest }) => {
       const pkg = packageById(data.pkg);
       engine = {
         pkg: data.pkg,
-        mandarin: data.mandarin,
+        language: data.language,
         threads: data.threads,
-        tts: loadOfflineTts(pkg, join(packageDir(pkg), pkg.root), data.mandarin, data.threads),
+        tts: loadOfflineTts(pkg, join(packageDir(pkg), pkg.root), data.language, data.threads),
       };
       loadMs = Date.now() - t;
     }

@@ -1,5 +1,5 @@
 import { AudioQualityError } from './audio-quality.js';
-import type { Encoding, Speech } from './kokoro.js';
+import type { Encoding, Language, Speech } from './kokoro.js';
 import type { InstallProgress } from './model.js';
 import type { TtsRequest } from './tts.js';
 
@@ -98,7 +98,7 @@ export class TtsProcess {
     text: string,
     sid: number,
     speed: number,
-    mandarin: boolean,
+    language: Language,
     threads: number,
   ): Promise<Speech> {
     const id = ++this.ids;
@@ -106,7 +106,7 @@ export class TtsProcess {
       const port = this.started();
       this.pending.set(id, { resolve, reject });
       try {
-        port.postMessage({ type: 'say', id, pkg, text, sid, speed, mandarin, threads });
+        port.postMessage({ type: 'say', id, pkg, text, sid, speed, language, threads });
       } catch (error) {
         this.pending.delete(id);
         reject(error);

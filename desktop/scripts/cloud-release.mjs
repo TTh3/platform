@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -280,6 +281,17 @@ function verifyMac(state, arch, directory, source) {
         sha(asar.extractFile(asarPath, `dist/${path}`))
       )
         throw new Error(`Packaged dist differs from rebuilt source: ${path}`);
+    }
+    // Native dictionaries live outside asar: bind their bytes and attribution to the rebuild.
+    const resources = join(source, 'desktop/resources');
+    if (existsSync(resources)) {
+      for (const path of filesUnder(resources)) {
+        if (
+          sha(readFileSync(join(resources, path))) !==
+          sha(readFileSync(join(app, 'Contents/Resources', path)))
+        )
+          throw new Error(`Packaged speech resource differs from rebuilt source: ${path}`);
+      }
     }
     save(join(directory, `mac-${arch}-verification.json`), {
       ...state,

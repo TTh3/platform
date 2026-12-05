@@ -1,1 +1,4 @@
 release/
+resources/lexicon-en-us-*.txt
+resources/english-lexicon-NOTICE.txt
+resources/LICENSE-cmudict.txt

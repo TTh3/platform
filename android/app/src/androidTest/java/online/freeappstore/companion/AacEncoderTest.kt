@@ -47,7 +47,10 @@ class AacEncoderTest {
                     assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, format.getString(MediaFormat.KEY_MIME))
                     assertEquals(24_000, format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                     assertEquals(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
-                    assertEquals(file.name, milliseconds.toDouble(), format.getLong(MediaFormat.KEY_DURATION) / 1000.0, 100.0)
+                    // MediaExtractor omits KEY_DURATION on some sub-100 ms clips;
+                    // CI also parses the actual MP4 movie duration on the backend.
+                    if (format.containsKey(MediaFormat.KEY_DURATION))
+                        assertEquals(file.name, milliseconds.toDouble(), format.getLong(MediaFormat.KEY_DURATION) / 1000.0, 100.0)
                     extractor.selectTrack(0)
                     assertTrue("${file.name}: no AAC samples", extractor.sampleSize > 0)
                 } finally { extractor.release() }

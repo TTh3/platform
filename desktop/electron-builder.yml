@@ -13,6 +13,13 @@ files:
   - "!**/node_modules/sherpa-onnx-*-!(${arch})/**"
 # The stdio MCP entry (#815) runs as a plain file in node mode (ELECTRON_RUN_AS_NODE), outside the archive.
 # sherpa-onnx's addon and the libraries it loads (onnxruntime) must be real files too.
+extraResources:
+  - from: resources
+    to: .
+    filter:
+      - "lexicon-en-us-*.txt"
+      - "english-lexicon-NOTICE.txt"
+      - "LICENSE-cmudict.txt"
 asarUnpack:
   - dist/stdio/**
   - "**/node_modules/sherpa-onnx-*/**"

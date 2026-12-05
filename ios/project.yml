@@ -12,7 +12,11 @@ targets:
   FreeAppStore:
     type: application
     platform: iOS
-    sources: [FreeAppStore]
+    sources:
+      - FreeAppStore
+      - path: Vendor/EnglishLexicon
+        type: folder
+        buildPhase: resources
     dependencies:
       # Contribute (#733): Kokoro through sherpa-onnx, fetched by the scheme's build pre-action; libbz2 unpacks the model.
       - framework: Vendor/SherpaOnnxC.xcframework

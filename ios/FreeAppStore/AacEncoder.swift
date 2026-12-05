@@ -8,6 +8,7 @@ import Foundation
 final class AacEncoder: AudioSink {
     static let bitRate: UInt32 = 32_000
     private var file: ExtAudioFileRef?
+    private var frames = 0
 
     init(url: URL, sampleRate: Int) throws {
         var aac = AudioStreamBasicDescription(
@@ -44,12 +45,14 @@ final class AacEncoder: AudioSink {
             }
             try Self.check(status)
             offset += count
+            frames += count
         }
     }
 
     /// Flushes the encoder and writes the MP4 index.
     func finish() throws {
         guard let file else { throw CompanionError("The audio encoder is closed.") }
+        guard frames > 0 else { close(); throw CompanionError("The voice model produced no speech.") }
         self.file = nil
         try Self.check(ExtAudioFileDispose(file))
     }

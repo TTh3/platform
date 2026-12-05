@@ -21,13 +21,17 @@ class KokoroEnglishTest {
         // Tie this regression to the original failure: every rejected word is absent from the archive.
         val oldWords = File(model.root, "lexicon-us-en.txt").useLines { lines -> lines.map { it.substringBefore(' ').lowercase() }.toSet() }
         for (text in texts.take(6)) assertFalse(text, oldWords.contains(text.lowercase()))
+        VoiceSynthesizer(model, threads = 2).use { legacy ->
+            val failure = runCatching { legacy.synthesize("Bookshop", JSONObject().put("voice", "af_heart"), Language.ENGLISH) { true } }.exceptionOrNull()
+            assertTrue("The archive alone reproduces missing-word synthesis", failure is IllegalStateException)
+        }
         val jobs = ArrayDeque<JSONObject>()
         texts.forEachIndexed { index, text ->
             jobs += JSONObject().put("id", "word-$index").put("setId", "s").put("key", "word-$index")
                 .put("input", JSONObject().put("text", text)).put("model", "kokoro").put("modelVersion", "v1.0")
                 .put("params", JSONObject().put("voice", "af_heart")).put("language", "en")
                 .put("formats", JSONArray().put("audio/mp4")).put("maxBytes", 1_000_000)
-                .put("leaseToken", "test-only").put("leaseExpiresAt", System.currentTimeMillis() + 15 * 60_000)
+                .put("leaseToken", "test-only-$index").put("leaseExpiresAt", System.currentTimeMillis() + 15 * 60_000)
         }
         val uploaded = mutableListOf<String>()
         val manifest = JSONArray()

@@ -1,7 +1,7 @@
 {
   "name": "freeappstore-desktop",
   "productName": "FreeAppStore",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "description": "Your favourite free web apps in their own windows, with optional local AI connections and community narration.",
   "license": "MIT",
@@ -9,7 +9,7 @@
   "main": "dist/main/index.js",
   "packageManager": "pnpm@10.30.3",
   "scripts": {
-    "build": "tsc -p tsconfig.main.json && vite build && node scripts/build-info.mjs",
+    "build": "node ../scripts/prepare-english-lexicon.mjs resources && tsc -p tsconfig.main.json && vite build && node scripts/build-info.mjs",
     "dev": "pnpm build && electron .",
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc --noEmit",

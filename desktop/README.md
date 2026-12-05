@@ -276,7 +276,12 @@ out revokes the credential (`DELETE /v1/native/device`).
 
 The native speech call uses sherpa-onnx's configuration API, which handles an empty synthesis
 result safely. A word absent from the installed lexicon is reported as a failed attempt instead
-of crashing the utility process (#931). This does not add pronunciations to the model's lexicon.
+of crashing the utility process (#931). English also uses a bundled, SHA-256 pinned supplemental
+pronunciation dictionary (#940). It loads before the model's original dictionaries so original
+pronunciations win; Mandarin and Spanish keep their original dictionary configuration. Already
+installed weights remain usable without a new model download or a runtime dictionary fetch.
+The Desktop Actions workflow runs real Kokoro inference for the six reported missing words,
+case/punctuation variants, existing vocabulary, and recovery after a genuine unknown word.
 
 ## Build
 

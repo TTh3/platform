@@ -134,7 +134,7 @@ class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int =
 
 /** Copy the pinned, app-bundled dictionary for sherpa's file-based API; no extra network request. */
 internal fun englishPronunciationLexicon(context: Context): File {
-    val name = "lexicon-en-us-8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a.txt"
+    val name = "lexicon-en-us-cmudict-74790861-kokoro-v1.txt"
     val file = File(context.noBackupFilesDir, name)
     if (!file.isFile) {
         val part = File(file.path + ".part")

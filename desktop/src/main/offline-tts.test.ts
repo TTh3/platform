@@ -1,5 +1,35 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type OfflineTts, speakOffline } from './offline-tts.js';
+import { ENGLISH_LEXICON, type OfflineTts, offlineLexicons, speakOffline } from './offline-tts.js';
+
+import { packageById } from './voices.js';
+
+describe('English dictionary configuration (#940)', () => {
+  it('supplements English while original entries win and Spanish/Mandarin stay unchanged', () => {
+    const resources = mkdtempSync(join(tmpdir(), 'fas-lexicon-'));
+    try {
+      writeFileSync(join(resources, ENGLISH_LEXICON), 'fixture');
+      const pkg = packageById('kokoro@v1.0');
+      const original = [
+        join('installed', 'lexicon-us-en.txt'),
+        join('installed', 'lexicon-zh.txt'),
+      ];
+      expect(offlineLexicons(pkg, 'installed', 'en', resources)).toEqual([
+        join(resources, ENGLISH_LEXICON),
+        ...original,
+      ]);
+      for (const language of ['es', 'zh'] as const)
+        expect(offlineLexicons(pkg, 'installed', language, resources)).toEqual(original);
+      expect(() => offlineLexicons(pkg, 'installed', 'en', join(resources, 'missing'))).toThrow(
+        'dictionary is missing',
+      );
+    } finally {
+      rmSync(resources, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('safe native synthesis (#931)', () => {
   it('uses the null-checked configuration API with the requested voice and speed', () => {

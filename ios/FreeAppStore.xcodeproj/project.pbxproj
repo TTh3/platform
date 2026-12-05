@@ -10,6 +10,7 @@
 		0427E320E3C07E333CAA930F /* SecureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CAACE10399C9DE04E2F5B4A /* SecureStore.swift */; };
 		1252122DC7D5D7BD8B32791F /* InstallGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5572D2C658E774DA06812E /* InstallGuideTests.swift */; };
 		16E8969429BB19B8BB3605F2 /* SharingDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19650849963AF9B21298AD45 /* SharingDashboardView.swift */; };
+		1E1C46B419C8D2740FB0C08E /* EnglishLexicon in Resources */ = {isa = PBXBuildFile; fileRef = 9183DD18EA219E14D9327C12 /* EnglishLexicon */; };
 		20878833206840E00B89780E /* SharingMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D077F1DACB3618876A49BD88 /* SharingMapView.swift */; };
 		23F27F1E99D351731FB7DCA3 /* FreeAppStoreApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF779FB8F919D8E2133DAD6 /* FreeAppStoreApp.swift */; };
 		286977505BFB5BBCEC71E1B1 /* ContributeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70B69B7936740D00DF16CA75 /* ContributeView.swift */; };
@@ -132,6 +133,7 @@
 		8A07EB69701D7012FBF98FB4 /* InstallGuideSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallGuideSheet.swift; sourceTree = "<group>"; };
 		8A1F4F404A494EC2442E811E /* CatalogueStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueStoreTests.swift; sourceTree = "<group>"; };
 		8F6F5AD21C752D96A0E3906C /* PlacesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesView.swift; sourceTree = "<group>"; };
+		9183DD18EA219E14D9327C12 /* EnglishLexicon */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EnglishLexicon; path = Vendor/EnglishLexicon; sourceTree = SOURCE_ROOT; };
 		94ADA07DC53DFB421A85B2F0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		9CAACE10399C9DE04E2F5B4A /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStore.swift; sourceTree = "<group>"; };
 		A2970526770B61CB1A5A5E4E /* ContributeActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContributeActivityView.swift; sourceTree = "<group>"; };
@@ -254,12 +256,21 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
+		5B40990534ACA2C63F28F147 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				9183DD18EA219E14D9327C12 /* EnglishLexicon */,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
 		60365A4BCE8C4019637406E7 = {
 			isa = PBXGroup;
 			children = (
 				415B40C13D956C80A52673FA /* Config */,
 				32C2C2AAD80626E653A30D8A /* FreeAppStore */,
 				1693A2C89A16480FE3F444A9 /* FreeAppStoreTests */,
+				5B40990534ACA2C63F28F147 /* Vendor */,
 				7957D7F0F2C020D675760984 /* Frameworks */,
 				D7A8612C7982C15107959687 /* Products */,
 			);
@@ -368,6 +379,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2ECEBA724960FFC170481BDF /* Assets.xcassets in Resources */,
+				1E1C46B419C8D2740FB0C08E /* EnglishLexicon in Resources */,
 				E01D50A94E7E1136E7F818A5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

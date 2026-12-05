@@ -759,6 +759,19 @@ final class ContributeTests: XCTestCase {
         XCTAssertEqual(row.bytes, Int64(upload.file.count))
     }
 
+    func testEmptySpeechIsFailedBeforePaddingEncodingOrUpload() async throws {
+        for (index, input) in ["bookshop", "* * *", "One. bookshop"].enumerated() {
+            let id = "empty-\(index)"
+            server.jobs = [job(id, text: input)]
+            synth.say = { text, _ in Audio(samples: text == "One." ? [1] : [], sampleRate: 24_000) }
+            let submitted = try await contributor().run(["books"], keepGoing: { true })
+            XCTAssertEqual(submitted, 0, input)
+            XCTAssertEqual(log.rows[id]?.status, "failed", input)
+            XCTAssertTrue(server.uploads.isEmpty, input)
+            XCTAssertFalse(sinks.contains(where: \.finished), "empty words must not become padded silent audio")
+        }
+    }
+
     func testMetaOverTheServerLimitIsNotSubmitted() async throws {
         server.jobs = [job("j1", text: String(repeating: "Go. ", count: 4_000).trimmingCharacters(in: .whitespaces), maxBytes: Int64.max)]
         synth.say = { _, _ in Audio(samples: [0], sampleRate: 10) } // 10 Hz keeps the audio small; 4,000 segments are about 100 KB of JSON
@@ -1336,6 +1349,36 @@ final class ContributeTests: XCTestCase {
 
     // MARK: Encoder and the real model
 
+    func testEncoderRefusesEmptyPcm() throws {
+        let encoder = try AacEncoder(url: dir.appendingPathComponent("empty.m4a"), sampleRate: 24_000)
+        try encoder.write([])
+        XCTAssertThrowsError(try encoder.finish())
+        encoder.close()
+    }
+
+    func testEnglishSupplementIsBundledAndOtherLanguagesKeepOriginalLexicons() throws {
+        let root = dir.appendingPathComponent("existing-model")
+        let original = ["lexicon-us-en.txt", "lexicon-zh.txt"].map { root.appendingPathComponent($0).path }
+        XCTAssertEqual(try VoiceSynthesizer.lexicons(root: root, language: .mandarin), original)
+        XCTAssertEqual(try VoiceSynthesizer.lexicons(root: root, language: .spanish), original)
+        let english = try VoiceSynthesizer.lexicons(root: root, language: .english)
+        XCTAssertEqual(Array(english.dropFirst()), original)
+        let data = try Data(contentsOf: URL(fileURLWithPath: XCTUnwrap(english.first)))
+        XCTAssertGreaterThan(data.count, 1_000_000)
+        let lexicon = String(decoding: data, as: UTF8.self)
+        for word in ["bookshop", "atm", "chopsticks", "vegetables", "parents", "congratulations"] {
+            XCTAssertTrue(lexicon.contains("\n\(word) || "), word)
+        }
+        let resources = URL(fileURLWithPath: try XCTUnwrap(english.first)).deletingLastPathComponent()
+        let notice = try String(contentsOf: resources.appendingPathComponent("english-lexicon-NOTICE.txt"), encoding: .utf8)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        XCTAssertTrue(notice.contains("Output SHA-256: \(digest)"))
+        XCTAssertTrue(notice.contains("74790861f652b15e4ac49015a90074ad62a27690"))
+        let license = try Data(contentsOf: resources.appendingPathComponent("LICENSE-cmudict.txt"))
+        XCTAssertEqual(SHA256.hash(data: license).map { String(format: "%02x", $0) }.joined(),
+                       "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a")
+    }
+
     /// AAC-LC mono in an MP4, at the sample rate it was given, as the server's MP4 check expects.
     func testEncoderWritesAacInMp4() throws {
         let url = dir.appendingPathComponent("tone.m4a")
@@ -1365,11 +1408,26 @@ final class ContributeTests: XCTestCase {
     /// `kokoro-multi-lang-v1_0.tar.bz2`: install, narrate a sentence, encode it.
     func testRealKokoroNarratesAndEncodes() async throws {
         guard let path = ProcessInfo.processInfo.environment["FAS_KOKORO_ARCHIVE"] else { throw XCTSkip("FAS_KOKORO_ARCHIVE not set") }
-        let model = VoiceModel(.standard, dir: FileManager.default.temporaryDirectory.appendingPathComponent("kokoro-test"))
+        let model = VoiceModel(.standard, dir: dir.appendingPathComponent("kokoro-test"))
         let installed = try await model.install(source: URL(fileURLWithPath: path))
         XCTAssertTrue(installed)
         let synth = VoiceSynthesizer(files: model)
         defer { synth.close(); model.delete() }
+        for word in ["bookshop", "atm", "chopsticks", "vegetables", "parents", "congratulations", "BOOKSHOP", "Parents!", "grandma"] {
+            let spoken = try XCTUnwrap(try synth.synthesize(word, params: ["voice": "af_heart"], language: .english, keepGoing: { true }))
+            XCTAssertGreaterThan(spoken.samples.count, 0, word)
+            XCTAssertTrue(spoken.samples.contains { $0.isFinite && abs($0) > 0.0001 }, word)
+            let url = dir.appendingPathComponent("word.m4a")
+            let encoder = try AacEncoder(url: url, sampleRate: spoken.sampleRate)
+            try encoder.write(spoken.samples)
+            try encoder.finish()
+            XCTAssertGreaterThan(try AVAudioFile(forReading: url).length, 0, word)
+        }
+        XCTAssertThrowsError(try synth.synthesize("zzzxqvblorpnonsense", params: ["voice": "af_heart"], language: .english, keepGoing: { true }))
+        XCTAssertFalse(try synth.load(.english))
+        XCTAssertTrue(try synth.load(.spanish), "Spanish must not reuse an English-supplement engine")
+        XCTAssertFalse(try synth.load(.spanish))
+        XCTAssertTrue(try synth.load(.english))
         let text = "It was a bright cold day in April, and the clocks were striking thirteen."
         let audio = try XCTUnwrap(try synth.synthesize(text, params: ["voice": "af_heart"], language: .english, keepGoing: { true }))
         XCTAssertEqual(audio.sampleRate, 24_000)

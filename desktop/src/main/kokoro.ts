@@ -155,7 +155,7 @@ export interface Speech {
 
 export interface NativeRunnerOptions {
   /** Speaks one sentence with voice package `pkg` (`tts.ts`); Mandarin gets its own engine with the number and date rules. */
-  say(pkg: string, text: string, sid: number, speed: number, mandarin: boolean): Promise<Speech>;
+  say(pkg: string, text: string, sid: number, speed: number, language: Language): Promise<Speech>;
   /** Starts an AAC encoding of mono samples at `sampleRate` (the hidden window). */
   encode(sampleRate: number): Encoding;
   /** The encoder's bitrate, for the size estimate. */
@@ -245,13 +245,7 @@ export class NativeRunner {
         let t = Date.now();
         stage = 'synth';
         const speech = await unlessAborted(
-          this.opts.say(
-            pkg.id,
-            text.slice(start, end),
-            pkg.voices.indexOf(voice),
-            speed,
-            language === 'zh',
-          ),
+          this.opts.say(pkg.id, text.slice(start, end), pkg.voices.indexOf(voice), speed, language),
           signal,
         );
         const sentenceMs = Date.now() - t - speech.loadMs;

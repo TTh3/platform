@@ -27,7 +27,7 @@ import {
   saveHistory,
   saveRecord,
 } from './history.js';
-import { NativeRunner } from './kokoro.js';
+import { type Language, NativeRunner } from './kokoro.js';
 
 const api = 'https://api.test/v1';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -73,7 +73,7 @@ describe('Contribute', () => {
   let history: HistoryItem[] = [];
   /** What the host reads of this computer, in turn: start, each sentence, generated, end. */
   let readings: Reading[] = [];
-  let spoken: { text: string; sid: number; speed: number; mandarin: boolean }[] = [];
+  let spoken: { text: string; sid: number; speed: number; language: Language }[] = [];
   function setup(over: Partial<ContributeHost> = {}) {
     history = [];
     readings = [];
@@ -84,8 +84,8 @@ describe('Contribute', () => {
     const createRunner = (_encoder: unknown, rest: (ms: number) => number) =>
       new NativeRunner({
         rest,
-        say: async (_pkg, text, sid, speed, mandarin) => {
-          spoken.push({ text, sid, speed, mandarin });
+        say: async (_pkg, text, sid, speed, language) => {
+          spoken.push({ text, sid, speed, language });
           const loadMs = loaded ? 0 : 700;
           loaded = true;
           return { samples: new Float32Array(24_000), sampleRate: 24_000, loadMs };
@@ -223,8 +223,8 @@ describe('Contribute', () => {
     );
     // Spoken by the phones' engine, a sentence at a time, with af_heart's speaker id
     expect(spoken).toEqual([
-      { text: 'One.', sid: 3, speed: 1, mandarin: false },
-      { text: 'Two.', sid: 3, speed: 1, mandarin: false },
+      { text: 'One.', sid: 3, speed: 1, language: 'en' },
+      { text: 'Two.', sid: 3, speed: 1, language: 'en' },
     ]);
     const sent = fetch.mock.calls.find(([url]) => url.endsWith('/events'))!;
     expect(JSON.parse(String(sent[1]!.body)).events).toEqual([

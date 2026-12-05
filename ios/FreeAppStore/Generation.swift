@@ -750,7 +750,13 @@ final class Contributor {
                 try synth.synthesize(text.substring(with: NSRange(location: s.start, length: s.end - s.start)), params: job.params,
                                      language: language, keepGoing: { keepGoing() && lease.held })
             }) else { return nil }
-            if audio.samples.isEmpty { continue } // nothing to say, e.g. "* * *"
+            if audio.samples.isEmpty {
+                let input = text.substring(with: NSRange(location: s.start, length: s.end - s.start))
+                guard !input.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }) else {
+                    throw CompanionError("The voice model could not pronounce this text.")
+                }
+                continue // nothing to say, e.g. "* * *"
+            }
             meter.stage = .encode
             try await meter.time(\.encodeMs) {
                 let out: AudioSink
@@ -764,7 +770,9 @@ final class Contributor {
         }
         meter.stage = .encode
         try await meter.time(\.encodeMs) {
-            if sink == nil { sink = try encoder(file, rate) }
+            guard sink != nil && length > 0 && !segments.isEmpty else {
+                throw CompanionError("The voice model produced no speech.")
+            }
             let short = Int(GenerationPolicy.minSeconds * Double(rate)) - length
             if short > 0 { try sink?.write([Float](repeating: 0, count: short)); length += short }
             try sink?.finish()
