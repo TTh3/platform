@@ -34,6 +34,13 @@ does not extend to publisher-visible contribution identity, reports and diagnost
 Publisher responses contain generic runner type/device model, not the unique native
 device credential, so device IDs are not marked shared.
 
+**Health apps was corrected and saved** from “My app does not have any health features”
+to **Activity and fitness** only, reflecting Run exercise/route recording. The regional
+requirements step explicitly says no regional requirements currently apply. The Console
+confirmed this change is saved in Publishing overview, ready for review. App content now
+has **two** declarations needing attention: Location permissions and Foreground service
+permissions.
+
 The live background-location form requires an app-purpose text (500 characters), **one**
 core background-location feature text (500 characters), and a working review-video URL.
 Run route recording is the proposed single core feature; the prominent disclosure must
@@ -47,7 +54,23 @@ The account banner says trader status is due by **February 2027**. Its detail vi
 only the account owner can declare it, and the current identity's Get started button is
 disabled. This is a confirmed account-owner dependency, but the banner alone does not
 establish that production submission is currently blocked. Production eligibility and
-publishing-review gates still require inspection after app setup is complete.
+publishing-review gates were inspected after saving Data safety: the Production page
+offers an enabled **Create new release** button, with no tester-count/application-for-access
+gate shown. The dashboard exposes the five production tasks (countries, create, preview,
+send for review, publish). The initial country list was empty. Following the authorized
+initial English-language launch configuration, **Australia, United Kingdom and United
+States** were saved and independently read back as **Targeted (3)** (the United States
+entry includes seven locations). Publishing overview has **Managed publishing off** and
+**Send app for review** disabled until the required dashboard tasks are complete. It lists
+the saved Data safety and Health apps changes alongside the existing listing/content
+changes. No production release has yet been created or submitted.
+
+The reviewed full-description source now describes Places and publisher-visible
+contribution diagnostics/public audio reuse. A bounded text-only Publisher API attempt
+accepted the temporary edit's listing PUTs, but `edits.validate` returned **HTTP 403**.
+The edit was deleted without a commit, so this attempt did not change the live listings
+or images. Both English locales still need the approved text saved through Console;
+no service-account grants were expanded to bypass the validation failure.
 
 ### Live installation check — 2026-11-29
 
