@@ -12,6 +12,12 @@ production release. At the start of this check, App content listed three declara
 needing attention: **Data safety**, **Location permissions** and **Foreground service
 permissions**. The dashboard showed 10 of 11 setup tasks complete.
 
+The subsequent [GitHub Actions run](https://github.com/freeappstore-online/platform/actions/runs/47460577113)
+passed its build, emulator and signed-release gates and published internal **78 / 0.2.0**.
+A fresh Publisher API read verified internal 78 as `completed` and production 77 still
+`draft`. That run followed an IDE-metadata exclusion change; it did not change Android
+runtime source. The saved production candidate and review-capture artifact remain 77.
+
 **Data safety is now completed and saved**, confirmed by the Console's “Change saved.
 Send for review in Publishing overview” result. This change has **not** yet been sent for
 review. The preview lists the following saved disclosure:

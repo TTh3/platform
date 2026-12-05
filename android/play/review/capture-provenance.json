@@ -1,6 +1,6 @@
 {
   "issue": "https://github.com/freeappstore-online/platform/issues/934",
-  "status": "capture-blocked-not-recorded",
+  "status": "in-progress-not-recorded",
   "candidate": {
     "packageName": "online.freeappstore.companion",
     "versionName": "0.2.0",
@@ -26,29 +26,68 @@
       },
       "minSdk": 29,
       "targetSdk": 36,
-      "nativeAbis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+      "nativeAbis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ]
     }
   },
   "environment": {
     "avd": "fas_play_review_34",
     "serial": "emulator-5582",
     "systemImage": "system-images;android-34;google_apis;x86_64",
-    "display": { "width": 1080, "height": 1920, "densityDpi": 420 },
+    "display": {
+      "width": 1080,
+      "height": 1920,
+      "densityDpi": 420
+    },
     "physicalDeviceModified": false,
     "apkInstallation": "adb install --no-streaming returned Success on emulator-5582; package manager independently confirmed versionCode77/versionName0.2.0, minSdk29/targetSdk36 and non-debuggable flags",
     "uiConnection": "Android Studio Running Devices attached after explicit localhost gRPC port 8556",
+    "pointerRecovery": {
+      "resolved": true,
+      "method": "Parent raised the existing Studio window and invoked its documented zoom-the-window secondary action; the maximized window then accepted screenshot-pixel coordinates",
+      "guestInputVerified": "Clicked Android Wait and dismissed its System UI ANR dialog; swiped into the real app drawer, opened signed77 and navigated Store to Sharing",
+      "buildConstraint": "Studio is a viewer in Safe Mode only; no local app build, Gradle sync or project trust was used. The installed artifact remains GitHub Actions signed77"
+    },
+    "keyboardFollowup": {
+      "documentedMethod": "CUA App.pressKey(key, options)",
+      "hostInputVerified": "Studio Add Device chooser Down/Escape and Find Action/Return visibly worked; no keyboard noWindowsAvailable error occurred",
+      "guestAttempt": "Focused Running Devices through the actual Find Action, tried AX Home/Hardware Input controls, F12/Tab traversal, then Down/Return",
+      "guestResult": "No observed Android focus, selection or dialog activation; System UI isn't responding remained on screen",
+      "prebootConfigurationRepair": "Studio's initial existing-AVD start failed with invalid -netspeed parameter Full; normalized only the dedicated AVD network values to the emulator's documented full/none spelling",
+      "reviewFlowReached": false
+    },
     "reviewerPaired": false,
-    "observedCaptureBlockers": [
+    "historicalCaptureBlockers": [
       "Android displayed System UI isn't responding during startup",
       "CUA coordinate actions on the embedded Android Studio window returned noWindowsAvailable; accessibility toolbar actions remained available",
       "The same error persisted with the canonical Studio bundle ID and logical coordinates after checking the 2x Retina display scale",
-      "One visible standalone fallback was attempted; CUA inventory did not expose the emulator, and selecting its display name, process name or full executable path returned Invalid app"
+      "One visible standalone fallback was attempted; CUA inventory did not expose the emulator, and selecting its display name, process name or full executable path returned Invalid app",
+      "A bounded keyboard-only follow-up verified host Studio input but could not establish guest Android focus/navigation through the persistent System UI ANR dialog"
     ],
-    "shutdown": "Only the dedicated emulator-5582 was stopped after the bounded capture attempts",
-    "reviewerCredentialRetrieved": false,
+    "currentCaptureDependencies": [
+      "Fresh Android Chrome displays a continuing-means-accepting-Terms prompt; it was not accepted",
+      "The documented native Type the code dialog was reached and its inline consent inspected. A real code was generated from the ordinary reviewer session; the first attempt did not pair because host-to-guest clipboard transfer was not established",
+      "Harmless TEST clipboard and single-character keyboard tests did not produce the expected text in the guest field. Pointer touch and native menu controls work. A documented clipboard-only emulator bridge is being evaluated; no app session, credentials, data or permission state has been injected"
+    ],
+    "emulatorState": "Only the dedicated emulator was resumed after pointer recovery; the physical phone remains untouched",
+    "reviewerCredentialRetrieved": true,
+    "credentialHandling": "Existing ops password was consumed through the approved direct stdin pipe for normal cookie-bound authentication. Only a short-lived native pair code was placed on the host clipboard and cleared after90seconds. Raw passwords, cookies, bearer tokens and pairing codes were not placed in arguments, files, output or recordings",
     "runtimePermissionsGranted": false,
     "gpsFixesInjected": false,
-    "generationWorkClaimed": false
+    "generationWorkClaimed": false,
+    "reviewerAuthentication": {
+      "method": "Normal HTTPS reviewer start and one cookie-bound login POST via stdin credential consumer; fixed API and console return origins; no browser session injection",
+      "verifiedUser": "review:google",
+      "verifiedAudience": "console",
+      "verifiedRoles": [
+        "user"
+      ],
+      "nativeDeviceVerified": false
+    }
   },
   "videos": []
 }
