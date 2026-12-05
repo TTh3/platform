@@ -70,8 +70,12 @@ contribution diagnostics/public audio reuse. A bounded text-only Publisher API a
 accepted the temporary edit's listing PUTs, but `edits.validate` returned **HTTP 403**.
 The edit was deleted without a commit, so this attempt did not change the live listings
 or images. Both English locales were subsequently saved through Console with the approved
-full description (2,301 characters including its final newline). Each save was confirmed
-by “Change saved. Send for review in Publishing overview.” Titles, short descriptions,
+full description. The subsequent policy follow-up added the same personal-activity,
+nonmedical-device and qualified-clinician guidance paragraph to both locales; the Console
+reports **2,540 characters** after trimming the final newline. Each save, including that
+follow-up, was confirmed by “Change saved. Send for review in Publishing overview.” A fresh
+Publisher API read independently confirms both locale descriptions exactly match the
+2,540-character source after `trimEnd`; the default language remains en-GB. Titles, short descriptions,
 images and their existing asset labels were not edited. No service-account grants were
 expanded to bypass the validation failure.
 

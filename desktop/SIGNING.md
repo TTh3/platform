@@ -58,6 +58,25 @@ remains a fallback and is not the cloud-managed signing key.
 
 ### Verified production releases
 
+[Desktop 1.0.9](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.9)
+is publicly available for Apple Silicon Macs, Intel Macs and Linux x86-64 through
+[the download page](https://freeappstore.online/download). The
+[promotion workflow](https://github.com/freeappstore-online/platform/actions/runs/47454070082)
+passed source, packaging, signature, notarization and end-to-end checks for source/verifier
+`b88fb7440f935c38136690ac704df5c35333cd7b`. The release includes generation recovery,
+shared speech requests and generation-app visibility fixes (#928–#931).
+
+Fresh anonymous downloads of all seven assets were verified on 2026-12-05 for
+[#936](https://github.com/freeappstore-online/platform/issues/936). GitHub SHA-256 digests,
+the signing manifest's installer hashes and updater SHA-512 values matched the downloaded
+bytes; both `desktop-latest` feeds matched version 1.0.9. The manifest and three installers
+passed Sigstore verification pinned to the exact promotion workflow and source/verifier
+commit, excluding self-hosted runners. Both extracted Mac apps passed deep signature,
+stapled-ticket and Gatekeeper checks with team `55DT52UQXE`, and contain the expected
+update feed. These checks did not replace or launch the owner's installed app. Evidence
+is retained in `build/public-desktop-1.0.9-verification-936/`. Windows Store delivery remains
+separate and pending on [#808](https://github.com/freeappstore-online/platform/issues/808).
+
 [Desktop 1.0.6](https://github.com/freeappstore-online/platform/releases/tag/desktop-v1.0.6), build
 `2026112904`, includes the Home catalogue, Profile configuration and local MCP guide, and
 selected-app generation queue with app/search/length/order filters. It also fixes the missing
