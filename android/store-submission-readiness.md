@@ -1,13 +1,13 @@
 # Android submission readiness
 
-Checked **2026-12-05** for `online.freeappstore.companion`, tracked in [#934](https://github.com/freeappstore-online/platform/issues/934). Internal version **77 / 0.2.0** is the current baseline. Its production draft, three initial launch countries, Data safety, Activity and fitness declaration, and both English listing descriptions are saved. Production preview is blocked by the background-location and foreground-service declarations, which require actual demonstration videos. The app has **not** been submitted for production review or publicly released. Earlier dated installation evidence is retained below.
+Checked **2026-12-05** for `online.freeappstore.companion`, tracked in [#934](https://github.com/freeappstore-online/platform/issues/934). Version **77 / 0.2.0** is the verified production candidate. Its production draft, three initial launch countries, Data safety, Activity and fitness declaration, and both English listing descriptions are saved. Production preview is blocked by the background-location and foreground-service declarations, which require actual demonstration videos. The app has **not** been submitted for production review or publicly released. Earlier dated installation evidence is retained below.
 
 ## Current Console requirements
 
 ### Production submission work — 2026-12-05 (#934)
 
 The live Console identifies the app as **Draft**, with production **Inactive**. Internal
-version **77** is the current release baseline; internal distribution is not a public
+version **77** is the selected production candidate; internal distribution is not a public
 production release. At the start of this check, App content listed three declarations
 needing attention: **Data safety**, **Location permissions** and **Foreground service
 permissions**. The dashboard showed 10 of 11 setup tasks complete.
@@ -46,7 +46,13 @@ core background-location feature text (500 characters), and a working review-vid
 Run route recording is the proposed single core feature; the prominent disclosure must
 still cover both Run and Places. The foreground-service form identifies undeclared
 `FOREGROUND_SERVICE_DATA_SYNC` and `FOREGROUND_SERVICE_LOCATION`, asks for task categories,
-and reveals a required demonstration-video URL for each selected task. Actual recordings
+and reveals a required demonstration-video URL for each selected task. The source-backed
+task choices are Data sync → Network processing → Other (upload/download), Data sync →
+Local processing → Other, and Location → User-initiated location sharing: **three required
+URL fields**, with the actual contribution clip reusable for the first two. Text-to-audio
+generation is not declared as Media transcoding, and Places does not select the foreground-
+service Geofencing category. This inspection was discarded without saving an incomplete
+declaration. Actual recordings
 and the final saved permission forms remain pending; no illustrative/fabricated footage
 has been submitted. See [review packet](play/review/README.md).
 
@@ -93,6 +99,15 @@ No tester-count, production-access application, trader-status or additional acco
 appeared in this release validation. The draft cannot be saved from Preview and confirm
 until the two permission declarations are complete. The saved prepare-stage draft persists;
 it has **not** been submitted for review, approved, rolled out or made publicly available.
+
+The dedicated API 34 emulator installed the verified signed APK from [bundle-77 CI](https://github.com/freeappstore-online/platform/actions/runs/47454595837), without a local build. Initial CUA
+attempts encountered Android System UI unresponsiveness and host-window targeting/focus
+problems, without producing review footage. Subsequently, maximizing Android Studio using
+its native “zoom the window” accessibility action restored host pointer control, verified
+by opening its device chooser. The actual guest permission/feature flow and two real
+demonstrations remain in progress; accessible recordings are still required before the
+permission forms can be completed. Capture provenance and troubleshooting evidence are in
+[review capture provenance](play/review/capture-provenance.json).
 
 ### Live installation check — 2026-11-29
 

@@ -9,6 +9,12 @@
 Commit directly to `main` and push completed work to `origin/main`. Do not run `git checkout -b`,
 `git switch -c`, or `gh pr create`. If you find yourself on a non-`main` branch, stop and report it.
 
+## Build execution
+
+Run all builds and packaging on GitHub Actions runners. Do not build locally or use Android Studio
+or Xcode to compile apps. Use artifacts from the verified Actions run for emulator/device checks
+and store submissions.
+
 ## Issue placement: where issues belong
 
 - App issues (epics, features, bugs, compliance, deploy) **must** go on the app's repo,
