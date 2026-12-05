@@ -31,6 +31,7 @@ import {
   verifyPending,
 } from './routes/generation.js';
 import { ideaBuildersRoutes } from './routes/idea-builders.js';
+import { cleanupHumanReadings, humanReadingRoutes } from './routes/human-readings.js';
 import { keysRoutes } from './routes/keys.js';
 import { kvRoutes } from './routes/kv.js';
 import { logsRoutes } from './routes/logs.js';
@@ -163,6 +164,7 @@ v1.route('/', pushRoutes);
 v1.route('/', photoRoutes);
 v1.route('/', generationActivityRoutes);
 v1.route('/', generationRoutes);
+v1.route('/', humanReadingRoutes);
 v1.route('/', sharedSpeechRoutes);
 v1.route('/', reportRoutes);
 v1.route('/', nativeAuthRoutes);
@@ -183,6 +185,7 @@ export default {
         pruneGenerated(env),
         pruneGenerationActivity(env.DB),
         pruneSpeechRenditions(env),
+        cleanupHumanReadings(env, { expired: true }),
         verifyPending(env),
         pruneNativeData(env.DB, Date.now()),
       ]);

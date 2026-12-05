@@ -4,7 +4,10 @@ import { signSession } from '../lib/session.js';
 
 const SIGNING_KEY = 'a'.repeat(64);
 
-function fakeDB(capture: { batched?: string[] } = {}) {
+function fakeDB(
+  capture: { batched?: string[]; events?: string[] } = {},
+  readings: Array<{ id: string; object_key: string }> = [],
+) {
   return {
     prepare: (sql: string) => {
       const trimmed = sql.replace(/\s+/g, ' ').trim();
@@ -23,11 +26,16 @@ function fakeDB(capture: { batched?: string[] } = {}) {
                 sessions_valid_after: 0,
               }
             : null,
-        run: async () => ({ meta: { changes: 1 } }),
+        run: async () => {
+          capture.events?.push(trimmed);
+          return { meta: { changes: 1 } };
+        },
+        all: async () => ({ results: trimmed.includes('FROM human_readings') ? readings : [] }),
       };
       return stmt;
     },
     batch: async (stmts: Array<{ _sql: string }>) => {
+      capture.events?.push('delete account batch');
       capture.batched = stmts.map((s) => s._sql);
       return stmts.map(() => ({ meta: { changes: 1 } }));
     },
@@ -39,6 +47,46 @@ function env(db: D1Database) {
 }
 
 describe('DELETE /v1/auth/me', () => {
+  it('revokes and removes attributed human audio before deleting the account', async () => {
+    const capture: { batched?: string[]; events: string[] } = { events: [] };
+    const token = await signSession('u1', SIGNING_KEY, { aud: 'console' });
+    const res = await app.request(
+      '/v1/auth/me',
+      { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+      {
+        ...env(fakeDB(capture, [{ id: 'reading1', object_key: 'h/poetry/reading1' }])),
+        GENERATED: {
+          delete: async (key: string) => capture.events.push(`remove audio ${key}`),
+        } as unknown as R2Bucket,
+      },
+    );
+    expect(res.status).toBe(200);
+    const revoked = capture.events.findIndex((sql) => sql.startsWith('UPDATE human_readings'));
+    const removed = capture.events.indexOf('remove audio h/poetry/reading1');
+    expect(revoked).toBeGreaterThanOrEqual(0);
+    expect(removed).toBeGreaterThan(revoked);
+    expect(capture.events.indexOf('delete account batch')).toBeGreaterThan(removed);
+  });
+
+  it('retains the account for cleanup retry if its human audio cannot be removed', async () => {
+    const capture: { batched?: string[] } = {};
+    const token = await signSession('u1', SIGNING_KEY, { aud: 'console' });
+    const res = await app.request(
+      '/v1/auth/me',
+      { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+      {
+        ...env(fakeDB(capture, [{ id: 'reading1', object_key: 'h/poetry/reading1' }])),
+        GENERATED: {
+          delete: async () => {
+            throw new Error('audio storage offline');
+          },
+        } as unknown as R2Bucket,
+      },
+    );
+    expect(res.status).toBe(500);
+    expect(capture.batched).toBeUndefined();
+  });
+
   it('401s without auth', async () => {
     const res = await app.request('/v1/auth/me', { method: 'DELETE' }, env(fakeDB()));
     expect(res.status).toBe(401);

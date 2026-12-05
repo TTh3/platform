@@ -24,6 +24,24 @@ describe('generation audio containers', () => {
     }
     expect(() => parseAudio(new TextEncoder().encode('<html>not audio</html>'))).toThrow(/not WAV/);
   });
+
+  it('rejects forged MP4 table counts without allocating from the claimed size', () => {
+    for (const [table, field] of [
+      ['stsz', 12],
+      ['stsc', 8],
+      ['stco', 8],
+    ] as const) {
+      const bytes = M4A.slice();
+      const at = Buffer.from(bytes).indexOf(table);
+      expect(at).toBeGreaterThan(0);
+      new DataView(bytes.buffer).setUint32(at + field, 0xffffffff);
+      expect(() => parseAudio(bytes)).toThrow(/sample table counts/);
+    }
+    const bytes = M4A.slice();
+    const at = Buffer.from(bytes).indexOf('stsc');
+    new DataView(bytes.buffer).setUint32(at + 16, 0);
+    expect(() => parseAudio(bytes)).toThrow(/chunk run/);
+  });
 });
 
 describe('generation verdicts (no AI compute, #831)', () => {

@@ -104,6 +104,7 @@ function boxes(b: Uint8Array, start: number, end: number): Box[] {
       header = 16;
     } else if (size === 0) size = end - p;
     if (size < header || p + size > end) throw new Error('truncated MP4');
+    if (out.length >= 10_000) throw new Error('MP4 has too many boxes');
     out.push({ type: str(b, p + 4, 4), start: p, content: p + header, end: p + size });
     p += size;
   }
@@ -147,30 +148,50 @@ function mp4(b: Uint8Array): ParsedAudio {
   const stco = table('stco') ?? table('co64');
   if (!stsz || !stsc || !stts || !stco || !trackScale)
     throw new Error('MP4 without a sample table');
+  if (stsz.content + 12 > stsz.end || stsc.content + 8 > stsc.end || stco.content + 8 > stco.end)
+    throw new Error('truncated MP4 sample table');
   const count = v.getUint32(stsz.content + 8),
     fixed = v.getUint32(stsz.content + 4);
-  const sizes = Array.from(
-    { length: count },
-    (_, i) => fixed || v.getUint32(stsz.content + 12 + 4 * i),
-  );
   const chunks = v.getUint32(stco.content + 4);
-  const runs = Array.from({ length: v.getUint32(stsc.content + 4) }, (_, i) => ({
-    first: v.getUint32(stsc.content + 8 + 12 * i),
-    samples: v.getUint32(stsc.content + 12 + 12 * i),
-  }));
-  const offsets: number[] = [];
-  for (let c = 1, s = 0; c <= chunks && s < count; c++) {
+  const runs = v.getUint32(stsc.content + 4);
+  // Counts come from untrusted bytes. Bound them by their containing tables
+  // before any iteration; do not allocate arrays from a claimed sample count.
+  if (
+    !count ||
+    !chunks ||
+    !runs ||
+    count > b.length ||
+    chunks > count ||
+    (fixed ? fixed * count > b.length : stsz.content + 12 + count * 4 > stsz.end) ||
+    stco.content + 8 + chunks * (stco.type === 'co64' ? 8 : 4) > stco.end ||
+    stsc.content + 8 + runs * 12 > stsc.end
+  )
+    throw new Error('invalid MP4 sample table counts');
+  let priorFirst = 0;
+  for (let r = 0; r < runs; r++) {
+    const first = v.getUint32(stsc.content + 8 + 12 * r);
+    const samples = v.getUint32(stsc.content + 12 + 12 * r);
+    if (first <= priorFirst || first > chunks || (!r && first !== 1) || !samples || samples > count)
+      throw new Error('invalid MP4 chunk run');
+    priorFirst = first;
+  }
+  let sample = 0,
+    run = 0;
+  for (let c = 1; c <= chunks; c++) {
+    while (run + 1 < runs && v.getUint32(stsc.content + 8 + 12 * (run + 1)) <= c) run++;
     let at =
       stco.type === 'co64'
         ? Number(v.getBigUint64(stco.content + 8 * c))
         : v.getUint32(stco.content + 4 + 4 * c);
-    const perChunk = runs.filter((r) => r.first <= c).at(-1)?.samples ?? 0;
-    for (let i = 0; i < perChunk && s < count; i++, s++) {
-      offsets.push(at);
-      at += sizes[s]!;
+    const perChunk = v.getUint32(stsc.content + 12 + 12 * run);
+    if (sample + perChunk > count) throw new Error('invalid MP4 chunk sample count');
+    for (let i = 0; i < perChunk; i++, sample++) {
+      const size = fixed || v.getUint32(stsz.content + 12 + 4 * sample);
+      if (!size || !Number.isSafeInteger(at) || at + size > b.length)
+        throw new Error('truncated MP4 media data');
+      at += size;
     }
   }
-  if (offsets.length !== count || offsets.some((o, i) => o + sizes[i]! > b.length))
-    throw new Error('truncated MP4 media data');
+  if (sample !== count) throw new Error('truncated MP4 media data');
   return { type: 'audio/mp4', durationMs: (duration / timescale) * 1000 };
 }

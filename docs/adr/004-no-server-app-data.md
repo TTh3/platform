@@ -49,6 +49,11 @@ retention, reviewed apps only, [ADR-002](002-native-companion.md)) and community
 generation (owner-defined public assets, [ADR-003](003-cross-app-community-generation.md)).
 Neither is a place for an app to keep user content.
 
+Publisher-curated human performances of owner-defined public works are a further
+bounded public-asset service, with private review before publication and explicit
+redistribution permission ([ADR-006](006-human-audio-contributions.md)). This does
+not authorize general file uploads, private storage or collaborative app data.
+
 ### What must not be stored there
 
 - App content in any form: per-user values, documents, records, drafts,

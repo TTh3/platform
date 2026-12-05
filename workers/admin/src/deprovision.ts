@@ -142,6 +142,9 @@ export const APP_DATA_TABLES = [
   "generation_audit",
   "generation_settings", // 0061 (#842)
   "content_reports", // 0063 (#894)
+  "human_readings", // Publisher-curated readings; children before their catalog.
+  "human_reading_attempts",
+  "human_reading_items",
 ] as const;
 
 /** Delete the D1 rows of an app: the `routes` row the host reads, the `apps`
@@ -157,6 +160,25 @@ export async function deleteHostRoute(
     return { name: "hosting_route", status: "fail", detail: "D1 binding not available" };
   }
   try {
+    // The backend owns the private audio bucket. Clean it before dropping its
+    // object index, including when an admin bypasses the public /unpublish API.
+    const readings = await env.DB.prepare("SELECT COUNT(*) AS n FROM human_readings WHERE app_id = ?1").bind(id).first<{ n: number }>();
+    if (readings && readings.n > 0) {
+      if (!env.BACKEND_FAS || !env.ADMIN_PROVISION_TOKEN) {
+        return { name: "hosting_route", status: "fail", detail: "Human reading cleanup requires the backend binding and internal token" };
+      }
+      const cleanup = await env.BACKEND_FAS.fetch(`https://backend/v1/internal/apps/${encodeURIComponent(id)}/human-readings/cleanup`, {
+        method: "POST",
+        headers: { "X-Internal-Token": env.ADMIN_PROVISION_TOKEN },
+      });
+      if (!cleanup.ok) {
+        return {
+          name: "hosting_route",
+          status: "fail",
+          detail: `Human reading cleanup failed (HTTP ${cleanup.status}); app rows retained for retry`,
+        };
+      }
+    }
     const routesStmt = env.DB.prepare("DELETE FROM routes WHERE slug = ?1 AND zone = ?2").bind(id, config.domain);
     const appsStmt = env.DB.prepare("DELETE FROM apps WHERE id = ?1").bind(id);
     // The keyless-deploy repository pin and sessions (#460): a re-created app id

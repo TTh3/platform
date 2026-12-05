@@ -33,6 +33,7 @@ import {
   verifyPayload,
 } from '../lib/session.js';
 import type { Env } from '../types.js';
+import { cleanupHumanReadings } from './human-readings.js';
 
 /**
  * The signed state every provider round-trip carries. `nonce` names the flow
@@ -1113,6 +1114,9 @@ authRoutes.patch('/auth/me/date-of-birth', async (c) => {
 authRoutes.delete('/auth/me', async (c) => {
   const user = await requireConsoleUser(c);
   const db = c.env.DB;
+  // A human voice and its attribution are personal data. Remove the recordings
+  // before the account row, retaining their records for retry if storage fails.
+  await cleanupHumanReadings(c.env, { userId: user.id });
   await db.batch([
     db.prepare('DELETE FROM user_api_keys WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM kv WHERE user_id = ?').bind(user.id),
@@ -1140,6 +1144,9 @@ authRoutes.delete('/auth/me', async (c) => {
     db.prepare('DELETE FROM generation_events WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
+  // Catch a submission that authenticated before deletion and committed after
+  // the first cleanup. New inserts require the account row, which is now gone.
+  await cleanupHumanReadings(c.env, { userId: user.id });
   return c.json({ ok: true });
 });
 

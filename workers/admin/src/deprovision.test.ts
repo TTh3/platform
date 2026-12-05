@@ -21,11 +21,12 @@ interface StmtCapture {
   binds: unknown[];
 }
 
-function fakeDB(opts?: { shouldThrow?: boolean; capture?: StmtCapture[] }) {
+function fakeDB(opts?: { shouldThrow?: boolean; capture?: StmtCapture[]; readingCount?: number }) {
   const makeStmt = (sql: string) => {
-    const stmt: StmtCapture & { bind: (...a: unknown[]) => unknown } = {
+    const stmt: StmtCapture & { bind: (...a: unknown[]) => unknown; first: () => Promise<{ n: number }> } = {
       sql: sql.replace(/\s+/g, " ").trim(),
       binds: [],
+      first: async () => ({ n: opts?.readingCount ?? 0 }),
       bind: (...args: unknown[]) => {
         stmt.binds = args;
         return stmt;
@@ -218,6 +219,50 @@ describe("removeRegistryEntry", () => {
 });
 
 describe("deleteHostRoute", () => {
+  it("removes human audio through the backend before dropping its object index", async () => {
+    const capture: StmtCapture[] = [];
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const step = await deleteHostRoute(
+      baseEnv({
+        DB: fakeDB({ capture, readingCount: 2 }),
+        ADMIN_PROVISION_TOKEN: "internal-test-token",
+        BACKEND_FAS: {
+          fetch: async (url: string, init?: RequestInit) => {
+            expect(capture).toHaveLength(0);
+            requests.push({ url, init });
+            return Response.json({ ok: true });
+          },
+        } as Fetcher,
+      }),
+      "poetry",
+      config,
+    );
+    expect(step.status).toBe("ok");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("https://backend/v1/internal/apps/poetry/human-readings/cleanup");
+    expect(requests[0]?.init?.method).toBe("POST");
+    expect(new Headers(requests[0]?.init?.headers).get("X-Internal-Token")).toBe("internal-test-token");
+    expect(capture.some((s) => s.sql === "DELETE FROM human_readings WHERE app_id = ?1")).toBe(true);
+    expect(capture.some((s) => s.sql === "DELETE FROM human_reading_items WHERE app_id = ?1")).toBe(true);
+  });
+
+  it("keeps the app rows if the audio cleanup is unavailable or fails", async () => {
+    for (const failure of ["missing-binding", "storage-failure"] as const) {
+      const capture: StmtCapture[] = [];
+      const step = await deleteHostRoute(
+        baseEnv({
+          DB: fakeDB({ capture, readingCount: 1 }),
+          ADMIN_PROVISION_TOKEN: "internal-test-token",
+          BACKEND_FAS: failure === "missing-binding" ? undefined : ({ fetch: async () => new Response(null, { status: 503 }) } as unknown as Fetcher),
+        }),
+        "poetry",
+        config,
+      );
+      expect(step.status).toBe("fail");
+      expect(step.detail).toContain(failure === "missing-binding" ? "requires the backend" : "HTTP 503");
+      expect(capture).toHaveLength(0);
+    }
+  });
   it("deletes the routes row AND the apps ownership row in one batch", async () => {
     const capture: StmtCapture[] = [];
     const step = await deleteHostRoute(baseEnv({ DB: fakeDB({ capture }) }), "kanban", config);
