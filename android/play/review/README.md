@@ -7,8 +7,12 @@ Google has approved or published the app. Actual Console state belongs in
 
 ## Verified review videos
 
-At 2026-12-05 03:39 UTC, CI-signed `0.2.0 (82)`, source `c1174669`, is completed on the
-internal Play track. Production draft `82` is saved; it has **not been submitted for review**.
+Production `0.2.0 (82)`, source `c1174669`, was **submitted for review** on
+2026-12-05 at **14:42 Australia/Melbourne** (03:42 UTC). Play Console shows
+**Changes in review**, submission activity **1**, with the requested full rollout to AU/GB/US.
+Managed publishing is off. Approval and public production availability remain pending;
+[#934](https://github.com/freeappstore-online/platform/issues/934) stays open. Internal 82 remains
+completed. The earlier 03:39 UTC draft-only checkpoint is historical in the provenance record.
 
 | Declaration | Public review video | SHA-256 |
 | --- | --- | --- |
@@ -18,10 +22,12 @@ internal Play track. Production draft `82` is saved; it has **not been submitted
 Drive metadata confirms anyone-with-link reader access. Independent anonymous full-file downloads
 match these hashes and the reviewed MP4s, without a sign-in or access request.
 
-Play Console's background-location declaration saved successfully with the
-[direct public location MP4](https://drive.usercontent.google.com/download?id=1ovI34E-vNyEihttvdE670gZ5KeEC7OGM&export=download).
-Its view-link URL checker returned HTTP 429 despite public playback. A saved declaration is not
-Google approval or a production release; final submission state belongs in submission readiness.
+Play Console saved the background-location and all three foreground-service URL fields using
+the [direct location MP4](https://drive.usercontent.google.com/download?id=1ovI34E-vNyEihttvdE670gZ5KeEC7OGM&export=download)
+and [direct generation MP4](https://drive.usercontent.google.com/download?id=1vF27GSFCL05EIWs1uuHjRMriXYKKpzE7&export=download).
+Its view-link URL checker had returned HTTP 429 despite public playback. These declarations are
+included in submission activity 1. Submission is not Google approval or public availability;
+the latest review state belongs in submission readiness.
 
 The location video labels the original signed77 consent and Android permission flow, then the
 updated signed82 app with those grants preserved. Real Android background footage uses simulated

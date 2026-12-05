@@ -1,6 +1,6 @@
 {
   "issue": "https://github.com/freeappstore-online/platform/issues/934",
-  "status": "final-videos-public-anonymous-bytes-verified-production-draft82-not-submitted",
+  "status": "production82-submitted-in-review-approval-and-publication-pending",
   "candidate": {
     "packageName": "online.freeappstore.companion",
     "versionName": "0.2.0",
@@ -98,7 +98,8 @@
     "reviewerBrowserSignIn": "Fresh normal ChromeIncognito reviewer sign-in succeeded after deployed #938 CSPfix; same reviewaccount Runstatus showed locked-screen recording enabled.",
     "buildConstraint": "All app builds and compiled tests ran on GitHub Actions. Local operations only downloaded/verified artifacts and updated the identified emulator with the CI APK.",
     "currentCaptureDependencies": [
-      "Finish truthful background-location and foreground-service declarations and submit production draft82. Record the observed review state separately; public video verification is complete."
+      "No capture dependencies remain. Submitted videos and declarations are recorded under review activity 1.",
+      "Monitor Google review result and actual public production availability; keep issue #934 open until availability is verified."
     ],
     "gpsSimulation": {
       "method": "Official Android emulator geo fix only on emulator-5554 after retained real consent; no point database insertion.",
@@ -581,11 +582,12 @@
       },
       "playConsoleVideoUrl": "https://drive.usercontent.google.com/download?id=1ovI34E-vNyEihttvdE670gZ5KeEC7OGM&export=download",
       "playConsoleUrlCheck": {
-        "recordedAtUtc": "2026-12-05T03:41:31.307995+00:00",
-        "source": "Parent observed actual Google Play Console UI.",
-        "result": "Background-location declaration saved using the direct public MP4 URL after the Drive view-link checker returned429. Console displayed Change saved and Send for review guidance.",
+        "recordedAtUtc": "2026-12-05T03:44:48.786894+00:00",
+        "source": "Parent observed actual Google Play Console save confirmations.",
+        "result": "Background-location declaration and all three foreground-service URL fields saved using the direct public MP4 URLs. Both task categories for data sync reuse the generation video; location uses the route video. Changes are included in submission activity 1.",
         "approvalClaim": false
-      }
+      },
+      "submittedWithReviewActivityId": 1
     },
     {
       "localIgnoredPath": "build/play-review-934/contribute-82-data-sync-review.mp4",
@@ -659,6 +661,14 @@
         "anonymousDownloadedSha256": "b9e890b47cc8eea51df59934c49b942081525a30831bfd699156ddef443b67c8",
         "anonymousDownloadedBytes": 918294,
         "content": "video/mp4; identical to the fully decoded and reviewed local final MP4"
+      },
+      "playConsoleVideoUrl": "https://drive.usercontent.google.com/download?id=1vF27GSFCL05EIWs1uuHjRMriXYKKpzE7&export=download",
+      "submittedWithReviewActivityId": 1,
+      "playConsoleUrlCheck": {
+        "recordedAtUtc": "2026-12-05T03:44:48.786894+00:00",
+        "source": "Parent observed actual Google Play Console save confirmations.",
+        "result": "Background-location declaration and all three foreground-service URL fields saved using the direct public MP4 URLs. Both task categories for data sync reuse the generation video; location uses the route video. Changes are included in submission activity 1.",
+        "approvalClaim": false
       }
     }
   ],
@@ -832,11 +842,57 @@
   },
   "captureHistoryNotice": "Entries explicitly marked sourceCandidateVersionCode77 are historical real recordings and retain original hashes/verdicts. New signed82 captures are separate. Final location clip clearly identifies historical77permission flow, preserved grants and updated82runtime; hostRunviews are explicitly labeled actual screenshot stills.",
   "productionSubmissionCheckpoint": {
-    "atUtc": "2026-12-05T03:39:04Z",
+    "recordedAtUtc": "2026-12-05T03:44:48.786894+00:00",
+    "submissionActivityId": 1,
+    "submissionActivityPath": "/publishing/submission-activity/1/details",
+    "displayedTimestampLocal": "5 December 2026, 14:42 Australia/Melbourne",
+    "displayedTimestampUtcMinute": "2026-12-05 03:42 UTC",
     "candidateVersionCode": 82,
+    "versionName": "0.2.0",
+    "sourceCommit": "c1174669e9131e248de4856ab564b5912b093a5a",
     "internalTrackStatus": "completed",
-    "productionReleaseStatus": "draft",
-    "submittedForReview": false,
-    "evidence": "Parent observed saved production draft82 in Play Console. This packet does not claim review submission, approval or public Play availability."
-  }
+    "productionReleaseStatus": "in review",
+    "publishingOverviewHeading": "Changes in review",
+    "submittedForReview": true,
+    "submittedChangesCount": 11,
+    "submissionDetailsCount": 17,
+    "requestedAction": "Start full rollout",
+    "targetedCountries": [
+      "AU",
+      "GB",
+      "US"
+    ],
+    "managedPublishingEnabled": false,
+    "declarationsAndInstructionsIncluded": true,
+    "releaseValidation": {
+      "errors": 0,
+      "warnings": [
+        "Native debug symbols not uploaded; nonblocking."
+      ]
+    },
+    "googleQuickChecksAtSubmission": "Running; displayed estimate up to 14 minutes. Parent is monitoring the subsequent result.",
+    "googleApprovalVerified": false,
+    "publicProductionAvailabilityVerified": false,
+    "evidence": "Parent performed Send changes for review and the confirmation in actual Play Console. Publishing overview and submission activity 1 details independently showed the in-review state, production 82, rollout request, countries and all 17 details. A submitted rollout request does not establish approval or public availability.",
+    "latestPublishingOverviewObservation": {
+      "recordedAtUtc": "2026-12-05T03:45:42.187862+00:00",
+      "source": "Parent refreshed the actual Publishing overview UI.",
+      "changesInReviewVisible": true,
+      "productionVersion82Visible": true,
+      "managedPublishingOff": true,
+      "quickChecksBannerVisible": false,
+      "errorBannerVisible": false,
+      "interpretation": "The earlier running-quick-checks banner is no longer shown; human review completion, approval and public production availability are not established."
+    }
+  },
+  "productionSubmissionHistory": [
+    {
+      "atUtc": "2026-12-05T03:39:04Z",
+      "candidateVersionCode": 82,
+      "internalTrackStatus": "completed",
+      "productionReleaseStatus": "draft",
+      "submittedForReview": false,
+      "evidence": "Parent observed saved production draft82 in Play Console. This packet does not claim review submission, approval or public Play availability."
+    }
+  ]
 }

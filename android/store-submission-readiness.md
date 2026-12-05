@@ -1,13 +1,51 @@
 # Android submission readiness
 
-Checked **2026-12-05** for `online.freeappstore.companion`, tracked in [#934](https://github.com/freeappstore-online/platform/issues/934). Version **77 / 0.2.0** is the verified production candidate. Its production draft, three initial launch countries, Data safety, Activity and fitness declaration, and both English listing descriptions are saved. Production preview is blocked by the background-location and foreground-service declarations, which require actual demonstration videos. The app has **not** been submitted for production review or publicly released. Earlier dated installation evidence is retained below.
+Checked **2026-12-05** for `online.freeappstore.companion`, tracked in [#934](https://github.com/freeappstore-online/platform/issues/934). Production **82 / 0.2.0** has been **submitted for review**. Play Console shows **Changes in review**, submission activity **1**, timestamped **5 December 2026, 14:42 Australia/Melbourne** (03:42 UTC). Approval and public production availability are **not yet verified**. Keep #934 open until actual public availability is confirmed. Earlier draft and installation checkpoints below are historical.
 
-## Current Console requirements
+## Submitted for review — 2026-12-05 (#934)
 
-### Production submission work — 2026-12-05 (#934)
+The actual **Send changes for review** action and confirmation completed for 11 changes.
+Publishing overview then displayed **Changes in review**. Submission activity **1** at
+`/publishing/submission-activity/1/details` shows **17 details**, including production
+**82 (0.2.0)** with **Start full rollout**, targeted to **Australia, United Kingdom and
+United States**, and all submitted declaration/instruction changes. **Managed publishing
+is off**. This records a requested rollout under review, not an already published release.
 
-The live Console identifies the app as **Draft**, with production **Inactive**. Internal
-version **77** is the selected production candidate; internal distribution is not a public
+Both English listings, Data safety, Activity and fitness, reviewer access/instructions,
+background-location and foreground-service declarations are included. The location and
+all three foreground-service video URL fields saved successfully using the direct public
+MP4 URLs in the [review packet](play/review/README.md). Drive view-link validation had
+returned HTTP 429 despite actual anonymous playback; the direct MP4 URLs were accepted
+by the Console checker. Both reviewed files were independently downloaded without
+authentication and match their recorded SHA-256 hashes. This is not policy approval.
+
+Before the production save, release validation showed **zero errors** and one
+**nonblocking native debug-symbols warning**. At submission, Google's quick checks were
+running with a displayed estimate of up to 14 minutes. Their result and Google's subsequent
+review/approval state must be checked separately. A subsequent fresh Publishing overview
+still showed **Changes in review**, production82 and managed publishing off; the quick-check
+banner was no longer shown and no error banner appeared. This does not establish completed
+human review or approval. Public listing availability and delivery to a user's phone remain
+unverified.
+
+The submitted binary is CI-signed 82, source `c1174669`, from
+[Actions run 47470847934](https://github.com/freeappstore-online/platform/actions/runs/47470847934).
+Its APK/AAB signatures, upload certificate, source/version and resource attribution were
+verified; the internal track was independently confirmed `completed`. Real signed 82
+emulator generation uploaded all six formerly failing words to **Being checked**. The
+location demonstration imported an actual `0.08 km` route from simulated public-park GPS
+while the companion was backgrounded, then used the actual pause control. Original
+signed 77 permission steps and updated 82 runtime footage are explicitly distinguished;
+host Run screenshots are labeled as stills with actual permission/gap warnings retained.
+All app builds and compiled checks ran on GitHub Actions. See
+[capture provenance](play/review/capture-provenance.json) for exact evidence and limits.
+
+## Historical Console preparation
+
+### Earlier production draft checks — 2026-12-05 (#934)
+
+At this earlier checkpoint, the Console identified the app as **Draft**, with production
+**Inactive**. Internal version **77** was the selected production candidate; internal distribution is not a public
 production release. At the start of this check, App content listed three declarations
 needing attention: **Data safety**, **Location permissions** and **Foreground service
 permissions**. The dashboard showed 10 of 11 setup tasks complete.
