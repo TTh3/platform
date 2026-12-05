@@ -541,10 +541,11 @@ class Contributor(
                 pause = ((if (s.endsParagraph) GenerationPolicy.PARAGRAPH_PAUSE else GenerationPolicy.SENTENCE_PAUSE) * rate).toInt()
             }
             attempt.sample()
+            check(sink != null && length > 0) { "The voice model produced no speech for this text." }
             attempt.timed(Attempt.ENCODE, { attempt.encodeMs += it }) {
                 val short = (GenerationPolicy.MIN_SECONDS * rate).toInt() - length
                 if (short > 0) sink?.let { it.write(FloatArray(short)); length += short }
-                (sink ?: encoder(file, rate).also { sink = it }).finish()
+                checkNotNull(sink).finish()
             }
             return segments to length * 1000L / rate
         } finally { sink?.close() }

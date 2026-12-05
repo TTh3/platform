@@ -402,6 +402,18 @@ class ContributeTest {
         assertTrue("对。".length / seconds <= 9 && seconds <= 3)
         assertEquals("[[0,2,0,0.25]]", upload.meta!!.getJSONArray("segments").toString())
     }
+    @Test fun emptySynthesisNeverCreatesOrUploadsAnEmptyMp4() {
+        api.jobs += job("j1", "Bookshop")
+        val empty = object : Synthesizer by synth {
+            override fun synthesize(text: String, params: JSONObject, language: Language, keepGoing: () -> Boolean) = Audio(FloatArray(0), 24_000)
+        }
+        assertEquals(0, Contributor(GenerationClient(api) { "ndev_test" }, log, empty, encoder, dir, now = { now }).run(books, { true }))
+        assertTrue("No AAC container for zero PCM", sinks.isEmpty())
+        assertTrue(api.uploads.isEmpty())
+        assertEquals("failed", log.rows["j1"]!!.status)
+        assertTrue(log.rows["j1"]!!.reason.contains("produced no speech"))
+        assertEquals("model_error", api.events.single().getString("reason"))
+    }
     @Test fun narratesASentenceAtATimeAndSendsBooksTimings() {
         api.jobs += job("j1", text = "One two. Three!\n\n* * *\n\nFour.")
         val tenthPerChar = object : Synthesizer by synth { // 0.1 s per character, nothing for "* * *"

@@ -134,7 +134,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
             // One package at a time, each claiming only its own model (#887); an app's turn comes round again for the next.
             for ((i, model) in installed.withIndex()) {
                 if (!keepGoing() || !mayClaim()) break
-                VoiceSynthesizer(model, settings.cpu.threads).use { synth ->
+                VoiceSynthesizer(model, settings.cpu.threads, englishPronunciationLexicon(applicationContext)).use { synth ->
                     // Why keepGoing turned false, for the attempt record (#827): the notification's Stop cancels the work.
                     val whyStopped = {
                         stopReason(cancelled = stopRequested || isStopped && Build.VERSION.SDK_INT >= 31 && stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP,

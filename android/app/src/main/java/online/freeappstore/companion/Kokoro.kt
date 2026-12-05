@@ -1,5 +1,6 @@
 package online.freeappstore.companion
 
+import android.content.Context
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
@@ -86,17 +87,17 @@ class VoiceModels(private val base: File) {
  * with the Mandarin number and date rules (which would read digits in English text as Chinese), loaded in place of the
  * other one when the language changes. [threads] is #830's CPU setting, at most the phone's cores.
  */
-class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int = 4) : Synthesizer, AutoCloseable {
+class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int = 4, private val englishLexicon: File? = null) : Synthesizer, AutoCloseable {
     private val pkg = files.pkg
     override val model = pkg.id
-    private var engine: Pair<Boolean, OfflineTts>? = null
+    private var engine: Pair<Language, OfflineTts>? = null
     override var loadedMs = 0L
-    private fun tts(mandarin: Boolean): OfflineTts {
-        engine?.let { (m, tts) -> if (m == mandarin) return tts; tts.release(); engine = null }
+    private fun tts(language: Language): OfflineTts {
+        engine?.let { (l, tts) -> if (l == language) return tts; tts.release(); engine = null }
         val t = System.nanoTime()
-        return load(mandarin).also { engine = mandarin to it; loadedMs = (System.nanoTime() - t) / 1_000_000 }
+        return load(language).also { engine = language to it; loadedMs = (System.nanoTime() - t) / 1_000_000 }
     }
-    private fun load(mandarin: Boolean): OfflineTts {
+    private fun load(language: Language): OfflineTts {
         val root = files.root
         fun file(name: String) = File(root, name).path
         val dictDir = File(root, "dict").takeIf { it.isDirectory }?.path ?: ""
@@ -107,11 +108,13 @@ class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int =
             Engine.KOKORO -> OfflineTtsModelConfig(numThreads = cores,
                 kokoro = OfflineTtsKokoroModelConfig(
                     model = file("model.onnx"), voices = file("voices.bin"), tokens = file("tokens.txt"),
-                    lexicon = listOf("lexicon-us-en.txt", "lexicon-zh.txt").joinToString(",") { file(it) }, dictDir = dictDir))
+                    // English jobs only: preserve the pinned Mandarin shared-speech frontend.
+                    // Supplement first; the voice package's own pronunciations win on duplicate words.
+                    lexicon = (listOfNotNull(englishLexicon?.takeIf { language == Language.ENGLISH }?.path) + listOf(file("lexicon-us-en.txt"), file("lexicon-zh.txt"))).joinToString(","), dictDir = dictDir))
             Engine.MELO -> OfflineTtsModelConfig(numThreads = cores,
                 vits = OfflineTtsVitsModelConfig(model = file("model.onnx"), lexicon = file("lexicon.txt"), tokens = file("tokens.txt"), dictDir = dictDir))
         }
-        val rules = if (mandarin) pkg.rules.joinToString(",") { file(it) } else ""
+        val rules = if (language == Language.MANDARIN) pkg.rules.joinToString(",") { file(it) } else ""
         return OfflineTts(config = OfflineTtsConfig(model = model, ruleFsts = rules))
     }
     override fun accepts(params: JSONObject) = pkg.params(params) != null
@@ -119,11 +122,26 @@ class VoiceSynthesizer(private val files: VoiceModel, private val threads: Int =
     override fun synthesize(text: String, params: JSONObject, language: Language, keepGoing: () -> Boolean): Audio? {
         val (sid, speed) = pkg.params(params) ?: return null
         loadedMs = 0
+        if (text.codePoints().noneMatch { Character.isLetterOrDigit(it) }) return Audio(FloatArray(0), 24_000)
         val callback = TtsCallback(keepGoing)
-        val audio = tts(language == Language.MANDARIN).generateWithCallback(text, sid, speed, callback)
-        return if (callback.stopped) null else Audio(audio.samples, audio.sampleRate)
+        val audio = tts(language).generateWithCallback(text, sid, speed, callback)
+        if (callback.stopped) return null
+        check(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "The voice model could not pronounce this text." }
+        return Audio(audio.samples, audio.sampleRate)
     }
     override fun close() { engine?.second?.release(); engine = null }
+}
+
+/** Copy the pinned, app-bundled dictionary for sherpa's file-based API; no extra network request. */
+internal fun englishPronunciationLexicon(context: Context): File {
+    val name = "lexicon-en-us-8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a.txt"
+    val file = File(context.noBackupFilesDir, name)
+    if (!file.isFile) {
+        val part = File(file.path + ".part")
+        context.assets.open(name).use { input -> part.outputStream().use { input.copyTo(it) } }
+        check(part.renameTo(file)) { "Could not prepare the English pronunciation dictionary." }
+    }
+    return file
 }
 
 /**

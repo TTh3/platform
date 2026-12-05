@@ -50,6 +50,7 @@ class AacEncoder(out: File, private val sampleRate: Int) : AudioSink {
     }
 
     override fun finish() {
+        check(written > 0) { "The encoder received no audio samples." }
         while (true) {
             val index = codec.dequeueInputBuffer(TIMEOUT_US)
             if (index >= 0) { codec.queueInputBuffer(index, 0, 0, presentationUs(), MediaCodec.BUFFER_FLAG_END_OF_STREAM); break }
