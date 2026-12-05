@@ -30,8 +30,8 @@ import {
   pruneGenerated,
   verifyPending,
 } from './routes/generation.js';
-import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { cleanupHumanReadings, humanReadingRoutes } from './routes/human-readings.js';
+import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { keysRoutes } from './routes/keys.js';
 import { kvRoutes } from './routes/kv.js';
 import { logsRoutes } from './routes/logs.js';
