@@ -3,6 +3,11 @@
 # Private keys remain with Apple. Produces only verified, stapled app ZIPs; never installs them.
 set -euo pipefail
 umask 077
+# #940: application builds and packaging must execute on GitHub-hosted runners.
+if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
+  echo 'Desktop builds and packaging require a GitHub-hosted Actions runner. Use desktop-release.yml; provision signing through ops#61 and ops#62.' >&2
+  exit 1
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=${1:?Usage: cloud-sign-mac.sh VERSION BUILD_NUMBER}
 build_number=${2:?Usage: cloud-sign-mac.sh VERSION BUILD_NUMBER}

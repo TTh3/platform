@@ -295,24 +295,28 @@ The public download page accepts versioned releases only after their installer h
 provenance pass verification. It does not fall back to an unsigned `desktop-latest` package. See
 [SIGNING.md](SIGNING.md) and [the native security audit](../docs/native-security-audit.md) for required evidence.
 
-For the existing Xcode account, `scripts/cloud-sign-mac.sh` builds both Mac architectures from an immutable
-`desktop-v<version>` tag, uses Apple's cloud-managed Developer ID signing and notarization, and verifies the
-stapled apps before creating ZIPs. Upload those ZIPs to the matching draft GitHub release, then run:
+Builds, signing, notarization and packaging run on GitHub-hosted Actions runners. The existing
+`.github/workflows/desktop-release.yml` checks signing configuration before creating the version tag,
+runs Desktop CI, verifies both Mac architectures and their notarized installers, builds Linux, and
+publishes the verified assets, provenance and updater feeds only after every gate passes.
+
+Provision its repository-only credentials through [ops#61](https://github.com/serge-ivo/ops/issues/61)
+and [ops#62](https://github.com/serge-ivo/ops/issues/62), as described in [SIGNING.md](SIGNING.md).
+Once those credentials are verified, dispatch the intended unpublished version from main:
 
 ```bash
-gh workflow run desktop-cloud-release.yml --repo freeappstore-online/platform --ref main \
-  -f version=1.0.0 -f build=2026112801
+gh workflow run desktop-release.yml --repo freeappstore-online/platform --ref main \
+  -f version=1.0.10
 ```
 
-The workflow validates the draft assets against the tagged source, runs Desktop CI, independently verifies Mac
-signatures and notarization, builds Linux, and publishes only after all gates pass. It also refreshes the Mac and
-Linux `desktop-latest` update feeds. This example identifies the first signed release candidate; it is not an
-instruction to overwrite an already-published version.
+As of 2026-12-05, source version 1.0.10 passed Desktop CI but remains unpublished pending that signing
+provisioning. Public version 1.0.9 and its download feeds remain available. The earlier local
+`cloud-sign-mac.sh` procedure is historical and its helper now refuses local execution. A local
+Xcode account session does not supply credentials to a GitHub-hosted runner.
 
-`.github/workflows/desktop-release.yml` provides the alternative exportable-certificate route. Its required
-signing configuration must exist before it creates a tag. Windows direct installers are optional and require
-Authenticode signing plus separately verified installation behavior. `.github/workflows/desktop-store.yml`
-prepares the Windows Store submission package after Partner Center supplies the reserved package identity.
+Windows direct installers are optional and require Authenticode signing plus separately verified
+installation behavior. `.github/workflows/desktop-store.yml` prepares the Windows Store submission
+package after Partner Center supplies the reserved package identity.
 
 ### Updates
 

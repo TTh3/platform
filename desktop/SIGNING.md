@@ -6,55 +6,62 @@ disable Gatekeeper, remove quarantine, or choose “Run anyway”.
 
 ## macOS website downloads
 
-The optional certificate-based CI route uses `electron-builder.release.yml`: Developer ID Application, hardened runtime, notarization,
-and stapling. `verify-mac-release.sh` verifies both architectures, the apps extracted from the
-shipped ZIPs, and Gatekeeper acceptance of the stapled DMGs. It writes its receipt only after
-every check succeeds, then refreshes updater hashes because stapling changes the DMG bytes.
+Builds, signing, notarization and packaging must run on GitHub-hosted Actions runners. Use
+`.github/workflows/desktop-release.yml` with `electron-builder.release.yml`: Developer ID Application,
+hardened runtime, notarization and stapling. `verify-mac-release.sh` verifies both architectures,
+apps extracted from the shipped ZIPs, and Gatekeeper acceptance of the stapled DMGs. It writes its
+receipt only after every check succeeds, then refreshes updater hashes because stapling changes
+the DMG bytes. Publication waits for all Desktop CI and signing gates.
 
-Required repository secrets for that optional route: `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, and the same
-`ASC_API_KEY_P8_BASE64`, `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID` used by TestFlight. The repository
-variable `APPLE_TEAM_ID` pins the expected team. Provision through the ops store only, under
-[ops#61](https://github.com/serge-ivo/ops/issues/61); never paste private keys into issues.
+The existing workflow requires the following repository-only configuration:
+
+| Name | Required value | Provisioning |
+| --- | --- | --- |
+| `MAC_CSC_LINK` | Base64 PKCS12 containing the issued Developer ID Application certificate and its matching private key | [ops#61](https://github.com/serge-ivo/ops/issues/61) |
+| `MAC_CSC_KEY_PASSWORD` | Password for that PKCS12 | ops#61 |
+| `ASC_API_KEY_P8_BASE64` | Base64 private key for a team App Store Connect API key | [ops#62](https://github.com/serge-ivo/ops/issues/62) |
+| `ASC_API_KEY_ID` | API key ID | ops#62 |
+| `ASC_API_ISSUER_ID` | Team API issuer ID | ops#62 |
+| `APPLE_TEAM_ID` | Public repository variable `55DT52UQXE` | Verify against the issued certificate |
+
+Store and place credentials through ops, limited to `freeappstore-online/platform`; never put
+values in issues, chat or command arguments. The raw CSR private key retains no CI consumer.
 Automatic tag-triggered certificate releases additionally require
-`DESKTOP_CERTIFICATE_RELEASE_ENABLED=true`; the manual certificate workflow remains available.
-Leave that opt-in unset when using the separate cloud-managed signing promotion route.
+`DESKTOP_CERTIFICATE_RELEASE_ENABLED=true`; manual dispatch does not require this opt-in.
+Windows direct signing remains disabled unless separately provisioned.
 
-As of 2026-11-28, no local Developer ID private signing identity is installed. A public CSR is prepared at
-`build/signing/FreeAppStore-Developer-ID.certSigningRequest` in the local platform checkout.
-Its matching private key is stored only as encrypted
-`fas/MAC_DEVELOPER_ID_PRIVATE_KEY_BASE64` in ops, with no CI consumer. For the optional exportable-key
-CI route, the Account Holder can issue a Developer ID Application certificate for this CSR.
-This step is not required for the verified Xcode cloud-managed route below. Verify any returned certificate's public key before combining
-it with the stored private key and placing the signing bundle through ops. This does not require
-a second private key or a new Apple Developer membership.
+As of 2026-12-05, the issued Developer ID bundle and notarization API credentials are missing.
+The following Apple steps precede credential placement:
 
-[Apple's certificate procedure](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
-requires Account Holder access. The previously documented claim that an ASC API key was already
-stored was stale: the PAS entries were still pending in ops#58 when checked. Do not infer a usable
-credential from an inventory entry.
+1. The team Account Holder issues a Developer ID Application certificate for the existing public
+   `build/signing/FreeAppStore-Developer-ID.certSigningRequest`. Its matching private key is
+   encrypted as `fas/MAC_DEVELOPER_ID_PRIVATE_KEY_BASE64` in ops. Verify the returned public `.cer`
+   matches the CSR before combining it with that key through an approved in-memory consumer.
+   A second private key or membership is unnecessary. [Apple's certificate procedure](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+   requires the Account Holder role.
+2. An Account Holder/Admin creates a **team** App Store Connect API key and retains its Key ID,
+   Issuer ID and once-downloadable private `.p8`. [Apple's API key documentation](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)
+   states that individual keys cannot use `notaryTool`. Team keys are not isolated to one app;
+   use the role needed for the release operations and the repository-only ops consumers.
 
-### Existing Xcode account: cloud signing and notarization
+These are pending provider steps, not provisioned credentials. Provider creation requires the
+owner's action-time security confirmation. Keep all private material within the approved ops
+handling path. After placement, verify ops consumers and dispatch `desktop-release.yml` from
+main for the unpublished version; verify the resulting public installers, manifest, provenance
+and feeds before reporting it live.
 
-The existing authorized Xcode account can also sign through Apple's cloud-managed Developer ID
-service and submit for notarization. This path was verified on an isolated Intel app: Developer ID
-team `55DT52UQXE`, hardened runtime, deep signature validation, accepted notarization, a valid
-stapled ticket, and Gatekeeper's `Notarized Developer ID` result. No local Developer ID private
-identity or exported private key was needed. The original probe was the older `1fade4e` development
-build and must never be published as the new release.
+### Historical Xcode account cloud signing
 
-For a release, commit all source changes on main, set the intended version and create its
-`desktop-v<version>` tag. Run `bash desktop/scripts/cloud-sign-mac.sh <version> <numeric-build>`
-from that exact clean tagged commit. The script packages both Mac architectures, signs and uploads
-each archive using the authorized Xcode account, polls only Apple's explicit processing state,
-and refuses rejected/failed/unstapled/untrusted output. Its app ZIPs preserve stapled metadata;
-DMGs are omitted until separately notarized. It never changes the installed application.
+Previous releases through 1.0.9 used the existing authenticated Xcode account and Apple's
+cloud-managed Developer ID signing, followed by independent Actions verification and promotion.
+Their signatures and notarization remain valid. That account session did not create an exportable
+local Developer ID identity or configure credentials on GitHub-hosted runners.
 
-The ZIPs are only inputs to the separate cloud-release CI promotion gate: CI must verify the
-signed apps, notarization, archive safety, exact release identity and rebuilt source contents,
-then attest the manifest before publication. Do not manually publish the probe or bypass that
-gate. Keep Xcode's local diagnostic logs private; only the verified installer ZIPs and public
-release metadata are upload candidates. The cloud signing audit is on ops#61; the prepared CSR
-remains a fallback and is not the cloud-managed signing key.
+The previous `cloud-sign-mac.sh` procedure built and packaged locally and does not satisfy the
+current runner-only rule. The helper now rejects local execution. Do not use it as a local
+fallback or copy the Xcode account session to a runner. The separately verified older releases
+below remain public while the certificate-based Actions route is provisioned. This documentation
+change does not publish 1.0.10 or change existing download feeds.
 
 ### Verified production releases
 
