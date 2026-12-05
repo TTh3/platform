@@ -253,7 +253,8 @@ describe("deleteHostRoute", () => {
         baseEnv({
           DB: fakeDB({ capture, readingCount: 1 }),
           ADMIN_PROVISION_TOKEN: "internal-test-token",
-          BACKEND_FAS: failure === "missing-binding" ? undefined : ({ fetch: async () => new Response(null, { status: 503 }) } as unknown as Fetcher),
+          BACKEND_FAS:
+            failure === "missing-binding" ? undefined : ({ fetch: async () => new Response(null, { status: 503 }) } as unknown as Fetcher),
         }),
         "poetry",
         config,
