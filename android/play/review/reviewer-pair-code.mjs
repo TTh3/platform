@@ -10,9 +10,15 @@ const RETURN = 'https://freeappstore.online/app/settings';
 const USER = 'review:google';
 let stage = 'input';
 let clipboardWritten = false;
+const guestClipboard = process.argv.includes('--emulator-clipboard');
 const copy = (value) => {
   const result = spawnSync('/usr/bin/pbcopy', { input: value, stdio: ['pipe', 'ignore', 'ignore'] });
   if (result.status !== 0) throw new Error('Clipboard consumer failed');
+  if (guestClipboard) {
+    const guest = spawnSync('python3', [new URL('./emulator-clipboard.py', import.meta.url).pathname],
+      { input: value, stdio: ['pipe', 'ignore', 'ignore'] });
+    if (guest.status !== 0) throw new Error('Guest clipboard consumer failed');
+  }
 };
 const request = (path, options = {}) => fetch(new URL(path, API), {
   ...options, redirect: 'manual', signal: AbortSignal.timeout(15_000),
@@ -22,7 +28,8 @@ const requireStatus = (response, status) => {
 };
 
 try {
-  if (process.argv.length !== 3 || process.argv[2] !== '--copy-code' || process.stdin.isTTY)
+  if (process.argv[2] !== '--copy-code' || process.argv.length !== (guestClipboard ? 4 : 3) ||
+      (guestClipboard && process.argv[3] !== '--emulator-clipboard') || process.stdin.isTTY)
     throw new Error('Requires --copy-code and the existing reviewer password on stdin');
   // Agent command pipes may be nonblocking; wait for the consumer stream to end.
   process.stdin.setEncoding('utf8');
@@ -78,11 +85,12 @@ try {
   if (!/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/.test(pair.code) ||
       !Number.isSafeInteger(pair.expiresAt) || pair.expiresAt < Date.now() + 120_000)
     throw new Error('Unexpected code response');
-  copy(pair.code);
   clipboardWritten = true;
+  copy(pair.code);
   pair.code = '';
   pair.url = '';
   process.stdout.write(JSON.stringify({ authenticatedUser: USER, roles: ['user'], pairingCodeInClipboard: true,
+    ...(guestClipboard ? { verifiedEmulatorClipboard: true } : {}),
     clipboardClearWithinSeconds: 90, codeExpiresAt: pair.expiresAt }) + '\n');
 
   stage = 'native approval readback';

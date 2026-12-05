@@ -5,6 +5,30 @@ This packet records source-backed form answers and required demonstrations. It i
 Google has approved or published the app. Actual Console state belongs in
 [submission readiness](../../store-submission-readiness.md).
 
+## Pair the capture emulator
+
+Use the signed artifact from the selected GitHub Actions release run. All builds and packaging
+run on GitHub runners. The ordinary `google-review` account can pair through the documented
+console code flow before recording, using the existing ops credential:
+
+```sh
+~/dev/ops/bin/ops get fas GOOGLE_REVIEW_PASSWORD | node android/play/review/reviewer-pair-code.mjs --copy-code
+```
+
+Read the ops secret-management skill and `~/dev/ops/AGENTS.md` first. The helper uses the normal
+HTTPS reviewer form, its browser-binding cookie and password verification, then verifies the
+account is `review:google` with only the `user` role. It creates one real, short-lived pairing
+code. Enter it using the companion's **Type the code** and **Connect** controls. The helper
+clears the clipboard within 90 seconds and checks the actual new Android device; an unverified
+pairing exits unsuccessfully. Passwords, sessions and codes are never printed or written to files.
+This preparation does not grant app location permissions or demonstrate generation.
+
+If the host clipboard does not reach the guest, append `--emulator-clipboard`. The optional
+macOS helper uses the installed Python `grpc` package and the SDK's authenticated, loopback-only
+clipboard service. It selects only `fas_play_review_34` / `emulator-5582` / port `8556`, compares
+the copied text in memory, and clears both clipboards. The actual Android **Paste** and
+**Connect** actions still use the visible UI. It sends no taps, permission grants or app data.
+
 ## Background location
 
 Google asks for one core background-location feature in this declaration. The prominent disclosure
