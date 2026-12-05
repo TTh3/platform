@@ -18,9 +18,16 @@ withdrawn audio is deleted. Each work has at most one approved current recording
 Public audio rechecks publication on every request; responses are not cached.
 
 Uploads are limited to 25 MB, 1 second to 30 minutes, five per user/app/day,
-three pending per user/app, and 500 pending per app. Actual WAV, Ogg Opus or MP4
+three pending per user/app, 20 upload attempts per user/app/hour (including invalid
+files), and 500 pending per app. Actual WAV, Ogg Opus or MP4
 structure and duration are checked before storage. Integrity is not a quality
 judgment: the owner listens before approving. Review notes are private.
+
+Scheduled pruning also reconciles a bounded page of staged audio with no database
+reference. It skips objects uploaded within the last hour, rechecks each database
+reference before deletion, and persists a cursor to eventually visit every page.
+This removes abandoned uploads even if a worker stops between the object write
+and the submission transaction.
 
 Account deletion removes the contributor's recordings and attribution; app
 deprovision removes its catalog and audio. Withdrawal immediately revokes public

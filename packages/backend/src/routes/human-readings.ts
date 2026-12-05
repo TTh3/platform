@@ -73,7 +73,7 @@ humanReadingRoutes.put(`${root}/catalog`, async (c) => {
     throw new HttpError(400, '1–500 catalog items required');
   if (b.items.some((v) => !v || typeof v !== 'object' || Array.isArray(v)))
     throw new HttpError(400, 'invalid catalog item');
-  const items = b.items.map((v: any) => ({
+  const items = b.items.map((v: Record<string, unknown>) => ({
     key: string(v.key, 100),
     title: string(v.title, 200),
     language: string(v.language, 30),
@@ -421,4 +421,33 @@ export async function cleanupHumanReadings(
     await env.DB.prepare('DELETE FROM human_reading_attempts WHERE window_start<?')
       .bind(Date.now() - 86400_000)
       .run();
+  if (options.expired && !options.appId && !options.userId) await pruneOrphanHumanAudio(env);
+}
+
+/** One bounded page per scheduled prune, with a persistent cursor so later pages cannot starve. */
+async function pruneOrphanHumanAudio(env: Env) {
+  if (typeof env.GENERATED?.list !== 'function') return;
+  const saved = await env.DB.prepare(
+    'SELECT cursor FROM human_reading_cleanup_cursor WHERE id=1',
+  ).first<{ cursor: string | null }>();
+  const page = await env.GENERATED.list({
+    prefix: 'h/',
+    limit: 100,
+    ...(saved?.cursor ? { cursor: saved.cursor } : {}),
+  });
+  const cutoff = Date.now() - 3600_000;
+  for (const object of page.objects) {
+    // The upload/INSERT worker cannot outlive this fence. New uploads are never reconciled.
+    if (object.uploaded.getTime() > cutoff) continue;
+    const referenced = await env.DB.prepare(
+      'SELECT 1 FROM human_readings WHERE object_key=? LIMIT 1',
+    )
+      .bind(object.key)
+      .first();
+    if (!referenced) await env.GENERATED.delete(object.key);
+  }
+  await env.DB.prepare(`INSERT INTO human_reading_cleanup_cursor(id,cursor) VALUES(1,?)
+    ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor`)
+    .bind(page.truncated ? page.cursor : null)
+    .run();
 }

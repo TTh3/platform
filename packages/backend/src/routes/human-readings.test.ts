@@ -4,6 +4,7 @@ import { wav } from '../lib/generation-audio.testutil.js';
 import { signSession } from '../lib/session.js';
 import { hasSqlite, sqliteD1 } from '../lib/sqlite-d1.testutil.js';
 import { cleanupHumanReadings, HUMAN_READING_LIMITS } from './human-readings.js';
+
 const KEY = 'a'.repeat(64);
 describe.skipIf(!hasSqlite)('publisher-curated human readings', () => {
   function setup() {
@@ -197,5 +198,43 @@ describe.skipIf(!hasSqlite)('publisher-curated human readings', () => {
     await cleanupHumanReadings(s.env as any, { userId: 'reader' });
     expect(s.objects.size).toBe(0);
     expect((await s.call(`/${id}/audio`, { user: null })).status).toBe(404);
+  });
+  it('reconciles old unreferenced uploads, protects live/recent audio and advances a bounded cursor', async () => {
+    const s = setup();
+    await s.catalog();
+    const { id } = (await (await s.submit()).json()) as any;
+    await s.decision(id);
+    const approved = [...s.objects.keys()][0]!;
+    s.objects.set('h/poetry/orphan', wav(2));
+    s.objects.set('h/poetry/inflight', wav(2));
+    const cursors: (string | undefined)[] = [];
+    (s.env.GENERATED as any).list = async (o: {
+      prefix: string;
+      limit: number;
+      cursor?: string;
+    }) => {
+      expect(o.prefix).toBe('h/');
+      expect(o.limit).toBe(100);
+      cursors.push(o.cursor);
+      if (o.cursor === 'next-page') return { objects: [], truncated: false };
+      return {
+        objects: [approved, 'h/poetry/orphan', 'h/poetry/inflight'].map((key) => ({
+          key,
+          uploaded: new Date(key.endsWith('inflight') ? Date.now() : 0),
+        })),
+        truncated: true,
+        cursor: 'next-page',
+      };
+    };
+    await cleanupHumanReadings(s.env as any, { expired: true });
+    expect(s.objects.has(approved)).toBe(true);
+    expect(s.objects.has('h/poetry/orphan')).toBe(false);
+    expect(s.objects.has('h/poetry/inflight')).toBe(true);
+    await cleanupHumanReadings(s.env as any, { expired: true });
+    expect(cursors).toEqual([undefined, 'next-page']);
+    expect(
+      (s.db.prepare('SELECT cursor FROM human_reading_cleanup_cursor WHERE id=1').get() as any)
+        .cursor,
+    ).toBeNull();
   });
 });
