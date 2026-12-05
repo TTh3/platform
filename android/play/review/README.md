@@ -76,3 +76,6 @@ monitoring app health. A separate analytics SDK is not required for that purpose
 Run recording also supports the **Activity and Fitness** health declaration. This does not imply
 medical functionality, Health Connect access or collection of heart rate, symptoms or diagnoses.
 [Google's health declaration categories](https://support.google.com/googleplay/android-developer/answer/14738291).
+The listing includes the nonmedical-device disclaimer and clinician reminder required by the
+[Health Content and Services policy](https://support.google.com/googleplay/android-developer/answer/16679511),
+whose scope includes optional health features in apps with another primary purpose.

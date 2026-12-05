@@ -1,6 +1,6 @@
 # Android submission readiness
 
-Checked 2026-11-28 for `online.freeappstore.companion`. The owner-saved English Play listings and exact readback are recorded in [listing assets](play/README.md). Internal track version **68**, name **0.2.0**, is `completed`, verified through a fresh Publisher edit after successful main CI [46137602784](https://github.com/freeappstore-online/platform/actions/runs/46137602784). Both locales' exact text and all six default asset digests still match after the release edit. Do not describe this as a production release or completed Google review.
+Checked **2026-12-05** for `online.freeappstore.companion`, tracked in [#934](https://github.com/freeappstore-online/platform/issues/934). Internal version **77 / 0.2.0** is the current baseline. Its production draft, three initial launch countries, Data safety, Activity and fitness declaration, and both English listing descriptions are saved. Production preview is blocked by the background-location and foreground-service declarations, which require actual demonstration videos. The app has **not** been submitted for production review or publicly released. Earlier dated installation evidence is retained below.
 
 ## Current Console requirements
 
@@ -63,14 +63,32 @@ States** were saved and independently read back as **Targeted (3)** (the United 
 entry includes seven locations). Publishing overview has **Managed publishing off** and
 **Send app for review** disabled until the required dashboard tasks are complete. It lists
 the saved Data safety and Health apps changes alongside the existing listing/content
-changes. No production release has yet been created or submitted.
+changes. The subsequent saved production draft and its validation result are recorded below.
 
 The reviewed full-description source now describes Places and publisher-visible
 contribution diagnostics/public audio reuse. A bounded text-only Publisher API attempt
 accepted the temporary edit's listing PUTs, but `edits.validate` returned **HTTP 403**.
 The edit was deleted without a commit, so this attempt did not change the live listings
-or images. Both English locales still need the approved text saved through Console;
-no service-account grants were expanded to bypass the validation failure.
+or images. Both English locales were subsequently saved through Console with the approved
+full description (2,301 characters including its final newline). Each save was confirmed
+by “Change saved. Send for review in Publishing overview.” Titles, short descriptions,
+images and their existing asset labels were not edited. No service-account grants were
+expanded to bypass the validation failure.
+
+**Production release `77 (0.2.0)` is now saved as a draft**, using the existing library
+bundle 77 (minimum API 29, target SDK 36). The Console assigned release ID **1**, production
+track ID **4699810133561993026**. First-release notes were supplied for both English locales.
+The preview identifies exactly **two blocking errors**:
+
+1. Permissions in the release have not been declared; its action opens the background-
+   location declaration.
+2. The app must declare its foreground-service permissions.
+
+There is also one **nonblocking warning**: native-code debug symbols have not been uploaded.
+No tester-count, production-access application, trader-status or additional account gate
+appeared in this release validation. The draft cannot be saved from Preview and confirm
+until the two permission declarations are complete. The saved prepare-stage draft persists;
+it has **not** been submitted for review, approved, rolled out or made publicly available.
 
 ### Live installation check — 2026-11-29
 
@@ -130,7 +148,7 @@ Google's [Data safety definitions](https://support.google.com/googleplay/android
 
 Retention and linked-data details: [device data inventory](../docs/device-data.md), [native companion lifecycle](../docs/native-companion.md), [privacy policy](https://freeappstore.online/privacy). Active location rows expire after seven days and generation attempts after fourteen days, with a cleanup job every fifteen minutes; managed database recovery history can retain older copies for up to thirty days depending on plan; submissions/reports last until account or app removal. Accepted narration can remain public without the contributor after account deletion, while publisher blocks/audit entries can retain the user ID until app removal. Do not promise every record is erased immediately.
 
-## Remaining facts and review material
+## Earlier preparation notes (2026-11-29)
 
 1. **Intended audience:** the recorded 18+ owner decision is now saved in Console. Review eligible catalogue and book content against the existing content rating. An age-target choice does not establish rights to or suitability of every live catalogue item.
 2. **Durable reviewer access:** as of 2026-11-29, `google-review` is provisioned, live native pairing/Run authentication are verified, and private Play Console credentials/instructions are saved. See [review access and evidence](../docs/store-review-access.md). Its password remains encrypted in ops. An expiring one-use pair code or production CI OAuth token is not reviewer access. The saved instructions explain sign-in, model download, variable real work, Run now, optional location permission and the same-account receiving-app flow. Full physical-device feature review remains separate. Do not use the owner's credentials or fabricate jobs.

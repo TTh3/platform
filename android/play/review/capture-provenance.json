@@ -1,6 +1,6 @@
 {
   "issue": "https://github.com/freeappstore-online/platform/issues/934",
-  "status": "prepared-not-recorded",
+  "status": "capture-blocked-not-recorded",
   "candidate": {
     "packageName": "online.freeappstore.companion",
     "versionName": "0.2.0",
@@ -27,7 +27,21 @@
     "serial": "emulator-5582",
     "systemImage": "system-images;android-34;google_apis;x86_64",
     "display": { "width": 1080, "height": 1920, "densityDpi": 420 },
-    "physicalDeviceModified": false
+    "physicalDeviceModified": false,
+    "apkInstallation": "adb install --no-streaming returned Success on emulator-5582; package manager independently confirmed versionCode77/versionName0.2.0, minSdk29/targetSdk36 and non-debuggable flags",
+    "uiConnection": "Android Studio Running Devices attached after explicit localhost gRPC port 8556",
+    "reviewerPaired": false,
+    "observedCaptureBlockers": [
+      "Android displayed System UI isn't responding during startup",
+      "CUA coordinate actions on the embedded Android Studio window returned noWindowsAvailable; accessibility toolbar actions remained available",
+      "The same error persisted with the canonical Studio bundle ID and logical coordinates after checking the 2x Retina display scale",
+      "One visible standalone fallback was attempted; CUA inventory did not expose the emulator, and selecting its display name, process name or full executable path returned Invalid app"
+    ],
+    "shutdown": "Only the dedicated emulator-5582 was stopped after the bounded capture attempts",
+    "reviewerCredentialRetrieved": false,
+    "runtimePermissionsGranted": false,
+    "gpsFixesInjected": false,
+    "generationWorkClaimed": false
   },
   "videos": []
 }

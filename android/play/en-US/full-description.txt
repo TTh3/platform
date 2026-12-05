@@ -15,6 +15,8 @@ See the next items awaiting generation and review this phone's contribution acti
 OPTIONAL LOCATION SHARING
 For compatible apps, such as route tracking, you can enable location sharing separately for each app. Background location is used only after you grant the required permissions and enable sharing. Pause sharing or turn an app's access off from the companion.
 
+Run and walk route recording supports personal activity tracking. FreeAppStore is not a medical device and does not diagnose, treat, cure or prevent any medical condition. For medical guidance, consult a qualified healthcare professional.
+
 PLACES YOU SET UP
 Set arrival or departure alerts for places you choose on an app's page. Background location lets Android deliver these alerts even when FreeAppStore is closed or not in use. Places and crossings stay on this phone. Tap an alert to open the selected app.
 
