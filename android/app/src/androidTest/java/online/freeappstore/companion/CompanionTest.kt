@@ -157,7 +157,12 @@ class CompanionTest {
         var refreshed = 0
         val reports = mutableListOf<Triple<String, Boolean, String>>()
         screen(CompanionState(signedIn = true, now = now, contributeApps = setOf("run"), contributedToday = mapOf("run" to 2), contributions = listOf(rejected, accepted)),
-            CompanionActions(openJobs = { mapOf("run" to 3, "hanzi-practice" to 1) }, refreshContributions = { refreshed++ },
+            CompanionActions(generationApps = { mapOf(
+                "run" to GenerationAppAvailability(3, 0, 3, 3, 3, false),
+                "hanzi-practice" to GenerationAppAvailability(1, 0, 1, 1, 1, false),
+                "poetry" to GenerationAppAvailability(0, 0, 0, 15, 0, false),
+                "dialogue" to GenerationAppAvailability(0, 0, 0, 20, 3, false),
+            ) }, refreshContributions = { refreshed++ },
                 sendReport = { c, good, note -> reports += Triple(c.jobId, good, note) }), tab = Tab.CONTRIBUTE)
         compose.onNodeWithText("Paused").assertIsDisplayed()
         compose.onNodeWithText("No voice model. Download it in Settings.").assertIsDisplayed()
@@ -184,8 +189,10 @@ class CompanionTest {
         compose.onNodeWithText("‹ Activity").performClick()
         compose.onNodeWithText("‹ Contribute").performClick()
         compose.onNodeWithContentDescription("Contribute settings").performClick()
-        compose.onNodeWithText("3 open jobs · 2 today").assertIsDisplayed()
-        compose.onNodeWithText("1 open job").assertIsDisplayed() // an app with work, not opted in
+        compose.onNodeWithText("3 available jobs. Download their voice model to generate them. · 2 today").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 available jobs. Download their voice model to generate them.").performScrollTo().assertIsDisplayed() // an app with work, not opted in
+        compose.onNodeWithText("All 15 jobs are complete.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("3 unfinished jobs are unavailable to this account right now.", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Download (${VoicePackages.KOKORO_V1_0.downloadBytes / 1_000_000} MB)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("When it runs").performScrollTo().assertIsDisplayed() // #830
         compose.onNodeWithText("Wi‑Fi only").performScrollTo().assertIsDisplayed()
@@ -213,7 +220,7 @@ class CompanionTest {
                 Contribution("j2", "run", "pride-and-prejudice/chapter-11", now, "pending", "", "", 63_000, 412_000)))
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                MaterialTheme { FasScreen(state, catalogue, CompanionActions(openJobs = { mapOf("run" to 12) }), null, {}, Tab.CONTRIBUTE) }
+                MaterialTheme { FasScreen(state, catalogue, CompanionActions(generationApps = { mapOf("run" to GenerationAppAvailability(12, 0, 12, 12, 12, false)) }), null, {}, Tab.CONTRIBUTE) }
             }
         }
         compose.onNodeWithText("Running").assertExists()
@@ -232,7 +239,8 @@ class CompanionTest {
         compose.onNodeWithText("‹ Activity").performClick()
         compose.onNodeWithText("‹ Contribute").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Contribute settings").performClick()
-        compose.onNodeWithText("12 open jobs").assertExists()
+        compose.onNodeWithText("12 available jobs. Download their voice model to generate them.").performScrollTo().assertIsDisplayed()
+        assertEquals("app availability at large fonts", emptyList<String>(), brokenWords())
         compose.onNodeWithText("Storage used").performScrollTo()
         assertEquals("settings", emptyList<String>(), brokenWords())
         compose.onNodeWithText("Copy diagnostics").performScrollTo() // #813
@@ -720,6 +728,34 @@ class CompanionTest {
     }
 
     // On-device sharing history (#649), ported from PAS (iOS LocalStoreTests).
+    /** #928: a fresh lease preserves the prior attempt; used leases stay consumed across app restarts. */
+    @Test fun freshGenerationLeasesPreserveHistoryAndAccountWipeClearsTheirLedger() {
+        val local = store()
+        local.record(Contribution("retry", "books", "book/1", 10, "accepted", submissionId = "old-submission"))
+        val first = "a".repeat(64)
+        val second = "b".repeat(64)
+        assertTrue(local.beginAttempt("retry", first))
+        assertFalse(local.beginAttempt("retry", first))
+        local.record(Contribution("retry", "books", "book/1", 20, "failed", "model_error"))
+        assertTrue(local.beginAttempt("retry", second))
+        local.close()
+        val reopened = LocalStore(ApplicationProvider.getApplicationContext())
+        assertFalse(reopened.beginAttempt("retry", first))
+        assertFalse(reopened.beginAttempt("retry", second))
+        reopened.readableDatabase.rawQuery("SELECT status, submission_id FROM generation_attempt_history WHERE job_id = 'retry' ORDER BY at", null).use { rows ->
+            assertEquals(2, rows.count)
+            assertTrue(rows.moveToFirst())
+            assertEquals("accepted", rows.getString(0))
+            assertEquals("old-submission", rows.getString(1))
+        }
+        reopened.clear()
+        assertTrue(reopened.beginAttempt("retry", first))
+        reopened.readableDatabase.rawQuery("SELECT count(*) FROM generation_attempt_history", null).use { rows ->
+            assertTrue(rows.moveToFirst()); assertEquals(0, rows.getInt(0))
+        }
+        reopened.clear(); reopened.close()
+    }
+
     /** #835: a job left `generating` by a killed run is closed as not done; it never counts as contributed. */
     @Test fun anInterruptedJobIsClosedOnTheNextRun() {
         val local = store()
