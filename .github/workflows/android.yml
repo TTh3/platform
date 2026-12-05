@@ -106,7 +106,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           working-directory: android
           script: |
-            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            ./gradlew --no-daemon -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true :app:connectedDebugAndroidTest
             adb pull /sdcard/Android/data/online.freeappstore.companion/files/aac-fixtures app/build/outputs/aac-fixtures
             adb pull /sdcard/Android/data/online.freeappstore.companion/files/kokoro-fixtures app/build/outputs/kokoro-fixtures
       - name: Validate actual short Android AAC with the backend
