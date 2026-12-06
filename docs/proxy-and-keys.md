@@ -64,7 +64,21 @@ const keys = await fas.keys.status(); // all configured providers
 
 ### Supported providers
 
-OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs.
+OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs (pasted keys), and ProAgentStore (connected, below).
+
+### Connected providers (OAuth)
+
+A connected provider is not a pasted key: the user approves the app at the provider, and the platform keeps the OAuth tokens. The grant is per **(user, provider, app)**, so connecting in one app gives nothing to another. The tokens are sealed with the same AES-256-GCM envelope as vault keys and the proxy injects them server-side; they never reach the browser or the app.
+
+Today: **ProAgentStore** (`proagentstore`), so an app can run a task on the user's own PAGS agent.
+
+1. The app owner declares it once: `fas proxy allow "https://mcp.proagentstore.online/" --user-key --methods GET,POST`
+2. In the app: `await fas.keys.connect('proagentstore')` sends the user to ProAgentStore to approve the app (PKCE, scope `web.extract`, 50 runs/day), then back to the page with `?fas_connect=proagentstore&fas_connect_result=connected|denied|error`.
+3. `await fas.keys.has('proagentstore')` is true when this app holds a grant.
+4. `fas.proxy.fetch('mcp.proagentstore.online/v1/instances/self/tasks', { method: 'POST', body: JSON.stringify({ type: 'web.extract', input: { ... } }) })` then `GET .../v1/instances/<instanceId>/tasks/<taskId>` to read the result.
+5. `await fas.keys.disconnect('proagentstore')` revokes the grant at ProAgentStore and deletes it here.
+
+The proxy sets `Authorization: Bearer <token>` (refreshing an expired token, and once more on a 401) and `X-FAS-App: <this app>`, overwriting anything the app sent. It forwards only `POST /v1/instances/*/tasks` and `GET /v1/instances/*/tasks/*`; every other path is 403 `path_not_allowed`. Other answers: 403 `not_connected` (no grant for this app, call `connect`), 403 `grant_revoked` (revoked at ProAgentStore; the grant is dropped), 429 `daily_cap_reached` from ProAgentStore. The owner-only rule below applies (#504). Until the backend's `FAS_OAUTH_CLIENT_SECRET` secret is set, `connect` fails with 503 `not_configured`.
 
 ### Security
 

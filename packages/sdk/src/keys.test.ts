@@ -37,3 +37,50 @@ describe('Keys.status', () => {
     expect(auth.handleUnauthorized).toHaveBeenCalledWith('tok');
   });
 });
+
+describe('Keys.connect / disconnect', () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).window;
+  });
+
+  it('asks the backend for the authorize URL, then navigates there', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ url: 'https://pags.example/authorize?x=1' })),
+      );
+    globalThis.fetch = fetchMock;
+    const loc = { href: 'https://chordbook.freeappstore.online/song' };
+    (globalThis as Record<string, unknown>).window = { location: loc };
+    await new Keys('chordbook', 'https://api.example', fakeAuth('tok')).connect('proagentstore');
+    const url = new URL(fetchMock.mock.calls[0]![0]);
+    expect(url.pathname).toBe('/v1/keys/proagentstore/connect');
+    expect(url.searchParams.get('app')).toBe('chordbook');
+    expect(url.searchParams.get('return')).toBe('https://chordbook.freeappstore.online/song');
+    expect(loc.href).toBe('https://pags.example/authorize?x=1');
+  });
+
+  it('throws the backend error and does not navigate', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: 'not_configured' }), { status: 503 }),
+      );
+    const loc = { href: 'https://chordbook.freeappstore.online/' };
+    (globalThis as Record<string, unknown>).window = { location: loc };
+    await expect(
+      new Keys('chordbook', 'https://api.example', fakeAuth('tok')).connect('proagentstore'),
+    ).rejects.toThrow('not_configured');
+    expect(loc.href).toBe('https://chordbook.freeappstore.online/');
+  });
+
+  it('disconnect sends DELETE for this app', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}'));
+    globalThis.fetch = fetchMock;
+    await new Keys('chordbook', 'https://api.example', fakeAuth('tok')).disconnect('proagentstore');
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'https://api.example/v1/keys/proagentstore/connect?app=chordbook',
+    );
+    expect(fetchMock.mock.calls[0]![1].method).toBe('DELETE');
+  });
+});

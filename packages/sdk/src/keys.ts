@@ -33,6 +33,37 @@ export class Keys {
   }
 
   /**
+   * Connect a provider through OAuth (e.g. `'proagentstore'`) for this app, then
+   * come back to the current page with `?fas_connect=<provider>&fas_connect_result=
+   * connected|denied|error`. The token stays on the platform; calls go through
+   * `fas.proxy.fetch`. Throws when the provider is unknown or not configured yet.
+   */
+  async connect(provider: string): Promise<void> {
+    const params = new URLSearchParams({ app: this.appId, return: window.location.href });
+    const res = await authedFetch(
+      this.auth,
+      `${this.apiBase}/v1/keys/${encodeURIComponent(provider)}/connect?${params}`,
+      { headers: { Accept: 'application/json' } },
+    );
+    const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    if (!res.ok || !data.url) throw new Error(data.error ?? `Could not connect ${provider}.`);
+    window.location.href = data.url;
+  }
+
+  /**
+   * Disconnect a provider connected with `connect`: revokes it at the provider
+   * and deletes the grant for this app.
+   */
+  async disconnect(provider: string): Promise<void> {
+    const res = await authedFetch(
+      this.auth,
+      `${this.apiBase}/v1/keys/${encodeURIComponent(provider)}/connect?app=${encodeURIComponent(this.appId)}`,
+      { method: 'DELETE' },
+    );
+    if (!res.ok) throw new Error(`Could not disconnect ${provider}.`);
+  }
+
+  /**
    * Check which providers the current user has keys configured for.
    * Useful for showing "configure your API key" prompts in the app.
    * Returns `[]` when signed out or when the check fails.

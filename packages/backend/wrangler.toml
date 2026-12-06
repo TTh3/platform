@@ -97,7 +97,8 @@ service = "freeappstore-admin"
 #   APP_SECRET_KEK           # 32-byte base64 key for envelope encryption of app secrets
 #   ADMIN_PROVISION_TOKEN    # backend→admin service-binding auth
 #   CROSS_STORE_REGISTER_TOKEN # PAS→FAS app registration auth
-#   COMP_KEY_OPENAI          # platform-funded OpenAI key for complimentary VibeCode grants
+#   FAS_OAUTH_CLIENT_SECRET  # confidential-client secret for the ProAgentStore OAuth connect flow (#942); same value as on proagentstore-mcp
+#   COMP_KEY_OPENAI         # platform-funded OpenAI key for complimentary VibeCode grants
 #   COMP_KEY_ANTHROPIC       # platform-funded Anthropic key for complimentary VibeCode grants
 #   COMP_KEY_GOOGLE          # platform-funded Google AI key for complimentary VibeCode grants
 #   VAPID_PRIVATE_KEY        # Web Push VAPID private key, base64url (fas.push, #145); managed as fas/VAPID_PRIVATE_KEY in ~/dev/ops

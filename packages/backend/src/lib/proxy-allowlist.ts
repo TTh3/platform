@@ -46,6 +46,8 @@ export const HOST_TO_PROVIDER: Record<string, string> = {
   'api.replicate.com': 'replicate',
   'api.stability.ai': 'stability',
   'api.elevenlabs.io': 'elevenlabs',
+  // A connected provider (lib/connected-provider.ts): an OAuth grant per (user, app), not a pasted key.
+  'mcp.proagentstore.online': 'proagentstore',
   // api.stripe.com was removed in #495: a user's Stripe *secret* key relayed
   // by any browser app is unbounded, and payments are a compliance violation
   // on FAS anyway. A developer's own Stripe key still works via an app rule.

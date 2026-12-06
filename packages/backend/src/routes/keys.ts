@@ -13,11 +13,21 @@
  */
 
 import { Hono } from 'hono';
-import { requireConsoleUser, requireUser } from '../lib/auth.js';
+import { requireAppUser, requireConsoleUser, requireUser } from '../lib/auth.js';
+import {
+  authorizeUrl,
+  CONNECTED_PROVIDERS,
+  deleteGrant,
+  exchangeCode,
+  loadGrant,
+  pkcePair,
+  revokeToken,
+  saveGrant,
+} from '../lib/connected-provider.js';
 import { openSecret, sealSecret } from '../lib/encryption.js';
 import { actingAdmin, isInternalCall, isServiceBindingCall } from '../lib/internal.js';
 import { isAllowedReturnTo } from '../lib/origins.js';
-import { isAppAudience } from '../lib/session.js';
+import { b64urlBytes, isAppAudience } from '../lib/session.js';
 import type { Env } from '../types.js';
 
 type AppEnv = { Bindings: Env };
@@ -434,17 +444,36 @@ keysRoutes.get('/keys/status', async (c) => {
       created_at: number;
       last_used_at: number | null;
     }>();
+  // A connected provider shows as set up when this app holds a grant (#942).
+  const grantApp = isAppAudience(user.aud) ? user.aud : (c.req.query('app') ?? '');
+  const grants = grantApp
+    ? await c.env.DB.prepare(
+        'SELECT provider, created_at FROM app_oauth_grants WHERE user_id = ? AND app_id = ?',
+      )
+        .bind(user.id, grantApp)
+        .all<{ provider: string; created_at: number }>()
+    : { results: [] };
   // An app only learns which providers are set up, not the user's labels or
   // timestamps (#517).
   if (isAppAudience(user.aud))
-    return c.json({ keys: rows.results.map((r) => ({ provider: r.provider })) });
+    return c.json({
+      keys: [...rows.results, ...grants.results].map((r) => ({ provider: r.provider })),
+    });
   return c.json({
-    keys: rows.results.map((r) => ({
-      provider: r.provider,
-      label: r.label,
-      createdAt: r.created_at,
-      lastUsedAt: r.last_used_at,
-    })),
+    keys: [
+      ...rows.results.map((r) => ({
+        provider: r.provider,
+        label: r.label,
+        createdAt: r.created_at,
+        lastUsedAt: r.last_used_at,
+      })),
+      ...grants.results.map((r) => ({
+        provider: r.provider,
+        label: null,
+        createdAt: r.created_at,
+        lastUsedAt: null,
+      })),
+    ],
   });
 });
 
@@ -459,6 +488,102 @@ keysRoutes.get('/keys/usage', async (c) => {
     .bind(`userkey:${user.id}`, today)
     .first<{ count: number }>();
   return c.json({ used: row?.count ?? 0, limit: 1000, day: today });
+});
+
+// ── Connected providers (OAuth, per user + app; #942) ─────────────────
+
+const CONNECT_STATE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Start a connect. The app calls this with its session (a bare navigation
+ * cannot carry one), so it answers `{ url }` and the SDK sends the browser there.
+ */
+keysRoutes.get('/keys/:provider/connect', async (c) => {
+  const provider = CONNECTED_PROVIDERS[c.req.param('provider')];
+  if (!provider) return c.json({ error: 'unknown_provider' }, 404);
+  const appId = c.req.query('app') ?? '';
+  const user = await requireAppUser(c, appId);
+  const returnTo = c.req.query('return') ?? '';
+  if (!isAllowedReturnTo(returnTo, appId)) return c.json({ error: 'invalid_return' }, 400);
+  if (!c.env.FAS_OAUTH_CLIENT_SECRET?.trim() || !c.env.APP_SECRET_KEK) {
+    return c.json(
+      { error: 'not_configured', message: `${provider.name} connections are not configured yet.` },
+      503,
+    );
+  }
+  const { verifier, challenge } = await pkcePair();
+  const state = b64urlBytes(crypto.getRandomValues(new Uint8Array(32)));
+  const now = Date.now();
+  await c.env.DB.prepare('DELETE FROM oauth_connect_states WHERE expires_at < ?').bind(now).run();
+  await c.env.DB.prepare(
+    'INSERT INTO oauth_connect_states (state, user_id, provider, app_id, verifier, return_to, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(state, user.id, provider.id, appId, verifier, returnTo, now + CONNECT_STATE_TTL_MS)
+    .run();
+  return c.json({ url: authorizeUrl(provider, { state, challenge, appId }) });
+});
+
+/** The provider sends the browser back here with a code; the state row says whose it is. */
+keysRoutes.get('/keys/:provider/callback', async (c) => {
+  const provider = CONNECTED_PROVIDERS[c.req.param('provider')];
+  if (!provider) return c.json({ error: 'unknown_provider' }, 404);
+  const state = c.req.query('state') ?? '';
+  const row = state
+    ? await c.env.DB.prepare(
+        'SELECT user_id, app_id, verifier, return_to, expires_at FROM oauth_connect_states WHERE state = ? AND provider = ?',
+      )
+        .bind(state, provider.id)
+        .first<{
+          user_id: string;
+          app_id: string;
+          verifier: string;
+          return_to: string;
+          expires_at: number;
+        }>()
+    : null;
+  if (!row) return c.json({ error: 'invalid_state' }, 400);
+  // Single use, whatever happens next.
+  await c.env.DB.prepare('DELETE FROM oauth_connect_states WHERE state = ?').bind(state).run();
+  if (row.expires_at < Date.now()) return c.json({ error: 'invalid_state' }, 400);
+
+  const back = (result: string) => {
+    const url = new URL(row.return_to);
+    url.searchParams.set('fas_connect', provider.id);
+    url.searchParams.set('fas_connect_result', result);
+    return c.redirect(url.toString(), 302);
+  };
+  const code = c.req.query('code');
+  if (c.req.query('error') || !code) return back('denied');
+  const kek = c.env.APP_SECRET_KEK;
+  if (!kek) return back('error');
+  try {
+    const tokens = await exchangeCode(c.env, provider, code, row.verifier);
+    await saveGrant(
+      c.env.DB,
+      kek,
+      { userId: row.user_id, provider: provider.id, appId: row.app_id },
+      tokens,
+    );
+  } catch {
+    return back('error');
+  }
+  return back('connected');
+});
+
+/** Disconnect: revoke at the provider, then delete the grant here whatever it said. */
+keysRoutes.delete('/keys/:provider/connect', async (c) => {
+  const provider = CONNECTED_PROVIDERS[c.req.param('provider')];
+  if (!provider) return c.json({ error: 'unknown_provider' }, 404);
+  const appId = c.req.query('app') ?? '';
+  const user = await requireAppUser(c, appId);
+  const who = { userId: user.id, provider: provider.id, appId };
+  let revoked = false;
+  if (c.env.APP_SECRET_KEK) {
+    const tokens = await loadGrant(c.env.DB, c.env.APP_SECRET_KEK, who).catch(() => null);
+    if (tokens) revoked = await revokeToken(c.env, provider, tokens.refresh);
+  }
+  const removed = await deleteGrant(c.env.DB, who);
+  return c.json({ ok: true, removed, revoked });
 });
 
 // ── Store / update a key ──────────────────────────────────────────────

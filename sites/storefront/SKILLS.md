@@ -548,6 +548,26 @@ const keys = await fas.keys.status()
 
 Apps should use the `KeyPrompt` component (see UI section below) to show a prompt when a key is missing, rather than building custom key-entry UI.
 
+#### Connected providers (ProAgentStore)
+
+Some providers are connected through OAuth instead of a pasted key. ProAgentStore (`proagentstore`) lets an app run a task on the user's own agent. The grant is per user and per app; the token stays on the platform and the proxy injects it, so the app never sees it. The app owner allows the host once: `fas proxy allow "https://mcp.proagentstore.online/" --user-key --methods GET,POST`.
+
+```tsx
+if (!(await fas.keys.has('proagentstore'))) {
+  await fas.keys.connect('proagentstore') // approve at ProAgentStore, then back here with ?fas_connect_result=connected
+}
+// Start a task, then poll it. Only these two paths are forwarded; anything else is 403.
+const start = await fas.proxy.fetch('mcp.proagentstore.online/v1/instances/self/tasks', {
+  method: 'POST',
+  body: JSON.stringify({ type: 'web.extract', input: { /* ... */ } }),
+})
+const { id } = await start.json()
+const task = await fas.proxy.fetch(`mcp.proagentstore.online/v1/instances/self/tasks/${id}`)
+await fas.keys.disconnect('proagentstore') // revoke the grant
+```
+
+Errors: 403 `not_connected` (call `connect`), 403 `grant_revoked`, 403 `no_grant` (only the app owner can use it for now, #504), 429 `daily_cap_reached` (50 runs per UTC day).
+
 ### Transactional Email
 
 Send email through the platform's Cloudflare Email Service integration. Apps use the platform sending service; it must be configured for delivery.

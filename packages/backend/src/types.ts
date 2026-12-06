@@ -45,6 +45,12 @@ export interface Env {
    */
   APP_SECRET_KEK?: string;
   /**
+   * Client secret of the `freeappstore-backend` OAuth client registered at ProAgentStore
+   * (#942). Without it the connect route answers 503 `not_configured`.
+   * Set with `~/dev/ops/bin/ops put pags FAS_OAUTH_CLIENT_SECRET` (same value as on proagentstore-mcp).
+   */
+  FAS_OAUTH_CLIENT_SECRET?: string;
+  /**
    * Service binding to the admin Worker. When present (production), /v1/publish
    * calls admin's /api/provision via env.ADMIN.fetch — direct worker-to-worker,
    * no CF edge round-trip, no CF Access gate (intentional: both are trusted

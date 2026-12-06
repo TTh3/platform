@@ -7,6 +7,15 @@ import {
   requireAppUser,
   requireConsoleAppOwner,
 } from '../lib/auth.js';
+import {
+  APP_HEADER,
+  CONNECTED_PROVIDERS,
+  ConnectError,
+  type ConnectedProvider,
+  loadGrant,
+  refreshGrant,
+  type Tokens,
+} from '../lib/connected-provider.js';
 import { openSecret, type SealedSecret, sealSecret } from '../lib/encryption.js';
 import {
   AllowlistError,
@@ -40,6 +49,8 @@ const MAX_REQUEST_BODY_BYTES = 100 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 100 * 1024;
 /** Sent to Anthropic when the app sends none (#897). */
 const ANTHROPIC_VERSION = '2023-06-01';
+/** Refresh a connected-provider access token this long before it expires (#942). */
+const TOKEN_EXPIRY_SKEW_MS = 30_000;
 const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/; // uppercase + underscore convention
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -448,6 +459,11 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     let plaintext: string;
     let injectedUrl: string;
     let injectedHeaders: Headers;
+    let connected: {
+      provider: ConnectedProvider;
+      who: { userId: string; provider: string; appId: string };
+      tokens: Tokens;
+    } | null = null;
 
     if (rule.injectKind === 'user_key') {
       // AI providers (OpenAI, Anthropic, etc.) where users store their own
@@ -478,6 +494,19 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         }
       }
 
+      // A connected provider forwards only the paths its contract allows (#942).
+      const connectedProvider = CONNECTED_PROVIDERS[provider];
+      if (connectedProvider && !connectedProvider.allows(c.req.method, parsedUpstream.pathname)) {
+        return c.json(
+          {
+            error: 'path_not_allowed',
+            provider,
+            message: `${connectedProvider.name} does not allow ${c.req.method} ${parsedUpstream.pathname} through the proxy.`,
+          },
+          403,
+        );
+      }
+
       // Rate-limit user-key proxy calls (1k/day per user, across all apps)
       const userId = (user as CurrentUser).id;
       const userUsage = await checkAndBump(d1UsageStore(c.env.DB), {
@@ -492,8 +521,34 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         );
       }
 
-      const userKey = await resolveUserKey(c.env.DB, userId, provider, kek);
+      let userKey: string | null;
+      if (connectedProvider) {
+        // The OAuth grant for this user and app: refresh an expired access token first.
+        const who = { userId, provider, appId };
+        let tokens = await loadGrant(c.env.DB, kek, who);
+        if (tokens && tokens.expiresAt - TOKEN_EXPIRY_SKEW_MS < Date.now()) {
+          try {
+            tokens = await refreshGrant(c.env, kek, connectedProvider, who, tokens);
+          } catch (err) {
+            return connectFailure(c, err, provider);
+          }
+        }
+        if (tokens) connected = { provider: connectedProvider, who, tokens };
+        userKey = tokens?.access ?? null;
+      } else {
+        userKey = await resolveUserKey(c.env.DB, userId, provider, kek);
+      }
       if (!userKey) {
+        if (connectedProvider) {
+          return c.json(
+            {
+              error: 'not_connected',
+              provider,
+              message: `Connect your ${connectedProvider.name} account to use it in this app.`,
+            },
+            403,
+          );
+        }
         return c.json(
           {
             error: `no_key`,
@@ -513,6 +568,8 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         }
       }
       forwardHeaders.set(...userKeyHeader(provider, plaintext));
+      // The provider ties the grant to one app: set it here, over anything the app sent.
+      if (connected) forwardHeaders.set(APP_HEADER, appId);
       // A server-to-server call with the key injected here. A forwarded Origin
       // makes Anthropic treat it as a direct browser call and answer 401 (#911).
       forwardHeaders.delete('origin');
@@ -629,12 +686,31 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     // Never follow a redirect (#562): its target is not checked against the
     // allowlist or privateUrlReason, and fetch would re-send injected headers
     // to it. The 3xx goes back to the app as is.
-    const upstreamRes = await fetch(injectedUrl, {
-      method: c.req.method,
-      headers: injectedHeaders,
-      body: forwardBody,
-      redirect: 'manual',
-    });
+    const send = () =>
+      fetch(injectedUrl, {
+        method: c.req.method,
+        headers: injectedHeaders,
+        body: forwardBody,
+        redirect: 'manual',
+      });
+    let upstreamRes = await send();
+    // An expired connected-provider token reads as 401: refresh once and retry (#942).
+    if (connected && upstreamRes.status === 401) {
+      await upstreamRes.body?.cancel();
+      try {
+        const fresh = await refreshGrant(
+          c.env,
+          kek,
+          connected.provider,
+          connected.who,
+          connected.tokens,
+        );
+        injectedHeaders.set(...userKeyHeader(connected.who.provider, fresh.access));
+      } catch (err) {
+        return connectFailure(c, err, connected.who.provider);
+      }
+      upstreamRes = await send();
+    }
 
     // Cap response size by reading bytes ourselves; a streaming passthrough
     // would let a hostile upstream chew our CPU minutes.
@@ -677,6 +753,13 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     throw err;
   }
 });
+
+/** A connected-provider token failure, as a JSON error the app can act on. Never carries a token. */
+function connectFailure(c: Ctx, err: unknown, provider: string): Response {
+  if (!(err instanceof ConnectError)) throw err;
+  const status = err.status === 403 || err.status === 503 ? err.status : 502;
+  return c.json({ error: err.code, provider }, status);
+}
 
 function toUint8(v: unknown): Uint8Array {
   if (v instanceof Uint8Array) return v;

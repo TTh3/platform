@@ -1132,6 +1132,8 @@ authRoutes.delete('/auth/me', async (c) => {
   await cleanupHumanReadings(c.env, { userId: user.id });
   await db.batch([
     db.prepare('DELETE FROM user_api_keys WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM app_oauth_grants WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM oauth_connect_states WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM kv WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM friendships WHERE user_a = ? OR user_b = ?').bind(user.id, user.id),
     db.prepare('DELETE FROM app_roles WHERE user_id = ?').bind(user.id),
