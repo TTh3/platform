@@ -128,6 +128,8 @@ export const APP_DATA_TABLES = [
   "app_analytics",
   "app_logs",
   "auth_codes",
+  "app_oauth_grants", // 0071 (#942): connected-provider tokens per user and app
+  "oauth_connect_states", // 0071
   "app_deploy_limits",
   // Community generation (0053). Children first; artifact R2 objects become unreachable.
   "generation_events", // 0058 (#827)
