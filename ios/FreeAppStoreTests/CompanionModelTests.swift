@@ -31,6 +31,7 @@ final class CompanionModelTests: XCTestCase {
     func testAppNameFallsBackToAReadableId() throws {
         let apps: [[String: Any]] = [["id": "ski", "name": "Ski Tracker", "purpose": "Routes", "disclosure": "D", "version": "v"]]
         try local.saveApps(try JSONSerialization.data(withJSONObject: apps))
+        try local.markExpired(userId: "u1")
         let model = CompanionModel(repository: repository)
         XCTAssertEqual(model.appName("ski"), "Ski Tracker")
         XCTAssertEqual(model.appName("books"), "Books")
