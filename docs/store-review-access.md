@@ -30,8 +30,8 @@ tool arguments, screenshots or audit comments. Placement is recorded in
 [ops#64](https://github.com/serge-ivo/ops/issues/64).
 
 Apple placement remains **pending**: App Store Connect redirected to owner sign-in.
-Browser rendering/physical-device feature review and real review work remain separate
-checks; saved credentials and API success are not Apple/Google review approval.
+A physical-iPhone walk-through of the steps below, the route-recording video and real review
+work remain separate checks; saved credentials and API success are not Apple/Google review approval.
 
 Apple requires working review access; Google requires reusable credentials available
 regardless of reviewer location. Keep these identities available for review and subsequent
@@ -43,26 +43,65 @@ Sources: [Apple review access](https://developer.apple.com/help/app-review/befor
 
 ## Review instructions
 
-1. In the companion, choose **Connect account**, then **Reviewer sign-in** on the
-   browser connection page. Use the username and password in the private review fields.
+Works from a fresh iPhone or Android phone with no prior state. Sign-in has two separate
+browsers: the phone's pairing session (private to the app on iOS) and the phone's normal
+browser (for Run and account pages). Reviewer sign-in is offered in each of them separately.
+
+1. In the companion, choose **Sign in to FreeAppStore** (Sharing) or **Connect account**. The
+   pairing page offers **Reviewer sign-in** whenever the review accounts are provisioned. Use the
+   username and password in the private review fields.
 2. Check the device code and approve **Connect this phone**. Return to the companion.
-   The usual device proof and explicit location consent still apply.
-3. For Contribute, choose an app, download the model and select **Run now**. Inspect
-   the real queue and activity. If no work exists, the app displays that state; arrange
-   licensed review work before submission if generation must be exercised.
-4. For Sharing, enable Run and the appropriate OS permissions. Open Run in the **same
-   browser** used for pairing. Choose its normal sign-in button: that browser now offers
-   reviewer sign-in. Use the same review credentials, then test a real recording.
-5. Account settings and deletion use that same browser sign-in procedure. Account
-   deletion remains real. A later successful login recreates only that store's review
-   identity, with the normal session revocation marker; it does not restore deleted data.
-6. **Use normal sign-in instead** exits reviewer mode in the browser. The mode cookie
-   chooses a login screen only; it contains no password/session and grants no access.
+   The usual device proof and explicit location consent still apply. The pairing session is
+   ephemeral on iOS, so it shares no cookies with Safari; nothing below depends on it.
+3. For Contribute, choose an app, download the model and select **Run now**. See
+   [Review jobs for Contribute](#review-jobs-for-contribute).
+4. For Sharing, enable Run and the OS location permissions (Always on iOS). Then, in Safari
+   (Chrome on Android), first open `https://api.freeappstore.online/v1/auth/reviewer/enter`.
+   That page switches reviewer sign-in on in that browser (it sets a cookie that only selects the
+   login screen) and links to Run. In Run, use its normal sign-in button: it now shows the reviewer
+   sign-in. Use the same review credentials, then record a real route.
+5. Account settings and deletion: **Settings** in the companion deletes the account in the app. The
+   web console uses the same browser procedure as step 4. Account deletion remains real. A later
+   successful login recreates only that store's review identity, with the normal session revocation
+   marker; it does not restore deleted data.
+6. **Use normal sign-in instead** on the reviewer sign-in page exits reviewer mode in that browser.
+   The mode cookie chooses a login screen only; it contains no password/session and grants no access.
+
+Why the extra step: the review state is a cookie on the API origin, and the cookie set during
+pairing never reaches Safari after an ephemeral session (this was the old step 4, which could not
+work on iOS). Rather than tie review state to an account (which would need an account to exist
+before it can sign in) or to a device credential (web sessions carry none), the browser opts in
+once through `GET /v1/auth/reviewer/enter`. The route 404s when no reviewer account is
+provisioned, and it grants nothing: signing in still needs the review password.
 
 The browser-specific chooser preserves existing SDK client state and app audiences.
 Native pairing uses the existing one-time authorization code with PKCE and explicit
-device approval. No new phone binary or SDK release is needed for this path. A different
-browser must first connect a device through Reviewer sign-in to enable its chooser.
+device approval. No new phone binary or SDK release is needed for this path.
+
+## Review jobs for Contribute
+
+Contribute lists work that app owners queued, and the review account can claim any of it like
+any contributor (native devices of `review:*` accounts have no extra or reduced rights).
+Nothing is queued for review specifically, and no production job is created by hand.
+
+The existing, safe source is the Books app: its workflow
+[`community-narration.yml`](https://github.com/freeappstore-online/books/actions/workflows/community-narration.yml)
+queues every chapter without narration from the edition's public-domain texts (the edition's
+rights bar is US public domain, `docs/adding-books.md` in that repo), runs daily at about 03:23
+UTC and on every change to the texts, and is idempotent (re-sending the same jobs changes nothing).
+It authenticates with the app's own GitHub OIDC token, so no credential is involved.
+
+Owner step, before submission (and again if the review window is long, since real contributors
+also consume jobs):
+
+1. Check the latest scheduled run of that workflow succeeded, or start one:
+   `gh workflow run community-narration.yml --repo freeappstore-online/books --ref main`.
+2. On a phone connected as `apple-review`, open Contribute and confirm the Books set shows open jobs
+   in its upcoming list (the same list backs `GET /v1/generation/backlog`). Run one job with
+   **Run now** and confirm it uploads and reaches Activity.
+3. If the queue is empty, no accepted job is owed to the reviewer: the app shows that state.
+   Keep the Books queue topped up through the review window and mention it only as
+   "available when queued" in the notes.
 
 ## Provisioning and revocation
 
