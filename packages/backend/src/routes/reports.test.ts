@@ -18,7 +18,13 @@ describe.skipIf(!hasSqlite)('content reports (#894)', () => {
         VALUES ('j1', 's1', 'poetry', 'enchiridion/4', 'x', 'accepted', 0), ('j2', 's1', 'poetry', 'enchiridion/5', 'x', 'open', 0);`);
     const call = async (
       path: string,
-      o: { user?: string | null; aud?: string; method?: string; json?: unknown } = {},
+      o: {
+        user?: string | null;
+        aud?: string;
+        method?: string;
+        json?: unknown;
+        admins?: string;
+      } = {},
     ) => {
       const { user = 'u2', aud = 'poetry', method = 'GET' } = o;
       const headers: Record<string, string> = {};
@@ -27,7 +33,10 @@ describe.skipIf(!hasSqlite)('content reports (#894)', () => {
       const res = await app.request(
         `/v1${path}`,
         { method, headers, ...(o.json === undefined ? {} : { body: JSON.stringify(o.json) }) },
-        { DB: d1, SESSION_SIGNING_KEY: KEY } as unknown as Record<string, unknown>,
+        { DB: d1, SESSION_SIGNING_KEY: KEY, ADMIN_GITHUB_LOGINS: o.admins } as unknown as Record<
+          string,
+          unknown
+        >,
       );
       return { res, body: (await res.json().catch(() => null)) as Record<string, any> | null };
     };
@@ -164,5 +173,36 @@ describe.skipIf(!hasSqlite)('content reports (#894)', () => {
     expect((await call('/apps/poetry/reports', { user: 'u1', aud: 'console' })).body).toEqual({
       reports: [],
     });
+  });
+
+  it('lists open reports across apps to admins only (#948)', async () => {
+    const { call } = setup();
+    await call('/apps/poetry/reports', { method: 'POST', ...report('a') });
+    await call('/apps/other/reports', {
+      method: 'POST',
+      aud: 'other',
+      ...report('b', 'offensive'),
+    });
+    expect((await call('/admin/reports', { user: 'u2', aud: 'console' })).res.status).toBe(403);
+    const { res, body } = await call('/admin/reports', {
+      user: 'u1',
+      aud: 'console',
+      admins: 'alice',
+    });
+    expect(res.status).toBe(200);
+    expect(
+      body!.reports
+        .map((r: Record<string, string>) => [r.app_id, r.content_id, r.reason, r.reporter])
+        .sort(),
+    ).toEqual([
+      ['other', 'b', 'offensive', 'bob'],
+      ['poetry', 'a', 'wrong', 'bob'],
+    ]);
+    const bad = await call('/admin/reports?status=x', {
+      user: 'u1',
+      aud: 'console',
+      admins: 'alice',
+    });
+    expect(bad.res.status).toBe(400);
   });
 });

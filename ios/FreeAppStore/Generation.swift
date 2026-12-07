@@ -51,6 +51,19 @@ struct GenerationAppAvailability {
     }
 }
 
+/// Why a person reports a job's text (#948); the raw values are the backend's `REPORT_REASONS`.
+enum JobReportReason: String, CaseIterable, Identifiable {
+    case offensive, wrong, other
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .offensive: "Offensive or harmful"
+        case .wrong: "Wrong or broken text"
+        case .other: "Something else"
+        }
+    }
+}
+
 /// Read-only awaiting work, with bounded text previews (#861).
 struct BacklogJob: Identifiable, Equatable {
     let id: String
@@ -215,6 +228,16 @@ final class GenerationClient: @unchecked Sendable {
 
     func backlog() async throws -> GenerationBacklog {
         try GenerationBacklog.parse(await api.request("GET", "/generation/backlog", token: try token()))
+    }
+
+    /// Reports a job's text to the app's owner and the platform's admins (#948); the server offers this account no more of
+    /// it. A repeat of an open report is accepted.
+    func reportJob(_ jobId: String, reason: JobReportReason) async throws {
+        guard Self.jobIdPattern.firstMatch(in: jobId, range: NSRange(location: 0, length: jobId.utf16.count)) != nil else {
+            throw CompanionError("Unexpected job id.")
+        }
+        _ = try await api.request("POST", "/generation/jobs/\(jobId)/report", token: try token(),
+                                  body: try JSONSerialization.data(withJSONObject: ["reason": reason.rawValue]))
     }
 
     /// nil when the app has no open job for these models (`204`).

@@ -5,7 +5,7 @@
  * requeue is the existing artifact withdrawal (DELETE .../generation/artifacts/:jobId).
  * The owner sees the reporter's GitHub login, never an email.
  */
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { appExists } from '../lib/apps.js';
 import { HttpError, requireAppUser, requireConsoleAppOwner } from '../lib/auth.js';
 import { nativeBody } from '../lib/native-companion.js';
@@ -39,14 +39,22 @@ function text(value: unknown, max: number, name: string, required: boolean): str
   return t || null;
 }
 
-/** POST /v1/apps/:appId/reports: report an item. A repeat of an open report is a no-op. */
-reportRoutes.post('/apps/:appId/reports', async (c) => {
-  const appId = c.req.param('appId');
-  const user = await requireAppUser(c, appId);
-  if (!(await appExists(c.env, appId))) return c.text('unknown app', 404);
-  const b = await nativeBody(c, 4096);
-  const contentId = text(b.contentId, REPORT_LIMITS.contentIdChars, 'contentId', true)!;
-  const contentType = text(b.contentType, REPORT_LIMITS.contentTypeChars, 'contentType', false);
+/**
+ * Files one report of an item for a user already authorised for the app: validates the body, ignores a repeat of the
+ * user's open report on the item, and refuses past the hourly cap. `fixed` names the item when the route knows it
+ * (the Contribute job report); otherwise the body does.
+ */
+export async function fileReport(
+  c: Context<{ Bindings: Env }>,
+  appId: string,
+  userId: string,
+  b: Record<string, unknown>,
+  fixed?: { contentId: string; contentType: string },
+) {
+  const contentId =
+    fixed?.contentId ?? text(b.contentId, REPORT_LIMITS.contentIdChars, 'contentId', true)!;
+  const contentType =
+    fixed?.contentType ?? text(b.contentType, REPORT_LIMITS.contentTypeChars, 'contentType', false);
   const note = text(b.note, REPORT_LIMITS.noteChars, 'note', false);
   if (!REPORT_REASONS.includes(b.reason as (typeof REPORT_REASONS)[number]))
     throw new HttpError(400, `reason must be one of ${REPORT_REASONS.join(', ')}`);
@@ -57,9 +65,9 @@ reportRoutes.post('/apps/:appId/reports', async (c) => {
     .prepare(
       "SELECT 1 FROM content_reports WHERE app_id = ? AND content_id = ? AND reporter_id = ? AND status = 'open'",
     )
-    .bind(appId, contentId, user.id)
+    .bind(appId, contentId, userId)
     .first();
-  if (open) return c.json({ ok: true, duplicate: true });
+  if (open) return { ok: true, duplicate: true };
 
   // Insert only while under the cap, in one statement, so concurrent requests cannot overshoot it.
   const r = await db
@@ -76,7 +84,7 @@ reportRoutes.post('/apps/:appId/reports', async (c) => {
       contentType,
       b.reason,
       note,
-      user.id,
+      userId,
       now,
       now - HOUR_MS,
       REPORT_LIMITS.perUserAppHour,
@@ -86,7 +94,15 @@ reportRoutes.post('/apps/:appId/reports', async (c) => {
     c.header('Retry-After', '3600');
     throw new HttpError(429, 'too many reports; try again later');
   }
-  return c.json({ ok: true, duplicate: false });
+  return { ok: true, duplicate: false };
+}
+
+/** POST /v1/apps/:appId/reports: report an item. A repeat of an open report is a no-op. */
+reportRoutes.post('/apps/:appId/reports', async (c) => {
+  const appId = c.req.param('appId');
+  const user = await requireAppUser(c, appId);
+  if (!(await appExists(c.env, appId))) return c.text('unknown app', 404);
+  return c.json(await fileReport(c, appId, user.id, await nativeBody(c, 4096)));
 });
 
 interface ReportRow {

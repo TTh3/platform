@@ -5,6 +5,9 @@ import UIKit
 enum ModelState { case none, waiting, installed }
 
 enum ContributeText {
+    /// Where to reach the people who moderate job text (#948), also published on the support page.
+    static let moderationEmail = "support@freeappstore.online"
+
     /// What opting in means, shown before an app is turned on.
     static func disclosure(_ name: String) -> String {
         "This phone will take \(name)'s open jobs, such as narrating a chapter, generate each one with an on-device voice model "
@@ -161,7 +164,7 @@ struct ContributeView: View {
         .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
     }
 
-    /// Auto, Run now or Off (#830). Run now is one run that ignores the conditions, then Auto again.
+    /// Auto, Run now or Off (#830). Run now is one run that waives only the charging requirement (#948), then Auto again.
     enum Mode: String, CaseIterable, Identifiable { case auto = "Auto", runNow = "Run now", off = "Off"; var id: Self { self } }
 
     private var mode: Binding<Mode> {
@@ -203,7 +206,7 @@ struct ContributeView: View {
                     ProgressView(value: downloaded) { Text("Voice model \(Int(downloaded * 100))%") }
                 }
                 if !runner.lastError.isEmpty { Text(runner.lastError).foregroundStyle(.red) }
-                Text("Auto runs in the background whenever your conditions in settings hold. Run now ignores them for one run, needs FreeAppStore open on screen and keeps the screen on meanwhile; leaving the app stops the job in hand without uploading. Off stops everything until you turn it on.")
+                Text("Auto runs in the background whenever your conditions in settings hold. Run now waives only the charging requirement for one run (it still stops for a low battery, Low Power Mode and a critically hot phone), needs FreeAppStore open on screen and keeps the screen on meanwhile; leaving the app stops the job in hand without uploading. Off stops everything until you turn it on.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if runner.running {
                     Button("Stop") { model.stopContributing() }.buttonStyle(.bordered)
@@ -244,11 +247,29 @@ private struct GenerationBacklogView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var refresh = 0
+    @State private var reported: String?
+
+    /// Reports a job's text (#948) and takes it off this list: the server no longer offers it to this account.
+    private func report(_ job: BacklogJob, _ reason: JobReportReason) {
+        Task {
+            do {
+                try await runner.reportJob(job.id, reason: reason)
+                backlog = backlog.map { GenerationBacklog(jobs: $0.jobs.filter { $0.id != job.id }, hasMore: $0.hasMore) }
+                reported = "Reported. This phone will skip that job."
+            } catch {
+                self.error = "Couldn't send the report. Try again."
+            }
+        }
+    }
+
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Up next · awaiting generation").font(.headline)
                 Text("Up to 100 jobs available to your account, oldest first. Only enabled apps run; other devices may take these jobs, so the order can change.").font(.footnote).foregroundStyle(.secondary)
+                Text("The text is written by each app's publisher. Report anything offensive or harmful: it goes to the publisher and to FreeAppStore's moderators (\(ContributeText.moderationEmail)), and this phone skips that job.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if let reported { Text(reported).font(.footnote).foregroundStyle(.green) }
                 Button("Refresh backlog") { refresh += 1 }.disabled(loading)
                 if loading { ProgressView("Loading awaiting jobs…") }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -260,6 +281,12 @@ private struct GenerationBacklogView: View {
                                 Text("\(index + 1). \(model.appName(job.appId)) · \(job.key)").font(.subheadline.bold())
                                 Text("\(job.model) \(job.modelVersion) · \(job.inputChars) characters").font(.caption).foregroundStyle(.secondary)
                                 Text(job.inputPreview).font(.subheadline)
+                                Menu {
+                                    ForEach(JobReportReason.allCases) { reason in
+                                        Button(reason.title) { report(job, reason) }
+                                    }
+                                } label: { Label("Report this text", systemImage: "flag") }
+                                    .font(.footnote)
                                 Divider()
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }

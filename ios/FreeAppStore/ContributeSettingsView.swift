@@ -116,7 +116,7 @@ struct ContributeSettingsView: View {
                     Picker("From", selection: bind(\.quietFrom)) { ForEach(0..<24, id: \.self) { Text(ContributePause.hour($0)).tag($0) } }
                     Picker("To", selection: bind(\.quietTo)) { ForEach(0..<24, id: \.self) { Text(ContributePause.hour($0)).tag($0) } }
                 }
-                note("Low Power Mode always pauses. When a condition stops holding, the job in hand is finished if it is nearly done, otherwise it stops and goes back to the app; Auto carries on by itself once every condition holds again. iOS decides when each background run starts and how long it lasts; plugging in, and a run ending with jobs left, ask it for the next one straight away. Run now ignores these conditions, apart from pausing when hot.")
+                note("Low Power Mode always pauses. When a condition stops holding, the job in hand is finished if it is nearly done, otherwise it stops and goes back to the app; Auto carries on by itself once every condition holds again. iOS decides when each background run starts and how long it lasts; plugging in, and a run ending with jobs left, ask it for the next one straight away. Run now waives only the charging requirement: it still stops for a low battery, Low Power Mode and a critically hot phone.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

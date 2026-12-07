@@ -9,6 +9,7 @@
  * DELETE /v1/admin/collections?app=&collection=&id=    — delete a collection doc
  * GET  /v1/admin/counters?app=&prefix=                — browse counters
  * DELETE /v1/admin/counters?app=&name=                 — reset a counter
+ * GET  /v1/admin/reports?status=&limit=               — content reports across all apps (#948)
  * GET  /v1/admin/users?limit=&offset=                 — browse platform users
  * GET  /v1/admin/apps                                  — list all apps with stats
  * GET  /v1/admin/agent-errors?limit=&since=&user=     — VibeCode errors across all sessions
@@ -216,6 +217,26 @@ contentAdminRoutes.delete('/admin/counters', async (c) => {
     .run();
 
   return c.json({ ok: true });
+});
+
+// ── Content reports (#894, #948) ────────────────────────────────
+
+/** Open content reports across all apps, newest first: the platform moderation queue. */
+contentAdminRoutes.get('/admin/reports', async (c) => {
+  await requireAdmin(c);
+  const limit = queryLimit(c.req.query('limit'), 50, 200);
+  const status = c.req.query('status') ?? 'open';
+  if (!['open', 'resolved', 'dismissed'].includes(status))
+    return c.json({ error: 'status must be open, resolved or dismissed' }, 400);
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.id, r.app_id, r.content_id, r.content_type, r.reason, r.note, r.status, r.created_at,
+       u.github_login AS reporter
+     FROM content_reports r LEFT JOIN users u ON u.id = r.reporter_id
+     WHERE r.status = ? ORDER BY r.created_at DESC LIMIT ?`,
+  )
+    .bind(status, limit)
+    .all<Record<string, unknown>>();
+  return c.json({ reports: results });
 });
 
 // ── Users ───────────────────────────────────────────────────────

@@ -14,7 +14,8 @@ import UserNotifications
 /// straight away when a run ends with jobs left and when the phone is plugged in while the app runs, otherwise in 15
 /// minutes. The mode and conditions (#830) are this phone's: Off cancels every request until turned on again; in Auto a
 /// background run checks the conditions before each claim and between sentences, and stops the job in hand (unless nearly
-/// done) when one fails. Run now ignores them, apart from pausing while hot.
+/// done) when one fails. Run now waives only the charging requirement (#948): it still stops for Low Power Mode, a low
+/// battery and the critical thermal state, and keeps the other conditions.
 @MainActor
 final class ContributeRunner: ObservableObject {
     static let taskId = "online.freeappstore.companion.contribute"
@@ -204,6 +205,9 @@ final class ContributeRunner: ObservableObject {
         for app in local.contributeApps().union((try? local.contributionApps()) ?? []).sorted() { try? await refresh(app, keepGoing: { true }) }
     }
 
+    /// Reports a job's text (#948). The server then offers this account no more of it.
+    func reportJob(_ id: String, reason: JobReportReason) async throws { try await client.reportJob(id, reason: reason) }
+
     /// Sends this phone's report on one of its uploads (#831) and keeps it with the row.
     func report(_ contribution: Contribution, good: Bool, note: String) async throws -> SubmissionReport {
         let report = try await client.report(contribution.appId, submissionId: contribution.submissionId, good: good, note: note)
@@ -242,12 +246,13 @@ final class ContributeRunner: ObservableObject {
         let prefs = local.contributePrefs
         let capabilities = Diagnostics.text(Diagnostics.capabilities(models: models, cpu: prefs.cpu, now: watch.now(hot: DeviceWatch.hot)))
         Self.logger.notice("Capabilities: \(capabilities, privacy: .public)")
-        // The conditions (#830), in the background only: Run now ignores them. Heat is left to `hot`, which waits.
+        // The conditions (#830). Run now waives only charging (#948) and stops at the critical thermal state; in the
+        // background heat is left to `hot`, which waits.
         let store = self.local
         let watch = self.watch
         let usage = Box((jobs: 0, minutes: 0, at: Date.distantPast))
-        let pause: () -> String? = background ? {
-            var now = watch.now(hot: false)
+        let pause: () -> String? = {
+            var now = watch.now(hot: !background && DeviceWatch.critical)
             if Date().timeIntervalSince(usage.value.at) > 30 { // today's usage, read at most every 30 s
                 let rows = (try? store.contributions(limit: 100_000, since: SharingTimeline.today().lowerBound)) ?? []
                 let (jobs, minutes) = ContributeConditions.usage(rows)
@@ -255,8 +260,8 @@ final class ContributeRunner: ObservableObject {
             }
             (now.jobsToday, now.minutesToday) = (usage.value.jobs, usage.value.minutes)
             now.cellularBytes = store.cellularBytes(month: ContributeConditions.month(now.date))
-            return ContributeConditions.pause(prefs, now)?.reason
-        } : { nil }
+            return ContributeConditions.pause(prefs, now, manual: !background)?.reason
+        }
         if let reason = pause() { // nothing to do until it holds; the next request is already in
             paused = reason
             return false
@@ -281,7 +286,7 @@ final class ContributeRunner: ObservableObject {
                 status = "Downloading the \(voice.package.name) voice model"
                 downloading = voice.package.key
                 let counted = Box(Int64(0))
-                _ = try await voice.install(cellular: !background || prefs.cellular, progress: { bytes in
+                _ = try await voice.install(cellular: prefs.cellular, progress: { bytes in
                     cellular(bytes - counted.value)
                     counted.value = bytes
                     Task { @MainActor in

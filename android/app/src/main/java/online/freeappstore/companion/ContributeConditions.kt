@@ -41,6 +41,8 @@ data class ContributeSettings(
 data class DeviceState(
     val connected: Boolean, val unmetered: Boolean, val plugged: Boolean, val battery: Int?, val thermal: Int, val inUse: Boolean,
     val minuteOfDay: Int, val mobileBytes: Long, val jobsToday: Int, val msToday: Long,
+    /** Battery Saver, Android's counterpart of iOS Low Power Mode. */
+    val powerSave: Boolean = false,
 )
 
 /** Why Contribute is not running now: [code] for the log, [text] for the status card. */
@@ -50,7 +52,7 @@ data class Hold(val code: String, val text: String) {
      * given back to this account rather than lost.
      */
     val reason: String get() = when (code) {
-        "unplugged", "battery" -> "unplugged"
+        "unplugged", "battery", "power_save" -> "unplugged"
         "thermal" -> "thermal"
         "offline", "metered", "data_cap" -> "network"
         else -> "user_stop"
@@ -63,12 +65,16 @@ object ContributeConditions {
     const val NEARLY_DONE = 0.8
     /** `PowerManager.THERMAL_STATUS_MODERATE`: pause from here up. */
     const val THERMAL_PAUSE = 2
+    /** `PowerManager.THERMAL_STATUS_CRITICAL`: even Run now stops from here up (#948). */
+    const val THERMAL_CRITICAL = 4
 
     /**
      * The first condition that fails, or null when Contribute may run. [claiming]: about to claim a job, which needs a
-     * connection; a job in hand does not (its upload retries).
+     * connection; a job in hand does not (its upload retries). [manual] (Run now, #948) waives only the charging requirement
+     * and the in-use pause (the phone is in use by definition); a low battery, Battery Saver, mobile data, quiet hours,
+     * daily maximums and heat still stop it, a critical thermal status whatever the thermal setting.
      */
-    fun hold(s: ContributeSettings, d: DeviceState, claiming: Boolean): Hold? = when {
+    fun hold(s: ContributeSettings, d: DeviceState, claiming: Boolean, manual: Boolean = false): Hold? = when {
         s.off -> Hold("off", OFF)
         s.quietHours && within(d.minuteOfDay, s.quietFrom, s.quietTo) -> Hold("quiet_hours", "Quiet hours until ${clock(s.quietTo)}.")
         s.dailyJobs > 0 && d.jobsToday >= s.dailyJobs -> Hold("daily_max", "Daily maximum reached: ${s.dailyJobs} jobs.")
@@ -77,10 +83,11 @@ object ContributeConditions {
         d.connected && !d.unmetered && !s.mobileData -> Hold("metered", "On mobile data. It runs on Wi‑Fi only.")
         d.connected && !d.unmetered && d.mobileBytes >= s.mobileCapMb * 1_000_000L ->
             Hold("data_cap", "Mobile data allowance used: ${d.mobileBytes / 1_000_000} of ${s.mobileCapMb} MB this month.")
-        !d.plugged && !s.onBattery -> Hold("unplugged", "Not plugged in. It runs while charging.")
+        !d.plugged && !s.onBattery && !manual -> Hold("unplugged", "Not plugged in. It runs while charging.")
         !d.plugged && d.battery != null && d.battery < s.minBattery -> Hold("battery", "Battery ${d.battery}% (min ${s.minBattery}%).")
-        s.thermalPause && d.thermal >= THERMAL_PAUSE -> Hold("thermal", "The phone is hot.")
-        d.inUse && !s.slowerInUse -> Hold("in_use", "Phone in use.")
+        manual && d.powerSave -> Hold("power_save", "Battery Saver is on.")
+        (s.thermalPause && d.thermal >= THERMAL_PAUSE) || (manual && d.thermal >= THERMAL_CRITICAL) -> Hold("thermal", "The phone is hot.")
+        d.inUse && !s.slowerInUse && !manual -> Hold("in_use", "Phone in use.")
         else -> null
     }
     /** Whether a job [done] of the way through (0 to 1) finishes despite a failed condition. */
@@ -118,5 +125,6 @@ internal fun contributeDevice(context: Context, local: LocalStore, runMs: Long =
         mobileBytes = local.mobileBytes(),
         jobsToday = local.uploadedSince(today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()),
         msToday = local.runMsToday() + runMs,
+        powerSave = power.isPowerSaveMode,
     )
 }

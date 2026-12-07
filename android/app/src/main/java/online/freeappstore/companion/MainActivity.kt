@@ -99,6 +99,8 @@ data class CompanionActions(
     val refreshContributions: suspend () -> Unit = {}, val openJobs: suspend () -> Map<String, Int>? = { null },
     val generationApps: suspend () -> Map<String, GenerationAppAvailability> = { emptyMap() },
     val backlog: suspend () -> GenerationBacklog = { GenerationBacklog(emptyList(), false) },
+    /** Reports a job's text (#948); the server then offers this account no more of it. Throws when it could not. */
+    val reportJob: suspend (String, JobReportReason) -> Unit = { _, _ -> },
     val contributeStorage: suspend () -> Pair<Long, Long> = { 0L to 0L },
     /** An accepted job's whole input (the preview when unavailable) and its sentence timings, for Play (#820, #824). */
     val loadPlayback: suspend (Contribution) -> Pair<String, List<Segment>> = { it.inputPreview to emptyList() },
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
             openJobs = { withContext(Dispatchers.IO) { runCatching { graph.generation.openJobs(VoicePackages.ALL.map { it.id }.toSet()) }.getOrNull() } },
             generationApps = { withContext(Dispatchers.IO) { graph.generation.availability(VoicePackages.ALL.map { it.id }.toSet(), graph.voices.installed().map { it.pkg.id }.toSet()) } },
             backlog = { withContext(Dispatchers.IO) { graph.generation.backlog() } },
+            reportJob = { id, reason -> withContext(Dispatchers.IO) { graph.generation.reportJob(id, reason) } },
             contributeStorage = { withContext(Dispatchers.IO) { graph.voices.bytes() to graph.local.databaseBytes() } },
             loadPlayback = { c ->
                 withContext(Dispatchers.IO) {

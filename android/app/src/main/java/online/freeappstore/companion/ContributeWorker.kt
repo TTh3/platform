@@ -35,7 +35,7 @@ import org.json.JSONObject
  * job part-way. The conditions are checked before starting, before each claim and between sentences (at most once a
  * second). When one fails, a job at least [ContributeConditions.NEARLY_DONE] through is finished; otherwise it stops, and
  * its attempt record says why ([Hold.reason]: `unplugged`, `thermal`, `network`, `user_stop`), which gives the job back
- * on the server (#841). Run now ignores the conditions for one run. The one network constraint is "connected" (#828):
+ * on the server (#841). Run now waives only the charging requirement for one run (#948). The one network constraint is "connected" (#828):
  * Android 17 blocks the network of an app in the background (`blocked=APP_BACKGROUND`) except for a job that asked for
  * one, so without it every background run found no network and ended at once.
  *
@@ -70,7 +70,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
             return@withContext Result.success()
         }
         stopRequested = false
-        // Run now (#830): this one run ignores the conditions, then Contribute is back on Auto.
+        // Run now (#830): this one run waives only the charging requirement (#948), then Contribute is back on Auto.
         val runNow = inputData.getBoolean(RUN_NOW, false)
         running = if (runNow) "Run now" else "Auto"
         // No other run is live (the lock), so a job still `generating` was left by a run that was killed (#835).
@@ -79,7 +79,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
         var settings = local.contributeSettings
         var device = contributeDevice(applicationContext, local)
         var checkedAt = -1_000L
-        /** The condition that failed (#830), or null; never set for Run now. */
+        /** The condition that failed (#830), or null. */
         var hold: Hold? = null
         /** How far the job in hand is (0 to 1), so one nearly done finishes when a condition fails. */
         var done = 0.0
@@ -90,7 +90,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
             val t = SystemClock.elapsedRealtime()
             if (claiming || t - checkedAt >= 1_000) {
                 checkedAt = t; settings = local.contributeSettings; device = contributeDevice(applicationContext, local, t - started)
-                hold = if (runNow) null else ContributeConditions.hold(settings, device, claiming)
+                hold = ContributeConditions.hold(settings, device, claiming, manual = runNow)
             }
         }
         val keepGoing = {
@@ -114,7 +114,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
             for (model in graph.voices.all) {
                 if (!local.modelWanted(model.pkg) || model.installed) continue
                 if (!keepGoing()) break
-                if (!runNow && !ContributeConditions.modelFits(settings, device, model.pkg.downloadBytes)) { waits = waits ?: "model_waits_for_wifi"; continue }
+                if (!ContributeConditions.modelFits(settings, device, model.pkg.downloadBytes)) { waits = waits ?: "model_waits_for_wifi"; continue }
                 if (model.freeBytes() < model.pkg.spaceNeeded) { waits = waits ?: NO_SPACE; continue }
                 downloaded = 0; downloading = model.pkg.key
                 var counted = 0L
@@ -217,7 +217,7 @@ class ContributeWorker(context: Context, params: WorkerParameters) : CoroutineWo
         /** The plugged-in trigger (#836), and its input flag. */
         private const val PLUGGED = "contribute-plugged"
         private const val TRIGGER = "trigger"
-        /** Run now (#830): one run that ignores the conditions. */
+        /** Run now (#830): one run that waives only the charging requirement (#948). */
         private const val RUN_NOW = "run-now"
         private const val CHANNEL = "fas-contribute"
         private const val SUMMARY_CHANNEL = "fas-contribute-summary"

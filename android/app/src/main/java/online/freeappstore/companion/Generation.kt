@@ -51,6 +51,11 @@ data class GenerationAppAvailability(
     }
 }
 
+/** Why a person reports a job's text (#948); [code] is the backend's `REPORT_REASONS` entry. */
+enum class JobReportReason(val code: String, val label: String) {
+    OFFENSIVE("offensive", "Offensive or harmful"), WRONG("wrong", "Wrong or broken text"), OTHER("other", "Something else")
+}
+
 data class BacklogJob(val id: String, val appId: String, val key: String, val inputPreview: String,
                       val inputChars: Int, val model: String, val modelVersion: String)
 data class GenerationBacklog(val jobs: List<BacklogJob>, val hasMore: Boolean) {
@@ -216,6 +221,14 @@ class GenerationClient(private val api: FasApi, private val credential: () -> St
     private fun submissions(appId: String): List<JSONObject> {
         val list = api.request("GET", "/apps/$appId/generation/submissions", token()).optJSONArray("submissions") ?: return emptyList()
         return (0 until list.length()).map { list.getJSONObject(it) }
+    }
+    /**
+     * Reports a job's text to the app's owner and the platform's admins (#948); the server offers this account no more of
+     * it. [reason] is one of [JobReportReason.code]. A repeat of an open report is accepted.
+     */
+    fun reportJob(jobId: String, reason: JobReportReason) {
+        require(Regex("^[A-Za-z0-9_-]{1,128}$").matches(jobId)) { "Unexpected job id." }
+        api.request("POST", "/generation/jobs/$jobId/report", token(), JSONObject().put("reason", reason.code))
     }
     /** Read-only preview; never claims a job. */
     fun backlog(): GenerationBacklog = GenerationBacklog.parse(api.request("GET", "/generation/backlog", token()))
