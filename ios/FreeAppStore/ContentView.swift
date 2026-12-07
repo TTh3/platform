@@ -277,6 +277,15 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
             contribute.schedule()
         }
     }
+    /// Account deletion (#946): the server deletes first; only then is this phone signed out and cleared.
+    func deleteAccount() {
+        act { [self] in
+            try await repository.deleteAccount()
+            collector.evaluate()
+            contribute.stop()
+            contribute.schedule()
+        }
+    }
     func setPaused(_ value: Bool) {
         do { try local.setPaused(value) } catch { self.error = error.localizedDescription }
         if !value && collector.authorization == .notDetermined { collector.requestWhenInUse() }
@@ -299,6 +308,11 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
         refresh(); collector.evaluate()
     }
 
+    /// A connected app's name, or the id made readable (Contribute lists apps this phone is not connected to).
+    func appName(_ id: String) -> String {
+        apps.first { $0.id == id }?.name ?? id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
     }
@@ -308,29 +322,24 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
 struct ContentView: View {
     @ObservedObject var model: CompanionModel
     @ObservedObject var collector: LocationCollector
-    @ObservedObject var catalogue: CatalogueStore
     @Environment(\.scenePhase) private var phase
     @State private var tab: Tab
 
-    enum Tab { case store, sharing, contribute, settings }
+    enum Tab { case sharing, contribute, settings }
 
-    /// Without `tab`: Sharing when any app has a grant or the connection expired, otherwise Store.
-    init(model: CompanionModel, collector: LocationCollector, catalogue: CatalogueStore, tab: Tab? = nil) {
+    /// Without `tab`: Sharing.
+    init(model: CompanionModel, collector: LocationCollector, tab: Tab? = nil) {
         self.model = model
         self.collector = collector
-        self.catalogue = catalogue
-        _tab = State(initialValue: tab ?? (model.expired || model.apps.contains(where: model.enabled) ? .sharing : .store))
+        _tab = State(initialValue: tab ?? .sharing)
     }
 
     var body: some View {
         TabView(selection: $tab) {
-            StorefrontView(model: model, catalogue: catalogue) { tab = .settings }
-                .tabItem { Label("Store", systemImage: "square.grid.2x2") }
-                .tag(Tab.store)
             SharingDashboardView(model: model, collector: collector)
                 .tabItem { Label("Sharing", systemImage: "location.circle") }
                 .tag(Tab.sharing)
-            ContributeView(model: model, runner: model.contribute, catalogue: catalogue)
+            ContributeView(model: model, runner: model.contribute)
                 .tabItem { Label("Contribute", systemImage: "waveform") }
                 .tag(Tab.contribute)
             SettingsView(model: model, collector: collector)
@@ -338,15 +347,12 @@ struct ContentView: View {
                 .tag(Tab.settings)
         }
         .onChange(of: phase, initial: true) { _, phase in
-            if phase == .active {
-                model.becameActive()
-                Task { await catalogue.refresh() }
-            } else { model.resignActive() }
+            if phase == .active { model.becameActive() } else { model.resignActive() }
         }
         .onOpenURL { model.handle($0) }
         .onChange(of: model.showActivity) { _, show in if show { tab = .contribute } }
         .sheet(item: $model.consent) { app in disclosure(app) }
-        .contributeAlert(name: model.linkedContribute.map(catalogue.name) ?? "", isPresented: Binding(
+        .contributeAlert(name: model.linkedContribute.map(model.appName) ?? "", isPresented: Binding(
             get: { model.signedIn && model.linkedContribute != nil },
             set: { if !$0 { model.linkedContribute = nil } }
         )) {

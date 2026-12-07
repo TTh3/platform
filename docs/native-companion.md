@@ -26,6 +26,7 @@ Device side, `Authorization: Bearer ndev_…`:
 | `DELETE /native/apps/:appId/location` | — | `{ revoked: true }` |
 | `POST /native/locations` | `{ points: [{ id, at, lat, lng, accuracy, grants }] }` (1–100) | `{ acknowledged: [id] }` |
 | `DELETE /native/device` | — | `{ disconnected: true }` |
+| `DELETE /native/me` | — | `{ ok: true }`: deletes the whole account, as `DELETE /v1/auth/me` does (#946) |
 | `POST /native/auth/code` (no credential) | `{ code, label }` | `{ token, deviceId }`; `403` expired or used, `429` too many tries ([QR pairing](#qr-pairing-845)) |
 | `POST /native/pair-codes` | — | `{ code, url, expiresAt }` (a code for another phone, [below](#qr-pairing-845)) |
 
@@ -113,9 +114,10 @@ The phones and the desktop app show who they are signed in as, from `GET /native
 avatar, name, `@login` (GitHub) or the sign-in provider, user id, email if any, platform roles (`user`, `creator`,
 `admin`, derived as for `/auth/me`), the creator's app count with a link to the console, and this device's label,
 pairing date and expiry. The endpoint reads only the credential owner's own row and stores nothing new. The phones
-keep the last answer on the device (Settings; avatar and name in the Store header or toolbar), the desktop app in
+keep the last answer on the device (Settings; the Android Store header or toolbar also shows avatar and name), the desktop app in
 memory (Account page; header and tray menu). **Sign out** revokes this device's credential (`DELETE /native/device`);
-**Delete account** opens the console's deletion flow (#653).
+**Delete account** on iOS asks for confirmation, lists what is deleted, then calls `DELETE /native/me` with the device credential
+(any sign-in provider; the console is not needed) and clears everything on the phone (#946). Android opens the console's deletion flow (#653).
 
 ## On the phone (iOS)
 
@@ -128,11 +130,11 @@ memory (Account page; header and tray menu). **Sign out** revokes this device's 
   history** or **Disconnect this phone**.
 - The sharing map draws that history from the phone. Map backgrounds come from Apple Maps, so Apple receives the
   map area you view; your shared track is not sent to Apple or to FreeAppStore when you view it.
-- The **Store** tab lists every public FAS app from `https://freeappstore.online/registry.json`, fetched
-  without credentials (conditional GET, cached on the phone so it works offline, kept across disconnect).
-  **Open** goes to the app in the browser; the first time for each app it shows how to add it to the Home
-  Screen (Share → Add to Home Screen), with **Don't show this again**. Apps on the recipient list get **Use with
-  companion**, which opens the same disclosure as the Sharing tab. Browsing never creates a grant.
+- **There is no app directory on iOS** (#945, App Review guideline 3.2.2(i)): no Store tab, catalogue, search,
+  favourites, recent apps or Add to Home Screen guide, and the app never fetches `registry.json`. Settings has one
+  **Browse apps on freeappstore.online** link that opens Safari. Tabs: Sharing, Contribute and Settings. Only the
+  curated first-party apps from `GET /native/me` appear, under Sharing, each with its own page (map, timeline,
+  **Places**).
 
 ## On the phone (Android)
 
@@ -152,7 +154,8 @@ memory (Account page; header and tray menu). **Sign out** revokes this device's 
 Per-app places (geofences) that notify the user to open a web app. This is **phone-only**: there is no SDK API, no
 server route and no event stream, and a web app cannot create, read or learn about a place.
 
-- **Setup** is in the app's page in the **Store** tab, under **Places**, on both platforms. A place has a name, a
+- **Setup** is under **Places** on the app's page: the **Store** tab on Android, and on iOS the app's page in the
+  **Sharing** tab (curated first-party apps only, #945). A place has a name, a
   point, a radius (100 to 5,000 m, default 200), a trigger (arrive, leave or both) and optional notification text
   (default `<App name>: you arrived at <place>`, or `left`). It can be edited, paused with its switch or deleted.
   The point comes from **Use my current location**; iOS also lets you tap a MapKit map. Android has no map SDK, so
@@ -182,7 +185,7 @@ Part of community generation ([#727](https://github.com/freeappstore-online/plat
 generate an app's published jobs (narration today) and upload them for everyone. The server decides what is generated
 and verifies every upload; the phone is never trusted.
 
-- **Opt in per app**: the **Contribute from this phone** switch on an app's Store page, Contribute's Settings, or the deep
+- **Opt in per app**: the **Contribute from this phone** switch on an app's Store page (Android) or in Contribute's Settings, or the deep
   link `freeappstore://native/contribute/<appId>`. Each asks first; a link never opts in by itself.
 - **Model**: Kokoro v1.0 (multi-language, the weights Books' CI uses) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
   (Apache-2.0). The runtime is the pinned sherpa-onnx `2.0.3` AAR (fetched by Gradle into `android/app/libs` and checked
@@ -305,7 +308,7 @@ claims, the same skipping, sentence timings, lease extension, upload checks and 
   (`GET /generation/open`, Kokoro sets only) with their switch and open-job count, the voice model download, progress
   and delete, **When to run** (the conditions, below), **Overnight summary**, and the space the model and the record
   take. A **Contribute from this phone** switch
-  is also on each app's Store page while signed in, and the link `freeappstore://native/contribute/<appId>`. Each asks
+  is also on each app's Store page while signed in (Android), and the link `freeappstore://native/contribute/<appId>`. Each asks
   first; a link never opts in by itself.
 - **Modes and conditions** (#830), all on the phone (the server has no per-user cap). The status card starts with
   **Auto · Run now · Off**. **Auto** (default) runs in the background whenever every condition holds and always says

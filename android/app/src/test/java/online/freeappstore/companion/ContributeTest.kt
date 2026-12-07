@@ -618,6 +618,26 @@ class ContributeTest {
             "data_cap" to "network", "offline" to "network", "in_use" to "user_stop", "quiet_hours" to "user_stop", "daily_max" to "user_stop", "off" to "user_stop"),
             listOf("unplugged", "battery", "thermal", "metered", "data_cap", "offline", "in_use", "quiet_hours", "daily_max", "off").associateWith { Hold(it, "").reason })
     }
+    /** #948: Run now waives only the charging requirement (and the in-use pause); every other condition still stops it. */
+    @Test fun runNowWaivesOnlyCharging() {
+        val d = ContributeSettings()
+        fun hold(s: ContributeSettings = d, dev: DeviceState = idle) = ContributeConditions.hold(s, dev, claiming = true, manual = true)
+        val battery = idle.copy(plugged = false)
+        assertNull("charging is waived", hold(dev = battery))
+        assertNull("so is the in-use pause", hold(dev = idle.copy(inUse = true)))
+        assertEquals(Hold("battery", "Battery 28% (min 40%)."), hold(dev = battery.copy(battery = 28)))
+        assertEquals("power_save", hold(dev = battery.copy(powerSave = true))?.code)
+        assertEquals("thermal", hold(dev = battery.copy(thermal = ContributeConditions.THERMAL_PAUSE))?.code)
+        assertEquals("a critical phone stops Run now whatever the setting", "thermal",
+            hold(d.copy(thermalPause = false), battery.copy(thermal = ContributeConditions.THERMAL_CRITICAL))?.code)
+        assertNull(hold(d.copy(thermalPause = false), battery.copy(thermal = 3)))
+        assertEquals("metered", hold(dev = idle.copy(unmetered = false))?.code)
+        assertEquals("offline", hold(dev = idle.copy(connected = false, unmetered = false))?.code)
+        assertEquals("quiet_hours", hold(d.copy(quietHours = true))?.code)
+        assertEquals("daily_max", hold(d.copy(dailyJobs = 20), idle.copy(jobsToday = 20))?.code)
+        assertEquals("unplugged", Hold("power_save", "").reason)
+        assertEquals(Hold("unplugged", "Not plugged in. It runs while charging."), ContributeConditions.hold(d, battery, claiming = true))
+    }
     /** #830: nearly done finishes; the model waits for Wi‑Fi unless the allowance covers it; CPU rests. */
     @Test fun nearlyDoneFinishesAndTheCpuSettingRests() {
         assertTrue(ContributeConditions.finishes(0.8)); assertFalse(ContributeConditions.finishes(0.79))

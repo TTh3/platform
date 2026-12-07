@@ -8,6 +8,7 @@
  * app only through that app.
  */
 import { type Context, Hono } from 'hono';
+import { deleteAccount } from '../lib/account-deletion.js';
 import { FAS_APP_ROWS } from '../lib/apps.js';
 import {
   HttpError,
@@ -155,6 +156,17 @@ nativeRoutes.delete('/native/device', async (c) => {
   const device = await nativeDevice(c);
   await c.env.DB.prepare('DELETE FROM native_devices WHERE id = ?').bind(device.id).run();
   return c.json({ disconnected: true });
+});
+
+/**
+ * Delete the device owner's whole account (#946), with the same semantics as
+ * `DELETE /v1/auth/me`. The device credential is enough, so it works for every
+ * sign-in provider, including ones the web console cannot sign in with.
+ */
+nativeRoutes.delete('/native/me', async (c) => {
+  const device = await nativeDevice(c);
+  await deleteAccount(c.env, device.user_id);
+  return c.json({ ok: true });
 });
 
 /**

@@ -81,8 +81,6 @@ final class ScreenshotTests: XCTestCase {
         }
         let model = CompanionModel(repository: CompanionRepository(local: local, secure: secure, api: FasApi(configuration: configuration)))
         model.becameActive() // syncs against the stub
-        let catalogue = CatalogueStore(directory: directory.appendingPathComponent("catalogue")) // the live registry
-        await catalogue.refresh()
         try await Task.sleep(for: .seconds(2))
         // Then a few more fixes that have not synced yet.
         for k in 0..<4 {
@@ -95,7 +93,7 @@ final class ScreenshotTests: XCTestCase {
             // #733: Contribute at the largest accessibility text size; no word may break.
             let large = UIWindow(windowScene: scene)
             large.overrideUserInterfaceStyle = style
-            large.rootViewController = UIHostingController(rootView: ContributeView(model: model, runner: model.contribute, catalogue: catalogue)
+            large.rootViewController = UIHostingController(rootView: ContributeView(model: model, runner: model.contribute)
                 .environment(\.dynamicTypeSize, .accessibility5))
             large.makeKeyAndVisible()
             try await Task.sleep(for: .seconds(3))
@@ -112,9 +110,9 @@ final class ScreenshotTests: XCTestCase {
             // #820: Activity, a job's detail and Contribute settings, at the largest accessibility size and the default one.
             let accepted = try XCTUnwrap(model.allContributions().first { $0.jobId == "j1" })
             let screens: [(String, AnyView)] = [
-                ("activity", AnyView(ContributeActivityView(model: model, catalogue: catalogue))),
-                ("job", AnyView(ContributionDetailView(contribution: accepted, appName: catalogue.name("books")) { try await model.report(accepted, good: $0, note: $1) })),
-                ("settings", AnyView(ContributeSettingsView(model: model, runner: model.contribute, catalogue: catalogue))),
+                ("activity", AnyView(ContributeActivityView(model: model))),
+                ("job", AnyView(ContributionDetailView(contribution: accepted, appName: model.appName("books")) { try await model.report(accepted, good: $0, note: $1) })),
+                ("settings", AnyView(ContributeSettingsView(model: model, runner: model.contribute))),
             ]
             for (screen, view) in screens {
                 for (label, size) in [("ax5", DynamicTypeSize.accessibility5), ("default", .large)] {
@@ -127,10 +125,10 @@ final class ScreenshotTests: XCTestCase {
                     window.isHidden = true
                 }
             }
-            for tab in [ContentView.Tab.store, .sharing, .contribute, .settings] {
+            for tab in [ContentView.Tab.sharing, .contribute, .settings] {
                 let window = UIWindow(windowScene: scene)
                 window.overrideUserInterfaceStyle = style
-                window.rootViewController = UIHostingController(rootView: ContentView(model: model, collector: model.collector, catalogue: catalogue, tab: tab))
+                window.rootViewController = UIHostingController(rootView: ContentView(model: model, collector: model.collector, tab: tab))
                 window.makeKeyAndVisible()
                 try await Task.sleep(for: .seconds(3))
                 try save(window, to: "\(output)/\(tab)-\(name).png")
@@ -155,15 +153,6 @@ final class ScreenshotTests: XCTestCase {
             try await Task.sleep(for: .seconds(2))
             try save(log, to: "\(output)/activity-\(name).png")
             log.isHidden = true
-            // #620: Run's store page, with Use with companion.
-            let storeRun = try XCTUnwrap(catalogue.apps.first { $0.id == "run" })
-            let page = UIWindow(windowScene: scene)
-            page.overrideUserInterfaceStyle = style
-            page.rootViewController = UIHostingController(rootView: NavigationStack { AppDetailView(app: storeRun, model: model, catalogue: catalogue, open: { _ in }) })
-            page.makeKeyAndVisible()
-            try await Task.sleep(for: .seconds(2))
-            try save(page, to: "\(output)/store-run-\(name).png")
-            page.isHidden = true
             // The whole dashboard, past the fold.
             let tall = UIWindow(windowScene: scene)
             tall.frame = CGRect(x: 0, y: 0, width: scene.screen.bounds.width, height: 1_900)
@@ -180,7 +169,7 @@ final class ScreenshotTests: XCTestCase {
         model.refresh()
         for tab in [ContentView.Tab.sharing, .settings] {
             let window = UIWindow(windowScene: scene)
-            window.rootViewController = UIHostingController(rootView: ContentView(model: model, collector: model.collector, catalogue: catalogue, tab: tab))
+            window.rootViewController = UIHostingController(rootView: ContentView(model: model, collector: model.collector, tab: tab))
             window.makeKeyAndVisible()
             try await Task.sleep(for: .seconds(3))
             try save(window, to: "\(output)/expired-\(tab)-light.png")

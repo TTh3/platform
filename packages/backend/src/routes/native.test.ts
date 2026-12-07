@@ -154,6 +154,24 @@ describe.skipIf(!hasSqlite)('FAS native companion', () => {
       INSERT INTO apps (id, owner_login, owner_id, created_at) VALUES ('run', 'alice', 'gh:1', 0), ('other', 'bob', 'gh:2', 0);`);
   });
 
+  it('offers Continue with Apple first, and only once Apple is configured (#947)', async () => {
+    expect((await pairing()).page).not.toContain('Continue with Apple');
+    env = {
+      ...env,
+      APPLE_CLIENT_ID: 'c',
+      APPLE_TEAM_ID: 't',
+      APPLE_KEY_ID: 'k',
+      APPLE_PRIVATE_KEY: 'p',
+    } as typeof env;
+    const { page } = await pairing();
+    const link = page.match(/href="([^"]+apple\/start[^"]+)"/)![1]!.replaceAll('&#38;', '&');
+    const url = new URL(link);
+    expect(url.searchParams.get('app_id')).toBe('native');
+    expect(url.searchParams.get('response_mode')).toBe('code');
+    expect(url.searchParams.get('return_to')).toBe(`${API}/v1/native/auth/callback`);
+    expect(page.indexOf('Continue with Apple')).toBeLessThan(page.indexOf('Continue with GitHub'));
+  });
+
   it('signs in through the FAS code flow with the native first-party return only', async () => {
     const p = await pairing();
     const link = new URL(
@@ -538,6 +556,36 @@ describe.skipIf(!hasSqlite)('FAS native companion', () => {
     await grant(bob.token);
     db.exec("DELETE FROM apps WHERE id='run'");
     expect(rows('SELECT * FROM native_grants')).toHaveLength(0);
+  });
+
+  it('the device credential deletes the whole account, whatever the sign-in provider (#946)', async () => {
+    db.exec(
+      "INSERT INTO users (id, github_id, github_login, provider, created_at) VALUES ('google:9', 0, 'gail', 'google', 0)",
+    );
+    db.exec(
+      "INSERT INTO kv (app_id, user_id, key, value, value_size_bytes, updated_at) VALUES ('run', 'google:9', 'k', 'v', 1, 0)",
+    );
+    const gail = await device('google:9');
+    const bob = await device('gh:2');
+    // Only a device credential: no credential, a console session or someone else's device is no use.
+    expect((await request('/native/me', 'DELETE')).status).toBe(401);
+    expect(
+      (await request('/native/me', 'DELETE', undefined, await appToken('google:9', 'console')))
+        .status,
+    ).toBe(401);
+    expect(rows("SELECT id FROM users WHERE id = 'google:9'")).toHaveLength(1);
+
+    const del = await request('/native/me', 'DELETE', undefined, gail.token);
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ ok: true });
+    expect(rows("SELECT id FROM users WHERE id = 'google:9'")).toHaveLength(0);
+    expect(rows("SELECT * FROM kv WHERE user_id = 'google:9'")).toHaveLength(0);
+    expect(rows("SELECT * FROM native_devices WHERE user_id = 'google:9'")).toHaveLength(0);
+    expect((await request('/native/me', 'GET', undefined, gail.token)).status).toBe(401);
+    // Other accounts are untouched, and a second call is refused.
+    expect(rows("SELECT id FROM users WHERE id = 'gh:2'")).toHaveLength(1);
+    expect((await request('/native/me', 'GET', undefined, bob.token)).status).toBe(200);
+    expect((await request('/native/me', 'DELETE', undefined, gail.token)).status).toBe(401);
   });
 
   it('caps pairings per IP per day', async () => {

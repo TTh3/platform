@@ -112,10 +112,13 @@ can't reliably tell a metered connection. It does not keep the computer awake.
 
 ## Phones
 
-The Store opens with **Quick access**: favourites and recently opened apps, with **Open** buttons.
+On Android the Store opens with **Quick access**: favourites and recently opened apps, with **Open** buttons.
 Star apps in the list or on their detail page. **Clear recently used** keeps favourites. Shortcuts are
 stored on this phone, independently of pairing, and survive app updates. Opening an app still uses
 your browser or Safari; viewing its details alone does not add it to Recently used.
+
+The iPhone app has no app directory: it opens on Sharing, with Contribute and Settings beside it. Settings has
+a **Browse apps on freeappstore.online** link that opens Safari.
 
 The [website](https://freeappstore.online/) has the same quick access section and star controls. Its
 shortcuts stay in that browser. None of these lists sync across devices or require sign-in; favourites
@@ -154,7 +157,7 @@ locked. **Pause all**, or pause one app, stops sharing without deleting anything
 
 1. Connect the phone.
 2. On **Contribute**, turn on apps (gear icon) and download the voice model.
-3. Choose **Auto** (runs by itself when its conditions hold), **Run now** (one run, ignoring most conditions) or
+3. Choose **Auto** (runs by itself when its conditions hold), **Run now** (one run that waives only the charging requirement) or
    **Off** (stops and stays off).
 
 Conditions, in the gear's settings: Wi-Fi only or a monthly mobile-data allowance; charging only or a battery
@@ -169,6 +172,11 @@ in settings.
 Tap **Refresh backlog** to check again. It includes apps you have not enabled; only enabled apps run,
 and other devices can claim these jobs before your phone does.
 
+**Report this text**: job text is written by each app's publisher. On each preview, **Report this text** sends the
+job and a reason (offensive or harmful, wrong or broken, something else) to the app's owner in the console and to
+FreeAppStore's moderators, and your account is not offered that job again. To reach the moderators directly, email
+support@freeappstore.online.
+
 ### What keeps running
 
 | | Android | iPhone |
@@ -176,6 +184,7 @@ and other devices can claim these jobs before your phone does.
 | Phone locked | Contribute runs when its conditions hold; location keeps recording | Contribute only when iOS starts it; location keeps recording |
 | Overnight | Runs while plugged in on Wi-Fi (defaults) | iOS decides if and when. Nothing is guaranteed overnight |
 | **Run now** | Runs in the background with a notification | Needs the app on screen; leaving it hands over to background runs |
+| Run now and conditions | Waives only charging; a low battery, Battery Saver, mobile data, quiet hours, daily maximums and heat still stop it | Waives only charging; a low battery, Low Power Mode, mobile data, quiet hours, daily maximums and heat still stop it |
 | Unplugged (charging only) | Stops, unless the job is 80% done | Stops, unless the job is 80% done |
 | Offline | Retries for a short time; the job is given back later | Same |
 | The system ends the run | The job in hand stops and is given back | The job in hand stops and is given back |

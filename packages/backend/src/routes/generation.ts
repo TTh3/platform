@@ -32,6 +32,7 @@ import {
 } from '../lib/shared-speech-generation.js';
 import type { Env } from '../types.js';
 import { APP_ORG_ID, DEPLOY_AUDIENCE } from './deploy.js';
+import { fileReport } from './reports.js';
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -240,11 +241,16 @@ const INTERRUPTED = [
 ];
 
 /** Claim, discovery and backlog use the same durable, bounded retry eligibility (#928). */
+/** `content_reports.content_type` of a report of a job's text (content id: the job key). */
+const JOB_REPORT_TYPE = 'generation_job';
+
 export const generationClaimable = (
   user: string,
   now: string,
 ) => `j.status = 'open' AND s.require_attestation = 0
   AND NOT EXISTS (SELECT 1 FROM generation_blocks b WHERE b.app_id = j.app_id AND b.user_id = ${user})
+  AND NOT EXISTS (SELECT 1 FROM content_reports r WHERE r.app_id = j.app_id AND r.content_id = j.key
+    AND r.reporter_id = ${user} AND r.content_type = '${JOB_REPORT_TYPE}')
   AND NOT EXISTS (SELECT 1 FROM generation_submissions x WHERE x.job_id = j.id AND x.user_id = ${user}
     AND x.status IN ('pending', 'accepted'))
   AND NOT EXISTS (SELECT 1 FROM generation_leases l WHERE l.job_id = j.id AND l.user_id = ${user}
@@ -1592,6 +1598,26 @@ generationRoutes.get('/generation/backlog', async (c) => {
     })),
     hasMore: results.length > 100,
   });
+});
+
+/**
+ * A contributor reports a job's text (guideline 1.2 on iOS). It is a content report (#894): the app's owner and
+ * admins see it with the others. The reporter's device is not offered the job again.
+ */
+generationRoutes.post('/generation/jobs/:jobId/report', async (c) => {
+  const who = await contributor(c);
+  const job = await c.env.DB.prepare(
+    `SELECT j.app_id, j.key FROM generation_jobs j JOIN apps a ON a.id = j.app_id AND ${FAS_APP_ROWS} WHERE j.id = ?`,
+  )
+    .bind(c.req.param('jobId'))
+    .first<{ app_id: string; key: string }>();
+  if (!job) return c.text('not found', 404);
+  return c.json(
+    await fileReport(c, job.app_id, who.id, await nativeBody(c, 4096), {
+      contentId: job.key,
+      contentType: JOB_REPORT_TYPE,
+    }),
+  );
 });
 
 generationRoutes.get('/apps/:appId/generation/sets/:setId/manifest', async (c) => {

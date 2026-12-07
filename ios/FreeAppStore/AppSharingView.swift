@@ -65,6 +65,7 @@ struct AppSharingView: View {
                     .frame(height: 320)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 summary
+                PlacesSection(appId: app.id, appName: app.name, monitor: model.places)
                 NavigationLink { ActivityLogView(model: model, appId: app.id) } label: {
                     HStack { Label("Activity", systemImage: "list.bullet.rectangle"); Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }
                 }

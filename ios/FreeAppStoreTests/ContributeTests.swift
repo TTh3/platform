@@ -21,6 +21,8 @@ final class ContributeTests: XCTestCase {
         XCTAssertThrowsError(try GenerationBacklog.parse(["jobs": [["id": "broken"]], "hasMore": false]))
         XCTAssertNotNil(FasApi.endpoint("/generation/backlog"))
         XCTAssertNil(FasApi.endpoint("/generation/backlog/other"))
+        XCTAssertEqual(FasApi.endpoint("/generation/jobs/job-1/report")?.absoluteString, "https://api.freeappstore.online/v1/generation/jobs/job-1/report")
+        XCTAssertNil(FasApi.endpoint("/generation/jobs/job-1/other"))
     }
 
     private let now: Int64 = 1_000_000_000_000
@@ -970,6 +972,28 @@ final class ContributeTests: XCTestCase {
         _ = try await contributor.run(["books"], keepGoing: { true })
         XCTAssertEqual(log.rows["j2"]?.reason, "lease_expired")
         XCTAssertFalse(contributor.drained, "a job not done: jobs may be left")
+    }
+
+    /// #948: Run now waives only the charging requirement; every other condition still stops it.
+    func testRunNowWaivesOnlyCharging() {
+        let p = ContributePrefs()
+        let unplugged = DeviceNow(plugged: false, battery: 80, network: "wifi")
+        XCTAssertEqual(ContributeConditions.pause(p, unplugged), .unplugged)
+        XCTAssertNil(ContributeConditions.pause(p, unplugged, manual: true))
+        var low = unplugged; low.battery = 20
+        XCTAssertEqual(ContributeConditions.pause(p, low, manual: true), .battery(level: 20, min: 40))
+        var saver = unplugged; saver.lowPower = true
+        XCTAssertEqual(ContributeConditions.pause(p, saver, manual: true), .lowPower)
+        var hot = unplugged; hot.hot = true
+        XCTAssertEqual(ContributeConditions.pause(p, hot, manual: true), .hot)
+        var cool = p; cool.thermal = false
+        XCTAssertEqual(ContributeConditions.pause(cool, hot, manual: true), .hot, "a critically hot phone stops Run now whatever the setting")
+        var cellular = unplugged; cellular.network = "cellular"
+        XCTAssertEqual(ContributeConditions.pause(p, cellular, manual: true), .mobileData)
+        var quiet = p; quiet.quiet = true; quiet.quietFrom = 0; quiet.quietTo = 24
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!
+        var night = unplugged; night.calendar = calendar; night.date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 3))!
+        XCTAssertEqual(ContributeConditions.pause(quiet, night, manual: true), .quietHours(from: 0, to: 24))
     }
 
     /// #830: the conditions, decided on the phone. Defaults: Auto, Wi-Fi only, charging only, 40% minimum, pause when hot.

@@ -5,16 +5,17 @@ import SwiftUI
 /// Places for one app (#895): where the phone should notify the user to open it. Set up here only; the app never
 /// sees them.
 struct PlacesSection: View {
-    let app: CatalogueApp
+    let appId: String
+    let appName: String
     @ObservedObject var monitor: PlaceMonitor
     @State private var editing: Place?
 
     var body: some View {
-        let places = monitor.forApp(app.id)
+        let places = monitor.forApp(appId)
         GroupBox {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Places").font(.headline)
-                Text("Get a notification that opens \(app.name) when you arrive at or leave a place. Places stay on this phone: nothing is uploaded and \(app.name) never sees them.")
+                Text("Get a notification that opens \(appName) when you arrive at or leave a place. Places stay on this phone: nothing is uploaded and \(appName) never sees them.")
                     .font(.footnote).foregroundStyle(.secondary)
                 ForEach(places) { place in
                     HStack {
@@ -37,7 +38,7 @@ struct PlacesSection: View {
                     Text("You have \(PlaceRules.max) places, the most iOS can watch. Delete one to add another.").font(.footnote)
                 } else {
                     Button("Add a place") {
-                        editing = Place(id: "", appId: app.id, appName: app.name, name: "", lat: 0, lng: 0, radius: PlaceRules.defaultRadius)
+                        editing = Place(id: "", appId: appId, appName: appName, name: "", lat: 0, lng: 0, radius: PlaceRules.defaultRadius)
                     }.buttonStyle(.bordered)
                 }
             }

@@ -5,14 +5,12 @@ import SwiftUI
 /// the server's verdicts on this phone's submissions.
 struct ContributeActivityView: View {
     @ObservedObject var model: CompanionModel
-    @ObservedObject var catalogue: CatalogueStore
     @State private var filter: ContributeFilter
     @State private var app: String?
     @State private var rows: [Contribution] = []
 
-    init(model: CompanionModel, catalogue: CatalogueStore, filter: ContributeFilter = .all) {
+    init(model: CompanionModel, filter: ContributeFilter = .all) {
         self.model = model
-        self.catalogue = catalogue
         _filter = State(initialValue: filter)
     }
 
@@ -55,12 +53,12 @@ struct ContributeActivityView: View {
                 Section(group.day.formatted(date: .complete, time: .omitted)) {
                     ForEach(group.rows, id: \.jobId) { row in
                         NavigationLink {
-                            ContributionDetailView(contribution: row, appName: catalogue.name(row.appId), reload: model.contribution) {
+                            ContributionDetailView(contribution: row, appName: model.appName(row.appId), reload: model.contribution) {
                                 try await model.report(row, good: $0, note: $1)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(catalogue.name(row.appId)) · \(row.key)").font(.subheadline.weight(.semibold))
+                                Text("\(model.appName(row.appId)) · \(row.key)").font(.subheadline.weight(.semibold))
                                 Text((ContributeText.labels[row.status] ?? row.status) + " · "
                                      + Date(timeIntervalSince1970: Double(row.at) / 1000).formatted(date: .omitted, time: .shortened))
                                     .font(.footnote).foregroundStyle(.secondary)
@@ -71,14 +69,14 @@ struct ContributeActivityView: View {
                 }
             }
         }
-        .navigationTitle(app.map { "\(catalogue.name($0)) activity" } ?? "Activity")
+        .navigationTitle(app.map { "\(model.appName($0)) activity" } ?? "Activity")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
                 Picker("App", selection: $app) {
                     Text("All apps").tag(String?.none)
-                    ForEach(Set(rows.map(\.appId)).sorted { catalogue.name($0).localizedStandardCompare(catalogue.name($1)) == .orderedAscending }, id: \.self) {
-                        Text(catalogue.name($0)).tag(String?.some($0))
+                    ForEach(Set(rows.map(\.appId)).sorted { model.appName($0).localizedStandardCompare(model.appName($1)) == .orderedAscending }, id: \.self) {
+                        Text(model.appName($0)).tag(String?.some($0))
                     }
                 }
             } label: { Label("App", systemImage: "line.3.horizontal.decrease.circle") }

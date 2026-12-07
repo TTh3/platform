@@ -5,6 +5,9 @@ import UIKit
 enum ModelState { case none, waiting, installed }
 
 enum ContributeText {
+    /// Where to reach the people who moderate job text (#948), also published on the support page.
+    static let moderationEmail = "support@freeappstore.online"
+
     /// What opting in means, shown before an app is turned on.
     static func disclosure(_ name: String) -> String {
         "This phone will take \(name)'s open jobs, such as narrating a chapter, generate each one with an on-device voice model "
@@ -77,11 +80,6 @@ enum ContributeFilter: String, CaseIterable, Identifiable {
     func shows(_ status: String) -> Bool { self == .all || Self.of(status) == self }
 }
 
-extension CatalogueStore {
-    /// The app's name from the store, or its id.
-    func name(_ id: String) -> String { apps.first { $0.id == id }?.name ?? id }
-}
-
 extension View {
     /// Asks before opting in to contribute to `name`.
     func contributeAlert(name: String, isPresented: Binding<Bool>, confirm: @escaping () -> Void) -> some View {
@@ -133,7 +131,6 @@ struct AdaptiveToggle: View {
 struct ContributeView: View {
     @ObservedObject var model: CompanionModel
     @ObservedObject var runner: ContributeRunner
-    @ObservedObject var catalogue: CatalogueStore
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
@@ -145,7 +142,7 @@ struct ContributeView: View {
                     if model.signedIn {
                         status
                         today
-                        GenerationBacklogView(runner: runner, catalogue: catalogue)
+                        GenerationBacklogView(model: model, runner: runner)
                     } else {
                         Button("Sign in to FreeAppStore") { model.connect() }.buttonStyle(.borderedProminent).disabled(model.busy)
                         PairByCode(model: model)
@@ -155,10 +152,10 @@ struct ContributeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle("Contribute")
-            .navigationDestination(isPresented: $model.showActivity) { ContributeActivityView(model: model, catalogue: catalogue) }
+            .navigationDestination(isPresented: $model.showActivity) { ContributeActivityView(model: model) }
             .toolbar {
                 if model.signedIn {
-                    NavigationLink { ContributeSettingsView(model: model, runner: runner, catalogue: catalogue) } label: {
+                    NavigationLink { ContributeSettingsView(model: model, runner: runner) } label: {
                         Label("Contribute settings", systemImage: "gearshape")
                     }
                 }
@@ -167,7 +164,7 @@ struct ContributeView: View {
         .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
     }
 
-    /// Auto, Run now or Off (#830). Run now is one run that ignores the conditions, then Auto again.
+    /// Auto, Run now or Off (#830). Run now is one run that waives only the charging requirement (#948), then Auto again.
     enum Mode: String, CaseIterable, Identifiable { case auto = "Auto", runNow = "Run now", off = "Off"; var id: Self { self } }
 
     private var mode: Binding<Mode> {
@@ -196,7 +193,7 @@ struct ContributeView: View {
                 Text(state.title).font(.title3.bold())
                 Text(state.why).foregroundStyle(runner.running && runner.cooling || state.title == "Paused" ? .orange : .secondary)
                 if let app = runner.app, let job = runner.job {
-                    Text("\(catalogue.name(app)) · \(job)").font(.headline)
+                    Text("\(model.appName(app)) · \(job)").font(.headline)
                 }
                 if let sentences = runner.sentences, sentences.total > 0 {
                     ProgressView(value: Double(sentences.done), total: Double(sentences.total)) {
@@ -209,7 +206,7 @@ struct ContributeView: View {
                     ProgressView(value: downloaded) { Text("Voice model \(Int(downloaded * 100))%") }
                 }
                 if !runner.lastError.isEmpty { Text(runner.lastError).foregroundStyle(.red) }
-                Text("Auto runs in the background whenever your conditions in settings hold. Run now ignores them for one run, needs FreeAppStore open on screen and keeps the screen on meanwhile; leaving the app stops the job in hand without uploading. Off stops everything until you turn it on.")
+                Text("Auto runs in the background whenever your conditions in settings hold. Run now waives only the charging requirement for one run (it still stops for a low battery, Low Power Mode and a critically hot phone), needs FreeAppStore open on screen and keeps the screen on meanwhile; leaving the app stops the job in hand without uploading. Off stops everything until you turn it on.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if runner.running {
                     Button("Stop") { model.stopContributing() }.buttonStyle(.bordered)
@@ -225,7 +222,7 @@ struct ContributeView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: size.isAccessibilitySize ? 1 : 2),
                   alignment: .leading, spacing: 12) {
             ForEach(ContributeFilter.allCases.filter { $0 != .all }) { filter in
-                NavigationLink { ContributeActivityView(model: model, catalogue: catalogue, filter: filter) } label: {
+                NavigationLink { ContributeActivityView(model: model, filter: filter) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(model.todayCounts.filter { filter.shows($0.key) }.values.reduce(0, +))").font(.title2.bold())
                         Text(filter.rawValue).font(.subheadline)
@@ -238,23 +235,41 @@ struct ContributeView: View {
                 .buttonStyle(.plain)
             }
         }
-        NavigationLink("All activity") { ContributeActivityView(model: model, catalogue: catalogue) }
+        NavigationLink("All activity") { ContributeActivityView(model: model) }
     }
 }
 
 /// A preview only: refreshing never claims or starts a job.
 private struct GenerationBacklogView: View {
+    @ObservedObject var model: CompanionModel
     let runner: ContributeRunner
-    @ObservedObject var catalogue: CatalogueStore
     @State private var backlog: GenerationBacklog?
     @State private var loading = true
     @State private var error: String?
     @State private var refresh = 0
+    @State private var reported: String?
+
+    /// Reports a job's text (#948) and takes it off this list: the server no longer offers it to this account.
+    private func report(_ job: BacklogJob, _ reason: JobReportReason) {
+        Task {
+            do {
+                try await runner.reportJob(job.id, reason: reason)
+                backlog = backlog.map { GenerationBacklog(jobs: $0.jobs.filter { $0.id != job.id }, hasMore: $0.hasMore) }
+                reported = "Reported. This phone will skip that job."
+            } catch {
+                self.error = "Couldn't send the report. Try again."
+            }
+        }
+    }
+
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Up next · awaiting generation").font(.headline)
                 Text("Up to 100 jobs available to your account, oldest first. Only enabled apps run; other devices may take these jobs, so the order can change.").font(.footnote).foregroundStyle(.secondary)
+                Text("The text is written by each app's publisher. Report anything offensive or harmful: it goes to the publisher and to FreeAppStore's moderators (\(ContributeText.moderationEmail)), and this phone skips that job.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if let reported { Text(reported).font(.footnote).foregroundStyle(.green) }
                 Button("Refresh backlog") { refresh += 1 }.disabled(loading)
                 if loading { ProgressView("Loading awaiting jobs…") }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -263,9 +278,15 @@ private struct GenerationBacklogView: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(backlog.jobs.enumerated()), id: \.element.id) { index, job in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(index + 1). \(catalogue.name(job.appId)) · \(job.key)").font(.subheadline.bold())
+                                Text("\(index + 1). \(model.appName(job.appId)) · \(job.key)").font(.subheadline.bold())
                                 Text("\(job.model) \(job.modelVersion) · \(job.inputChars) characters").font(.caption).foregroundStyle(.secondary)
                                 Text(job.inputPreview).font(.subheadline)
+                                Menu {
+                                    ForEach(JobReportReason.allCases) { reason in
+                                        Button(reason.title) { report(job, reason) }
+                                    }
+                                } label: { Label("Report this text", systemImage: "flag") }
+                                    .font(.footnote)
                                 Divider()
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }

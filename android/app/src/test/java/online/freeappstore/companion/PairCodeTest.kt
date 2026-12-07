@@ -35,7 +35,11 @@ class PairCodeTest {
         assertThrows(IllegalArgumentException::class.java) {
             api.request("GET", "/generation/backlog/other", "ndev_test")
         }
-        assertEquals(3, api.calls.size)
+        api.request("POST", "/generation/jobs/job-1/report", "ndev_test", org.json.JSONObject().put("reason", "wrong"))
+        assertThrows(IllegalArgumentException::class.java) {
+            api.request("POST", "/generation/jobs/job-1/other", "ndev_test")
+        }
+        assertEquals(4, api.calls.size)
         for (call in api.calls) {
             assertEquals("android", call.getRequestProperty("X-FAS-Client"))
             assertEquals(AppInfo.current.label, call.getRequestProperty("X-FAS-App-Version"))

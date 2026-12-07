@@ -134,6 +134,23 @@ describe('Auth.signInWithEmail', () => {
   });
 });
 
+describe('Auth.providers', () => {
+  it('reads Apple availability from the API, and treats any failure as unavailable', async () => {
+    const { window } = makeWindow({ href: 'https://app.example/' });
+    (globalThis as Record<string, unknown>).window = window;
+    const auth = new Auth('demo', 'https://api.example');
+    globalThis.fetch = vi.fn().mockResolvedValue(Response.json({ apple: true }));
+    expect(await auth.providers()).toEqual({ apple: true });
+    expect(String((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[0])).toBe(
+      'https://api.example/v1/auth/providers',
+    );
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('no', { status: 500 }));
+    expect(await auth.providers()).toEqual({ apple: false });
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline'));
+    expect(await auth.providers()).toEqual({ apple: false });
+  });
+});
+
 describe('Auth.signIn provider gate', () => {
   it("throws when called with provider='email' (use signInWithEmail)", () => {
     const { window } = makeWindow({ href: 'https://app.example/' });

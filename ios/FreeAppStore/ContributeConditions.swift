@@ -4,7 +4,7 @@ import UIKit
 
 /// Contribute's mode and conditions (#830), all decided on this phone: the server sets no per-user limit. Auto runs
 /// whenever every condition holds; Off is a hard stop that survives relaunches and updates. Run now is not stored: it is
-/// one run that ignores the conditions, after which the mode is Auto again.
+/// one run that waives only the charging requirement, after which the mode is Auto again.
 struct ContributePrefs: Codable, Equatable {
     enum Mode: String, Codable { case auto, off }
     enum Cpu: String, Codable, CaseIterable { case light, balanced, full }
@@ -114,8 +114,10 @@ enum ContributePause: Equatable {
 
 enum ContributeConditions {
     /// The first condition that fails, or nil when Contribute may run. Heat comes last: it pauses a job in hand without
-    /// stopping it, so any other failure is the one that counts.
-    static func pause(_ p: ContributePrefs, _ d: DeviceNow) -> ContributePause? {
+    /// stopping it, so any other failure is the one that counts. A `manual` run (Run now, #948) waives only the charging
+    /// requirement: on battery it still needs the minimum level, and it stops for Low Power Mode and for heat (`d.hot`
+    /// is then the critical thermal state, whatever the thermal setting).
+    static func pause(_ p: ContributePrefs, _ d: DeviceNow, manual: Bool = false) -> ContributePause? {
         if p.mode == .off { return .off }
         if p.quiet && inQuietHours(from: p.quietFrom, to: p.quietTo, hour: d.calendar.component(.hour, from: d.date)) {
             return .quietHours(from: p.quietFrom, to: p.quietTo)
@@ -128,11 +130,11 @@ enum ContributeConditions {
             if d.cellularBytes >= Int64(p.cellularCapMB) * 1_000_000 { return .dataCap(capMB: p.cellularCapMB) }
         }
         if !d.plugged {
-            if p.chargingOnly { return .unplugged }
+            if p.chargingOnly && !manual { return .unplugged }
             if let level = d.battery, level < p.minBattery { return .battery(level: level, min: p.minBattery) }
         }
         if d.lowPower { return .lowPower }
-        if p.thermal && d.hot { return .hot }
+        if (manual || p.thermal) && d.hot { return .hot }
         return nil
     }
 
@@ -216,4 +218,6 @@ final class DeviceWatch: @unchecked Sendable {
     }
 
     static var hot: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue }
+    /// The thermal state at which even a manual run stops (#948).
+    static var critical: Bool { ProcessInfo.processInfo.thermalState == .critical }
 }

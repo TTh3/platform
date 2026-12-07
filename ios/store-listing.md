@@ -40,10 +40,10 @@ Find useful free web apps, keep your favourites close, and give back with option
 
 Your favourite FreeAppStore apps, closer at hand.
 
-Browse a growing collection of free web apps for everyday tasks. Search the catalogue, explore categories, and save favourites for quick access. Recently opened apps are easy to find again. Open an app in your browser, or follow the built-in guide to add it to your Home Screen.
+Record your routes with your phone locked, set places that remind you to open an app, and lend your phone to help apps generate narration. Browse the full set of free web apps on freeappstore.online in Safari.
 
 MAKE IT YOURS
-Keep a personal shelf of favourites and recently used apps on this device. Browse the catalogue without signing in. Your shortcuts stay local, and each web app keeps its own data separately.
+Places stay on this device and notify you to open a first-party app when you arrive at or leave somewhere. Nothing about them is uploaded.
 
 HELP CREATE NARRATION
 With Contribute, you can help participating apps make audio, such as book narration. Choose the apps you want to support and download the optional voice model. Generation happens on your device; completed audio is uploaded to FreeAppStore for checking before it becomes available to others. See upcoming work, progress and the results of your contributions.
@@ -58,7 +58,7 @@ FreeAppStore Companion is free to use. Browsing and opening web apps need an int
 
 ## TestFlight beta description
 
-FreeAppStore Companion puts free web apps and useful native features together on your iPhone. Browse the catalogue, save favourites and find recently opened apps. Apps open in your browser, with a guide for adding them to your Home Screen.
+FreeAppStore Companion puts the native features of FreeAppStore on your iPhone: route recording, places and narration. A link in Settings opens freeappstore.online in Safari.
 
 Optional Contribute lets your device generate narration for participating apps. Choose apps, download the voice model, and watch progress and upcoming jobs. Run now works while the app is open; iOS schedules background work when your configured conditions allow. Optional location sharing helps supported apps record routes with your permission and per-app controls.
 
@@ -68,32 +68,32 @@ Browsing does not require an account. Contributions and location sharing require
 
 Build 0.2.0 (62) updates the app's privacy disclosures for account-linked contribution activity.
 
-1. Browse and search the Store. Open an app, save a favourite, restart FreeAppStore, and check that your shortcuts remain.
-2. Open an app's page and check the Add to Home Screen guidance. Web apps open in the browser.
+1. Open Settings and check that Browse apps on freeappstore.online opens Safari. The app has no in-app list of apps.
+2. Sign in, open an app under Sharing and check its page: map, timeline and Places.
 3. If you want to contribute, connect your account, choose an app in Contribute settings, and download the voice model on Wi-Fi. Check the upcoming-work list and tap Run now while keeping FreeAppStore open. Look for the upload and its eventual result in Activity. An empty queue is a valid state.
 4. Check charging, network, battery, quiet-hours and daily-limit controls. Off should stop contribution. Background execution is scheduled by iOS and may not start immediately.
-5. If you use a supported route-recording app, enable sharing only for that app. Check pause/resume and the map/history. Do not enable location just to test the Store or Contribute.
+5. If you use a supported route-recording app, enable sharing only for that app. Check pause/resume and the map/history. Do not enable location just to test Contribute.
 6. Try larger text in iOS Settings. Report clipped controls, unreadable text, crashes or incorrect contribution results through TestFlight, including the app version and the relevant screen. Do not include account tokens or private location data.
 
 ## App Review notes
 
-FreeAppStore Companion is a native catalogue and optional device-services companion. Catalogue apps open externally in the system browser; it does not install executable native apps or download executable code. The optional downloaded voice model is data used by the bundled inference library.
+FreeAppStore Companion is a device-services companion for route recording, places and narration. It has no app directory; one link opens freeappstore.online in the system browser. It does not install executable native apps or download executable code. The optional downloaded voice model is data used by the bundled inference library.
 
-**Without signing in:** launch the app, browse/search the Store, open a detail page, add/remove a favourite, and follow the Home Screen guide. Close and reopen the app to confirm shortcuts persist.
+**Without signing in:** launch the app, open Settings and tap Browse apps on freeappstore.online (it opens Safari). Sharing and Contribute explain what they do before sign-in.
 
 **Optional account features:** Sharing and Contribute offer account connection. Supply working reviewer access privately in App Store Connect before submission; do not put passwords, pairing codes or personal account details in this repository. A signed-in session is required to review these features end to end. The app can also connect using a short-lived pairing code from an already signed-in FreeAppStore device or account console.
 
-**Contribute:** select an app, approve its contribution disclosure, download the approximately 350 MB voice model, and use Run now. Keep the app visible. When work is available, it claims publisher-provided narration jobs, generates audio locally and uploads results for verification. The Activity screen shows progress and outcomes; the upcoming list shows up to 100 awaiting jobs. No microphone recording occurs. If no eligible jobs exist, the queue is empty; a reviewer must not be promised a manufactured or permanent production backlog. Arrange actual reviewable work before submission if a complete generation demonstration is needed.
+**Contribute:** select an app, approve its contribution disclosure, download the approximately 350 MB voice model, and use Run now. Keep the app visible. When work is available, it claims publisher-provided narration jobs, generates audio locally and uploads results for verification. The Activity screen shows progress and outcomes; the upcoming list shows up to 100 awaiting jobs, each with a **Report this text** action (reports go to the app's publisher and to FreeAppStore's moderators at support@freeappstore.online, and the reporting phone skips that job). No microphone recording occurs. If no eligible jobs exist, the queue is empty; a reviewer must not be promised a manufactured or permanent production backlog. Arrange actual reviewable work before submission if a complete generation demonstration is needed.
 
-**Background processing:** automatic contributions use iOS background scheduling and the user's configured conditions. A foreground Run now stops when the app leaves the screen. Continuous background execution is not promised. Background location is a separate, optional feature for supported route-recording apps, with system permission and explicit per-app consent. **Places:** the user can add up to 20 places for an app (Always location, Precise on); the phone notifies them on arrival or leaving, and the places never leave the device. It is not needed for audio generation.
+**Background processing:** automatic contributions use iOS background scheduling and the user's configured conditions. A foreground Run now stops when the app leaves the screen, and it still stops for a low battery, Low Power Mode and a critically hot phone; it waives only the charging requirement. Continuous background execution is not promised. Background location is a separate, optional feature for supported route-recording apps, with system permission and explicit per-app consent. **Places:** the user can add up to 20 places for an app (Always location, Precise on); the phone notifies them on arrival or leaving, and the places never leave the device. It is not needed for audio generation.
 
-**Data and deletion:** favourites and recent apps are local. Contribution uploads and their diagnostic/quality records are linked to the connected account. Enabled location sharing sends location updates for the apps selected by the user. Settings provides Manage account, Delete account, privacy information and Sign out. Delete account opens the authenticated account-deletion flow; signing out revokes this device's connection. See the privacy policy for retention and deletion details.
+**Data and deletion:** favourites and recent apps are local. Contribution uploads and their diagnostic/quality records are linked to the connected account. Enabled location sharing sends location updates for the apps selected by the user. Settings provides Manage account, Delete account, privacy information and Sign out. Delete account asks for confirmation and deletes the account inside the app, for every sign-in provider; signing out revokes this device's connection. See the privacy policy for retention and deletion details.
 
 ## Screenshot plan and capture rules
 
-Use real, clean simulator captures of this app. Do not show private profiles, tokens, pairing codes, real routes, invented completed contributions or fictitious production queues. Public catalogue entries and locally selected favourites are suitable. Record any simulator-only local shortcut fixture beside the captures. Keep the pixels of the actual app visible; decorative captions must describe demonstrated behavior.
+Use real, clean simulator captures of this app. Do not show private profiles, tokens, pairing codes, real routes, invented completed contributions or fictitious production queues. Keep the pixels of the actual app visible; decorative captions must describe demonstrated behavior.
 
-Suggested sequence: Store overview; favourites and recent apps; an app detail page; Home Screen guidance. A signed-out Contribute explanation may be used if it adds useful information, but it must not be presented as a completed generation run. Capture signed-in contribution controls only with a permitted, documented review account or clearly documented offline fixture; do not borrow a personal account for marketing screenshots.
+Suggested sequence: Sharing with a route map; an app page with Places; Contribute. The earlier Store-based captures in `store-assets/listing` no longer match the app and must be redone (#950). A signed-out Contribute explanation may be used if it adds useful information, but it must not be presented as a completed generation run. Capture signed-in contribution controls only with a permitted, documented review account or clearly documented offline fixture; do not borrow a personal account for marketing screenshots.
 
 As checked on 2026-11-28, [Apple's screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) require an iPhone Dynamic Island medium-display set. Use **1206 × 2622** (iPhone 16 Pro) and optional **1320 × 2868** large-display coverage. Use PNG/JPEG without transparency, one to ten images per set. App Store Connect's actual upload validation remains authoritative if its device slots change.
 

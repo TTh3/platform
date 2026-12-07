@@ -177,13 +177,13 @@ private fun ContributeStatus(state: CompanionState, actions: CompanionActions, s
             Text("Activity", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text("›", style = MaterialTheme.typography.titleMedium)
         }
-        GenerationBacklogCard(actions.backlog)
+        GenerationBacklogCard(actions.backlog, actions.reportJob)
         Spacer(Modifier.height(24.dp))
     }
 }
 
 /**
- * Auto / Run now / Off (#830). Auto runs by itself while the conditions hold; Run now is one run ignoring them, then Auto;
+ * Auto / Run now / Off (#830). Auto runs by itself while the conditions hold; Run now is one run that waives only the charging requirement (#948), then Auto;
  * Off stops the job in hand and every schedule until Auto or Run now is chosen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -547,7 +547,9 @@ private fun Stepper(label: String, value: String, less: () -> Unit, more: () -> 
 
 /** Read-only preview of work available to this account; refresh never starts a run. */
 @Composable
-private fun GenerationBacklogCard(load: suspend () -> GenerationBacklog) {
+private fun GenerationBacklogCard(load: suspend () -> GenerationBacklog, report: suspend (String, JobReportReason) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var reported by remember { mutableStateOf<String?>(null) }
     var value by remember { mutableStateOf<GenerationBacklog?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -563,6 +565,8 @@ private fun GenerationBacklogCard(load: suspend () -> GenerationBacklog) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Up next · awaiting generation", style = MaterialTheme.typography.titleMedium)
             Text("Up to 100 jobs available to your account, oldest first. Only enabled apps run; other devices may take these jobs, so the order can change.", style = MaterialTheme.typography.bodySmall)
+            Text("The text is written by each app's publisher. Report anything offensive or harmful: it goes to the publisher and to FreeAppStore's moderators (support@freeappstore.online), and this phone skips that job.", style = MaterialTheme.typography.bodySmall)
+            reported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             TextButton(onClick = { refresh++ }, enabled = !loading) { Text("Refresh backlog") }
             if (loading) Text("Loading awaiting jobs…")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -573,6 +577,25 @@ private fun GenerationBacklogCard(load: suspend () -> GenerationBacklog) {
                     Text("${index + 1}. ${job.appId} · ${job.key}", style = MaterialTheme.typography.titleSmall)
                     Text("${job.model} ${job.modelVersion} · ${job.inputChars} characters", style = MaterialTheme.typography.bodySmall)
                     Text(job.inputPreview, style = MaterialTheme.typography.bodyMedium)
+                    var menu by remember(job.id) { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("Report this text") }
+                        DropdownMenu(menu, { menu = false }) {
+                            JobReportReason.entries.forEach { reason ->
+                                DropdownMenuItem(text = { Text(reason.label) }, onClick = {
+                                    menu = false
+                                    scope.launch {
+                                        try {
+                                            report(job.id, reason)
+                                            value = value?.let { b -> b.copy(jobs = b.jobs.filter { it.id != job.id }) }
+                                            reported = "Reported. This phone will skip that job."
+                                        } catch (cancel: CancellationException) { throw cancel }
+                                        catch (_: Exception) { error = "Couldn't send the report. Try again." }
+                                    }
+                                })
+                            }
+                        }
+                    }
                 }
             }
         }

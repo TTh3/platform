@@ -1248,6 +1248,74 @@ describe.skipIf(!hasSqlite)('community generation listing and discovery (#794)',
     expect(await (await get(DEVICE)).json()).toEqual({ jobs: [], hasMore: false });
   });
 
+  it('a reported job is recorded for moderation and no longer offered to the reporter (#948)', async () => {
+    const s = await setup();
+    const setId = await s.createSet();
+    expect(
+      (
+        await s.addJobs(setId, [
+          { key: 'c/0', input: { text: 'bad' } },
+          { key: 'c/1', input: { text: 'ok' } },
+        ])
+      ).status,
+    ).toBe(200);
+    const token = await signSession('u2', KEY, { aud: 'console' });
+    const jobs = async (credential = token) =>
+      (
+        (await (
+          await app.request(
+            '/v1/generation/backlog',
+            { headers: { Authorization: `Bearer ${credential}` } },
+            s.env,
+          )
+        ).json()) as { jobs: { id: string; key: string }[] }
+      ).jobs;
+    const first = (await jobs())[0]!;
+    expect(first.key).toBe('c/0');
+    const report = (id: string, body: unknown, credential = token) =>
+      app.request(
+        `/v1/generation/jobs/${id}/report`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        s.env,
+      );
+    expect((await report(first.id, { reason: 'nope' })).status).toBe(400);
+    expect((await report('missing', { reason: 'offensive' })).status).toBe(404);
+    expect(
+      (await report(first.id, { reason: 'offensive', note: 'abusive' }, 'invalid')).status,
+    ).toBe(401);
+    expect(await (await report(first.id, { reason: 'offensive', note: 'abusive' })).json()).toEqual(
+      { ok: true, duplicate: false },
+    );
+    expect(await (await report(first.id, { reason: 'offensive' })).json()).toEqual({
+      ok: true,
+      duplicate: true,
+    });
+    expect(
+      s.db
+        .prepare(
+          'SELECT app_id, content_id, content_type, reason, note, reporter_id FROM content_reports',
+        )
+        .all(),
+    ).toEqual([
+      {
+        app_id: 'books',
+        content_id: 'c/0',
+        content_type: 'generation_job',
+        reason: 'offensive',
+        note: 'abusive',
+        reporter_id: 'u2',
+      },
+    ]);
+    // The reporter is not offered it again, by backlog or by claim; another contributor still is (c/1 is leased).
+    expect((await jobs()).map((j) => j.key)).toEqual(['c/1']);
+    expect((await s.claim('u2', { setId }))!.key).toBe('c/1');
+    expect((await jobs(DEVICE)).map((j) => j.key)).toEqual(['c/0']);
+  });
+
   it('filters the full backlog by selected apps, text and size before limiting; sorting stays read-only', async () => {
     const s = await setup();
     const busy = await s.createSet();

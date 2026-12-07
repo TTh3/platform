@@ -154,6 +154,18 @@ actor CompanionRepository {
         }
     }
 
+    /// Deletes the whole FreeAppStore account on the server with this phone's device credential (#946), so it works
+    /// for every sign-in provider, then forgets everything on the phone as `disconnect` does. A failure (offline, or a
+    /// 401 for a connection that already lapsed) leaves the phone as it was: nothing is cleared until the server confirms.
+    func deleteAccount() async throws {
+        try await exclusive { [self] in
+            guard let credential = token() else { throw CompanionError("Reconnect your account first.") }
+            _ = try await api.request("DELETE", "/native/me", token: credential)
+            try local.setPaused(true)
+            try local.clear(); try secure.clear()
+        }
+    }
+
     func sync() async throws {
         try await exclusive { [self] in
             guard let credential = token() else { return }
