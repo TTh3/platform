@@ -565,7 +565,7 @@ private fun GenerationBacklogCard(load: suspend () -> GenerationBacklog, report:
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Up next · awaiting generation", style = MaterialTheme.typography.titleMedium)
             Text("Up to 100 jobs available to your account, oldest first. Only enabled apps run; other devices may take these jobs, so the order can change.", style = MaterialTheme.typography.bodySmall)
-            Text("The text is written by each app's publisher. Report anything offensive or harmful: it goes to the publisher and to FreeAppStore's moderators (support@freeappstore.online), and this phone skips that job.", style = MaterialTheme.typography.bodySmall)
+            Text("The text is written by each app's publisher. Report anything offensive or harmful: it goes to the publisher and to FreeAppStore's moderators, and this phone skips that job. Contact: the support address on this app's Play listing.", style = MaterialTheme.typography.bodySmall)
             reported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             TextButton(onClick = { refresh++ }, enabled = !loading) { Text("Refresh backlog") }
             if (loading) Text("Loading awaiting jobs…")
