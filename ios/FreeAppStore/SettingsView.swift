@@ -73,6 +73,7 @@ struct SettingsView: View {
             .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        Button("Browse apps on freeappstore.online") { open("https://freeappstore.online") }
         Button("What's new") { open(AppInfo.current.notesLink) }
         Button("How your data is used") { open("https://docs.freeappstore.online/native-companion/") }
         Button("Privacy policy") { open("https://freeappstore.online/privacy") }
@@ -122,18 +123,6 @@ struct Avatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
-    }
-}
-
-/// Avatar and name, for the Store's toolbar.
-struct ProfileSummary: View {
-    let profile: Profile
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Avatar(profile: profile, size: 28)
-            Text(profile.name).font(.subheadline).lineLimit(1)
-        }
     }
 }
 

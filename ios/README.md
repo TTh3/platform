@@ -1,6 +1,6 @@
 # FreeAppStore iOS companion
 
-Swift + SwiftUI client of the `/v1/native/*` API: Store, location for the FAS apps you enable (kept recording with the iPhone locked), Contribute and Account. Ported from the PAS iOS companion (`proappstore-online/platform` `ios/`). User guide: [docs/devices.md](../docs/devices.md); protocol: [docs/native-companion.md](../docs/native-companion.md).
+Swift + SwiftUI client of the `/v1/native/*` API: location for the FAS apps you enable (kept recording with the iPhone locked), Places, Contribute and Account. There is no app directory in the iOS build (#945, App Review 3.2.2(i)): Settings has one link that opens freeappstore.online in Safari. Ported from the PAS iOS companion (`proappstore-online/platform` `ios/`). User guide: [docs/devices.md](../docs/devices.md); protocol: [docs/native-companion.md](../docs/native-companion.md).
 
 ## Build and test
 

@@ -6,7 +6,6 @@ import UserNotifications
 struct ContributeSettingsView: View {
     @ObservedObject var model: CompanionModel
     @ObservedObject var runner: ContributeRunner
-    @ObservedObject var catalogue: CatalogueStore
     /// The voice package whose delete is being confirmed.
     @State private var deleting: VoiceModel?
     /// Bytes on this phone: the voice models' folders, and the database holding the contribution record.
@@ -50,17 +49,17 @@ struct ContributeSettingsView: View {
         Text("Apps").font(.title3.bold())
         if let error = model.generationAppsError { Text(error).foregroundStyle(.red) }
         Text("Apps stay listed when their jobs are complete or unavailable. Turn on an app with available jobs, then use Run now.").font(.footnote).foregroundStyle(.secondary)
-        let ids = model.contributeApps.union(model.generationApps.keys).sorted { catalogue.name($0).localizedStandardCompare(catalogue.name($1)) == .orderedAscending }
+        let ids = model.contributeApps.union(model.generationApps.keys).sorted { model.appName($0).localizedStandardCompare(model.appName($1)) == .orderedAscending }
         if ids.isEmpty {
-            Text("No apps yet. Turn on Contribute on an app's page in the Store, or from an app that asks for help.").foregroundStyle(.secondary)
+            Text("No apps yet. Turn on Contribute when an app asks for help.").foregroundStyle(.secondary)
         }
         ForEach(ids, id: \.self) { id in
             GroupBox {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(catalogue.name(id)).font(.headline)
+                    Text(model.appName(id)).font(.headline)
                     Text(model.generationApps[id]?.message ?? "No generation jobs are currently registered for this app.").font(.footnote).foregroundStyle(.secondary)
                     Text("\(model.contributedToday[id] ?? 0) today").font(.footnote).foregroundStyle(.secondary)
-                    ContributeToggle(appId: id, name: catalogue.name(id), model: model)
+                    ContributeToggle(appId: id, name: model.appName(id), model: model)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

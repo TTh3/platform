@@ -27,6 +27,16 @@ final class CompanionModelTests: XCTestCase {
 
     private let me: [String: Any] = ["user": ["id": "u1", "name": "Alex"], "device": ["id": "d1", "label": "iPhone"], "apps": [Any]()]
 
+    /// Contribute names apps this phone is not connected to: a connected app's name, else the readable id.
+    func testAppNameFallsBackToAReadableId() throws {
+        let apps: [[String: Any]] = [["id": "ski", "name": "Ski Tracker", "purpose": "Routes", "disclosure": "D", "version": "v"]]
+        try local.saveApps(try JSONSerialization.data(withJSONObject: apps))
+        let model = CompanionModel(repository: repository)
+        XCTAssertEqual(model.appName("ski"), "Ski Tracker")
+        XCTAssertEqual(model.appName("books"), "Books")
+        XCTAssertEqual(model.appName("word-guess"), "Word Guess")
+    }
+
     /// An offline activation must not leave its error on screen once a background sync succeeds.
     func testAnOfflineActivationClearsOnceABackgroundSyncSucceeds() async throws {
         try secure.write(["token": "ndev_test", "userId": "u1"])

@@ -112,10 +112,13 @@ can't reliably tell a metered connection. It does not keep the computer awake.
 
 ## Phones
 
-The Store opens with **Quick access**: favourites and recently opened apps, with **Open** buttons.
+On Android the Store opens with **Quick access**: favourites and recently opened apps, with **Open** buttons.
 Star apps in the list or on their detail page. **Clear recently used** keeps favourites. Shortcuts are
 stored on this phone, independently of pairing, and survive app updates. Opening an app still uses
 your browser or Safari; viewing its details alone does not add it to Recently used.
+
+The iPhone app has no app directory: it opens on Sharing, with Contribute and Settings beside it. Settings has
+a **Browse apps on freeappstore.online** link that opens Safari.
 
 The [website](https://freeappstore.online/) has the same quick access section and star controls. Its
 shortcuts stay in that browser. None of these lists sync across devices or require sign-in; favourites

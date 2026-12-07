@@ -20,7 +20,7 @@ Checked 2026-11-28 for FreeAppStore Companion, app `6840294127`, current iPhone 
 
 The first nine types were declared in build 55's manifest. The [PrivacyInfo.xcprivacy](FreeAppStore/PrivacyInfo.xcprivacy) Product Interaction addition under [#866](https://github.com/freeappstore-online/platform/issues/866) was verified in the SDK 26.5 archive before signing/uploading build 62. Apple processed that build and made it available to the internal group. Product Interaction is the more specific usage category; do not also add Other Usage Data for the same records. Apple's [manifest data-type definitions](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype) support that classification.
 
-Favourites, recent app IDs and catalogue searches stay on-device; do not label them as uploaded browsing/search history. QR camera frames are not retained or uploaded. Offline Sherpa inference does not itself send data. Native catalogue apps open externally in the browser. See [data inventory](../docs/device-data.md), [SDK privacy review](Privacy/README.md) and the [public policy](https://freeappstore.online/privacy).
+The iOS app has no catalogue, favourites or search (#945). QR camera frames are not retained or uploaded. Offline Sherpa inference does not itself send data. The one link to freeappstore.online opens in the browser. See [data inventory](../docs/device-data.md), [SDK privacy review](Privacy/README.md) and the [public policy](https://freeappstore.online/privacy).
 
 **Reconcile before final declarations:**
 
@@ -36,13 +36,13 @@ Use Apple's [current definitions](https://developer.apple.com/help/app-store-con
 | Field | Prepared answer / limit |
 | --- | --- |
 | Parental controls; Age assurance | No native parental controls or age-verification mechanism. Contribution limits are not parental controls. |
-| Advertising; Messaging/chat; Social media | No native advertising, user-to-user messaging or social feed. Catalogue entries are not a social network. |
-| Unrestricted web access | No embedded general browser; catalogue URLs open in the external browser. |
-| User-generated content | **Yes proposed:** publisher-created catalogue content and narration inputs/audio are part of the experience. This is broader than chat. |
+| Advertising; Messaging/chat; Social media | No native advertising, user-to-user messaging or social feed. The app lists no third-party apps. |
+| Unrestricted web access | No embedded general browser; the one freeappstore.online link opens in the external browser. |
+| User-generated content | **Yes proposed:** publisher-created narration inputs/audio are part of the experience. This is broader than chat. |
 | Shared location | No person/group sharing is implemented: approved Run access is for the same user's account. Recheck if more recipient apps are enabled. |
 | Gambling; Simulated gambling; Loot boxes; Contests | None in native functionality. No wagering, randomized purchases or competitions. |
 | Dating/relationships; Medical/treatment information | None in native functionality. |
-| Health/wellness | Route recording supports exercise, but the native UI does not give lifestyle recommendations. Check displayed catalogue/job content against this field before selecting a final answer. |
+| Health/wellness | Route recording supports exercise, but the native UI does not give lifestyle recommendations. Check displayed job content against this field before selecting a final answer. |
 | Profanity, fear/horror, substances, suggestive/sexual content, violence, weapons | **Content inventory required:** backlog previews and generated book narration can contain third-party text. Do not select “None” across all fields from native UI strings alone. Review current eligible content and publisher restrictions, then record frequency. |
 
 No Kids-category claim or fixed 4+ rating is justified by this review. Content restrictions, UGC reporting/moderation and any required regional rating details must match what users can actually encounter.
@@ -63,7 +63,7 @@ App Store Connect/TestFlight and Play Console is still pending, as are real revi
 physical-device instructions and owner contact/legal declarations. App Store Connect
 currently redirects the inspected browser session to owner sign-in.
 
-1. **Supply the dedicated review access in the private console fields.** Store browsing works signed out; Contribute and Sharing require account connection. Use the verified `apple-review` account and the password held only in ops. It needs no inbox or 2FA; it uses the normal device approval and account permissions. Current source has no simulated demo mode. Do not supply the owner's personal credentials or a ten-minute single-use pairing code as durable review access. Follow the linked reviewer instructions and verify the real on-device feature paths before submission.
+1. **Supply the dedicated review access in the private console fields.** Contribute and Sharing require account connection. Use the verified `apple-review` account and the password held only in ops. It needs no inbox or 2FA; it uses the normal device approval and account permissions. Current source has no simulated demo mode. Do not supply the owner's personal credentials or a ten-minute single-use pairing code as durable review access. Follow the linked reviewer instructions and verify the real on-device feature paths before submission.
 2. Arrange real reviewable contribution work and document model/storage requirements and foreground Run now. If production queue is empty, say so; do not invent completed jobs. Explain optional background location and provide a test path for same-account Run recording. Full steps are in [App Review notes](store-listing.md#app-review-notes). Apple requires usable access to account-based features in its [review instructions](https://developer.apple.com/app-store/review/).
 3. **Real review contact required:** use the account holder's real name and review email; review phone has been requested separately. Do not invent a phone or use the support address as proof it reaches the reviewer contact. Public support is `support@freeappstore.online`. Both App Review and external TestFlight review fields need checking.
 4. Confirm legal seller, agreements, territories, trader/regional declarations and any China-mainland content/security/AI requirements if that territory is selected. Repo code cannot supply those legal facts. No regional form was submitted by this audit.
