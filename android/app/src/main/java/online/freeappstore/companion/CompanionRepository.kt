@@ -105,6 +105,17 @@ class CompanionRepository(val local: LocalStore, private val secure: SecureStore
         }
         local.clear(); secure.clear()
     } }
+    /**
+     * Deletes the whole FreeAppStore account on the server with this phone's device credential (#953), so it works for
+     * every sign-in provider, then forgets everything on the phone as `disconnect` does. Any failure (offline, or a 401
+     * for a connection that already lapsed) leaves the phone as it was: nothing is cleared until the server confirms.
+     */
+    suspend fun deleteAccount() = withContext(Dispatchers.IO) { operations.withLock {
+        val credential = token() ?: error("Reconnect your account first.")
+        api.request("DELETE", "/native/me", credential)
+        local.paused = true
+        local.clear(); secure.clear()
+    } }
     suspend fun sync() = withContext(Dispatchers.IO) { operations.withLock {
         val credential = token() ?: return@withLock
         var uploading = false; var partial = false

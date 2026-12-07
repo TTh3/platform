@@ -412,12 +412,19 @@ class CompanionTest {
     }
 
     // Google Play readiness (#650, #653, #657)
-    @Test fun settingsOffersDeleteAccountBesideDisconnect() {
-        val opened = mutableListOf<String>()
-        screen(CompanionState(signedIn = true, name = "Alex"), CompanionActions(open = { opened += it }), tab = Tab.SETTINGS)
+    @Test fun settingsDeleteAccountConfirmsBeforeDeleting() {
+        var deleted = 0
+        screen(CompanionState(signedIn = true, name = "Alex"), CompanionActions(deleteAccount = { deleted++ }), tab = Tab.SETTINGS)
         compose.onNodeWithText("Sign out").assertExists()
         compose.onNodeWithText("Delete account").performScrollTo().performClick()
-        assertEquals(listOf("https://freeappstore.online/app/settings?delete-account=1"), opened)
+        compose.onNodeWithText("Delete your account?").assertIsDisplayed()
+        compose.onNodeWithText("cannot be undone", substring = true).assertIsDisplayed()
+        assertEquals(0, deleted)
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(0, deleted)
+        compose.onNodeWithText("Delete account").performScrollTo().performClick()
+        compose.onAllNodesWithText("Delete account").onLast().performClick()
+        assertEquals(1, deleted)
     }
     // The signed-in profile (#829).
     @Test fun settingsShowTheProfileAndTheStoreItsSummary() {
@@ -560,6 +567,24 @@ class CompanionTest {
         assertEquals("renew", repository.local.events().last().detail)
         assertEquals(1, repository.local.track("walk", 0, Long.MAX_VALUE).size)
         repository.local.clear(); repository.local.close()
+    }
+    /** #953: the account is deleted with the device credential, then the phone forgets everything; a failure keeps it. */
+    @Test fun deleteAccountCallsTheServerThenClearsThePhone() = kotlinx.coroutines.runBlocking {
+        val server = Server { 200 }
+        val repository = connected(server)
+        repository.deleteAccount()
+        assertEquals(listOf("DELETE /native/me"), server.seen)
+        assertNull(repository.token()); assertEquals(0, repository.local.count()); assertEquals(emptyList<ConnectedApp>(), repository.local.apps())
+        repository.local.close()
+    }
+    @Test fun aFailedDeleteAccountKeepsThePhoneSignedIn() = kotlinx.coroutines.runBlocking {
+        for (code in listOf(0, 500, 401)) {
+            val server = Server { code }
+            val repository = connected(server)
+            assertTrue(code.toString(), runCatching { repository.deleteAccount() }.isFailure)
+            assertEquals("ndev_old", repository.token()); assertEquals(1, repository.local.count())
+            repository.local.clear(); repository.local.close()
+        }
     }
     @Test fun disconnectStillWipesEverything() = kotlinx.coroutines.runBlocking {
         for (expire in listOf(false, true)) {
