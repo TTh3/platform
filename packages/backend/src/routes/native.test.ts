@@ -540,6 +540,36 @@ describe.skipIf(!hasSqlite)('FAS native companion', () => {
     expect(rows('SELECT * FROM native_grants')).toHaveLength(0);
   });
 
+  it('the device credential deletes the whole account, whatever the sign-in provider (#946)', async () => {
+    db.exec(
+      "INSERT INTO users (id, github_id, github_login, provider, created_at) VALUES ('google:9', 0, 'gail', 'google', 0)",
+    );
+    db.exec(
+      "INSERT INTO kv (app_id, user_id, key, value, value_size_bytes, updated_at) VALUES ('run', 'google:9', 'k', 'v', 1, 0)",
+    );
+    const gail = await device('google:9');
+    const bob = await device('gh:2');
+    // Only a device credential: no credential, a console session or someone else's device is no use.
+    expect((await request('/native/me', 'DELETE')).status).toBe(401);
+    expect(
+      (await request('/native/me', 'DELETE', undefined, await appToken('google:9', 'console')))
+        .status,
+    ).toBe(401);
+    expect(rows("SELECT id FROM users WHERE id = 'google:9'")).toHaveLength(1);
+
+    const del = await request('/native/me', 'DELETE', undefined, gail.token);
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ ok: true });
+    expect(rows("SELECT id FROM users WHERE id = 'google:9'")).toHaveLength(0);
+    expect(rows("SELECT * FROM kv WHERE user_id = 'google:9'")).toHaveLength(0);
+    expect(rows("SELECT * FROM native_devices WHERE user_id = 'google:9'")).toHaveLength(0);
+    expect((await request('/native/me', 'GET', undefined, gail.token)).status).toBe(401);
+    // Other accounts are untouched, and a second call is refused.
+    expect(rows("SELECT id FROM users WHERE id = 'gh:2'")).toHaveLength(1);
+    expect((await request('/native/me', 'GET', undefined, bob.token)).status).toBe(200);
+    expect((await request('/native/me', 'DELETE', undefined, gail.token)).status).toBe(401);
+  });
+
   it('caps pairings per IP per day', async () => {
     const start = () =>
       request(

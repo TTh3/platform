@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { deleteAccount } from '../lib/account-deletion.js';
 import {
   FAS_APP_ROWS,
   isAdminLogin,
@@ -33,7 +34,6 @@ import {
   verifyPayload,
 } from '../lib/session.js';
 import type { Env } from '../types.js';
-import { cleanupHumanReadings } from './human-readings.js';
 
 /**
  * The signed state every provider round-trip carries. `nonce` names the flow
@@ -1126,42 +1126,7 @@ authRoutes.patch('/auth/me/date-of-birth', async (c) => {
  */
 authRoutes.delete('/auth/me', async (c) => {
   const user = await requireConsoleUser(c);
-  const db = c.env.DB;
-  // A human voice and its attribution are personal data. Remove the recordings
-  // before the account row, retaining their records for retry if storage fails.
-  await cleanupHumanReadings(c.env, { userId: user.id });
-  await db.batch([
-    db.prepare('DELETE FROM user_api_keys WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM app_oauth_grants WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM oauth_connect_states WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM kv WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM friendships WHERE user_a = ? OR user_b = ?').bind(user.id, user.id),
-    db.prepare('DELETE FROM app_roles WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM documents WHERE owner_id = ?').bind(user.id),
-    db.prepare('DELETE FROM app_logs WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM push_schedules WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM app_votes WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM content_reports WHERE reporter_id = ?').bind(user.id),
-    db.prepare('DELETE FROM idea_builders WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM agent_sessions WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM complimentary_grants WHERE user_id = ?').bind(user.id),
-    // Cascades to the device's grants and points. A pairing and a pairing code
-    // hold the user id too, and no foreign key removes them.
-    db.prepare('DELETE FROM native_devices WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM native_pairings WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM native_pair_codes WHERE user_id = ?').bind(user.id),
-    // Community generation (#728): accepted artifacts stay public for everyone,
-    // without the contributor; quarantined objects expire by R2 lifecycle.
-    db.prepare('UPDATE generation_artifacts SET user_id = NULL WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM generation_submissions WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM generation_leases WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM generation_events WHERE user_id = ?').bind(user.id),
-    db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
-  ]);
-  // Catch a submission that authenticated before deletion and committed after
-  // the first cleanup. New inserts require the account row, which is now gone.
-  await cleanupHumanReadings(c.env, { userId: user.id });
+  await deleteAccount(c.env, user.id);
   return c.json({ ok: true });
 });
 

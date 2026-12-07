@@ -220,6 +220,31 @@ final class FasApiTests: XCTestCase {
         XCTAssertEqual(StubProtocol.seen.count, 0)
     }
 
+    /// #946: the account is deleted with the device credential, then the phone forgets everything.
+    func testDeleteAccountCallsTheServerThenClearsThePhone() async throws {
+        let repository = try await connected()
+        StubProtocol.handler = { _ in .init(json: ["ok": true]) }
+        try await repository.deleteAccount()
+        let request = try XCTUnwrap(StubProtocol.seen.last)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.path, "/v1/native/me")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer ndev_test")
+        XCTAssertNil(repository.token())
+        XCTAssertEqual(try local.count(), 0)
+        XCTAssertEqual(local.apps(), [])
+    }
+
+    /// #946: a failed deletion (offline, or refused) leaves the signed-in phone untouched, so the user can retry.
+    func testDeleteAccountFailureKeepsThePhoneSignedIn() async throws {
+        let repository = try await connected()
+        for stub in [StubProtocol.Stub(offline: true), StubProtocol.Stub(status: 500), StubProtocol.Stub(status: 401, json: ["error": "Device connection expired or was disconnected."])] {
+            StubProtocol.handler = { _ in stub }
+            do { try await repository.deleteAccount(); XCTFail("must fail") } catch {}
+            XCTAssertEqual(repository.token(), "ndev_test", "\(stub.status)")
+            XCTAssertEqual(try local.count(), 2)
+        }
+    }
+
     func testUnauthorizedUploadExpiresTheConnection() async throws {
         let repository = try await connected()
         respond(locations: .init(status: 401, json: ["error": "Device connection expired or was disconnected."]))

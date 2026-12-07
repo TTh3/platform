@@ -9,9 +9,13 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var disconnectPrompt = false
     @State private var clearHistoryPrompt = false
+    @State private var deletePrompt = false
 
-    /// The console's account deletion flow (#653): app stores require deletion to start from inside the app.
-    static let deleteAccountLink = "https://freeappstore.online/app/settings?delete-account=1"
+    /// What the in-app account deletion tells the user before it runs (#946), matching freeappstore.online/delete-account.
+    static let deleteAccountSummary = """
+    This permanently deletes your FreeAppStore account and everything linked to it: your profile, API keys, saved app data, friends, notification subscriptions, every phone and computer connected to it with their location points, and your Contribute records. \
+    Apps you published are not deleted. It cannot be undone, and it signs you out of every app and device. Your sign-in provider (GitHub, Google or Apple) is not affected. An internet connection is needed.
+    """
 
     var body: some View {
         NavigationStack {
@@ -32,6 +36,12 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Stops location sharing and deletes this phone’s pending updates, its sharing history and platform location copies. Saved runs in your apps are separate. An internet connection is needed to finish.")
+        }
+        .alert("Delete your account?", isPresented: $deletePrompt) {
+            Button("Delete account", role: .destructive) { model.deleteAccount() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.deleteAccountSummary)
         }
         .alert("Clear sharing history?", isPresented: $clearHistoryPrompt) {
             Button("Clear history", role: .destructive) { model.clearHistory() }
@@ -57,7 +67,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         Button("Manage account") { open("https://freeappstore.online/app/") }
-        Button("Delete account") { open(Self.deleteAccountLink) }
+        if model.signedIn { Button("Delete account", role: .destructive) { deletePrompt = true }.disabled(model.busy) }
         Button("Clear sharing history") { clearHistoryPrompt = true }
         Button("Sign out") { disconnectPrompt = true }.disabled(model.busy)
     }

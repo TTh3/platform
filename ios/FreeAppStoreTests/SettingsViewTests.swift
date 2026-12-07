@@ -2,10 +2,12 @@ import XCTest
 @testable import FreeAppStore
 
 final class SettingsViewTests: XCTestCase {
-    /// #653: Delete account opens the web deletion flow, not the console home.
-    func testDeleteAccountOpensTheDeletionFlow() {
-        XCTAssertEqual(SettingsView.deleteAccountLink, "https://freeappstore.online/app/settings?delete-account=1")
-        XCTAssertNotNil(URL(string: SettingsView.deleteAccountLink))
+    /// #946: the confirmation says what is deleted and that it cannot be undone.
+    func testDeleteAccountConfirmationListsWhatIsDeleted() {
+        let text = SettingsView.deleteAccountSummary
+        for part in ["permanently deletes", "profile", "location points", "cannot be undone", "Apps you published are not deleted"] {
+            XCTAssertTrue(text.contains(part), part)
+        }
     }
 
     /// #829: the profile as `/native/me` sends it, kept on the phone.

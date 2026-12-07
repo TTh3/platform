@@ -26,6 +26,7 @@ Device side, `Authorization: Bearer ndev_…`:
 | `DELETE /native/apps/:appId/location` | — | `{ revoked: true }` |
 | `POST /native/locations` | `{ points: [{ id, at, lat, lng, accuracy, grants }] }` (1–100) | `{ acknowledged: [id] }` |
 | `DELETE /native/device` | — | `{ disconnected: true }` |
+| `DELETE /native/me` | — | `{ ok: true }`: deletes the whole account, as `DELETE /v1/auth/me` does (#946) |
 | `POST /native/auth/code` (no credential) | `{ code, label }` | `{ token, deviceId }`; `403` expired or used, `429` too many tries ([QR pairing](#qr-pairing-845)) |
 | `POST /native/pair-codes` | — | `{ code, url, expiresAt }` (a code for another phone, [below](#qr-pairing-845)) |
 
@@ -115,7 +116,8 @@ avatar, name, `@login` (GitHub) or the sign-in provider, user id, email if any, 
 pairing date and expiry. The endpoint reads only the credential owner's own row and stores nothing new. The phones
 keep the last answer on the device (Settings; the Android Store header or toolbar also shows avatar and name), the desktop app in
 memory (Account page; header and tray menu). **Sign out** revokes this device's credential (`DELETE /native/device`);
-**Delete account** opens the console's deletion flow (#653).
+**Delete account** on iOS asks for confirmation, lists what is deleted, then calls `DELETE /native/me` with the device credential
+(any sign-in provider; the console is not needed) and clears everything on the phone (#946). Android opens the console's deletion flow (#653).
 
 ## On the phone (iOS)
 

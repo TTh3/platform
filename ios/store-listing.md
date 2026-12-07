@@ -87,7 +87,7 @@ FreeAppStore Companion is a device-services companion for route recording, place
 
 **Background processing:** automatic contributions use iOS background scheduling and the user's configured conditions. A foreground Run now stops when the app leaves the screen. Continuous background execution is not promised. Background location is a separate, optional feature for supported route-recording apps, with system permission and explicit per-app consent. **Places:** the user can add up to 20 places for an app (Always location, Precise on); the phone notifies them on arrival or leaving, and the places never leave the device. It is not needed for audio generation.
 
-**Data and deletion:** favourites and recent apps are local. Contribution uploads and their diagnostic/quality records are linked to the connected account. Enabled location sharing sends location updates for the apps selected by the user. Settings provides Manage account, Delete account, privacy information and Sign out. Delete account opens the authenticated account-deletion flow; signing out revokes this device's connection. See the privacy policy for retention and deletion details.
+**Data and deletion:** favourites and recent apps are local. Contribution uploads and their diagnostic/quality records are linked to the connected account. Enabled location sharing sends location updates for the apps selected by the user. Settings provides Manage account, Delete account, privacy information and Sign out. Delete account asks for confirmation and deletes the account inside the app, for every sign-in provider; signing out revokes this device's connection. See the privacy policy for retention and deletion details.
 
 ## Screenshot plan and capture rules
 

@@ -277,6 +277,15 @@ final class CompanionModel: NSObject, ObservableObject, ASWebAuthenticationPrese
             contribute.schedule()
         }
     }
+    /// Account deletion (#946): the server deletes first; only then is this phone signed out and cleared.
+    func deleteAccount() {
+        act { [self] in
+            try await repository.deleteAccount()
+            collector.evaluate()
+            contribute.stop()
+            contribute.schedule()
+        }
+    }
     func setPaused(_ value: Bool) {
         do { try local.setPaused(value) } catch { self.error = error.localizedDescription }
         if !value && collector.authorization == .notDetermined { collector.requestWhenInUse() }
