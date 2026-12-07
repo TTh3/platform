@@ -57,6 +57,7 @@ async function appleEnv(): Promise<Env> {
     APPLE_TEAM_ID: 'TEAM',
     APPLE_KEY_ID: 'KEY',
     APPLE_PRIVATE_KEY: btoa(String.fromCharCode(...der)),
+    APP_SECRET_KEK: btoa('k'.repeat(32)),
   } as Partial<Env>);
 }
 
@@ -123,6 +124,7 @@ describe('Apple through the native pairing flow', () => {
           access_token: 'a',
           token_type: 'Bearer',
           expires_in: 3600,
+          refresh_token: 'apple-refresh',
           id_token: jwt({ sub: 'apple-sub-1', email: 'x@privaterelay.appleid.com' }),
         }),
       ),
@@ -156,6 +158,9 @@ describe('Apple through the native pairing flow', () => {
     // The account is keyed `apple:<sub>`, the id DELETE /v1/auth/me removes.
     const insert = writes.find((w) => w.sql.includes("'apple'"));
     expect(insert?.args[0]).toBe('apple:apple-sub-1');
+    // The refresh token is kept sealed, so deletion can revoke it (#952).
+    const sealed = writes.find((w) => w.sql.includes('INSERT INTO apple_refresh_tokens'));
+    expect(sealed?.args[0]).toBe('apple:apple-sub-1');
   });
 
   it('refuses a callback that arrives without the flow cookie', async () => {

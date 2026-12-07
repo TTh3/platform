@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { deleteAccount } from '../lib/account-deletion.js';
+import { saveAppleRefreshToken } from '../lib/apple-revoke.js';
 import {
   FAS_APP_ROWS,
   isAdminLogin,
@@ -680,6 +681,12 @@ authRoutes.post('/auth/apple/callback', async (c) => {
         displayName,
       )
       .run();
+
+    await saveAppleRefreshToken(
+      c.env,
+      userId,
+      tokens.hasRefreshToken() ? tokens.refreshToken() : null,
+    );
 
     const roles = await computeRoles(userId, login, c.env, 'apple');
     return await finishFlow(c, state, userId, roles, 'None');
