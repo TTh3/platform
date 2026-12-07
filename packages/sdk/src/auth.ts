@@ -104,6 +104,21 @@ export class Auth {
   }
 
   /**
+   * Which optional sign-in providers this deployment can complete right now.
+   * UIs offer Apple only when `apple` is true; any failure reads as "not offered".
+   */
+  async providers(): Promise<{ apple: boolean }> {
+    try {
+      const res = await fetch(new URL('/v1/auth/providers', this.apiBase));
+      if (!res.ok) return { apple: false };
+      const body = (await res.json()) as { apple?: unknown };
+      return { apple: body.apple === true };
+    } catch {
+      return { apple: false };
+    }
+  }
+
+  /**
    * Email magic-link sign-in. Sends the user an email with a one-time link
    * that completes auth and redirects back here with `#fas_session=…`.
    *

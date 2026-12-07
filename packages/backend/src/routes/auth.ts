@@ -1,4 +1,4 @@
-import { Apple, decodeIdToken, Google } from 'arctic';
+import { decodeIdToken, Google } from 'arctic';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -11,6 +11,7 @@ import {
   requireConsoleUser,
   requireUser,
 } from '../lib/auth.js';
+import { appleClient, appleConfigured } from '../lib/auth-providers.js';
 import {
   deliverSession,
   exchangeAuthCode,
@@ -577,32 +578,22 @@ authRoutes.get('/auth/google/callback', async (c) => {
 // Apple Sign In
 // ---------------------------------------------------------------------------
 
+/** Which sign-in providers this deployment can actually complete, so UIs offer only those. */
+authRoutes.get('/auth/providers', (c) => c.json({ apple: appleConfigured(c.env) }));
+
 authRoutes.get('/auth/apple/start', async (c) => {
   const flow = await beginFlow(c, 'None');
   if (!flow.ok) return flow.res;
 
-  if (
-    !c.env.APPLE_CLIENT_ID ||
-    !c.env.APPLE_TEAM_ID ||
-    !c.env.APPLE_KEY_ID ||
-    !c.env.APPLE_PRIVATE_KEY
-  ) {
-    return c.text('Apple Sign In not configured', 503);
-  }
-
-  const redirectUri = new URL('/v1/auth/apple/callback', c.req.url).toString();
-  const privateKeyBytes = Uint8Array.from(atob(c.env.APPLE_PRIVATE_KEY), (ch) => ch.charCodeAt(0));
-  const apple = new Apple(
-    c.env.APPLE_CLIENT_ID,
-    c.env.APPLE_TEAM_ID,
-    c.env.APPLE_KEY_ID,
-    privateKeyBytes,
-    redirectUri,
-  );
+  const apple = appleClient(c.env, new URL('/v1/auth/apple/callback', c.req.url).toString());
+  if (!apple) return c.text('Apple Sign In not configured', 503);
 
   const signedState = await signPayload<OAuthState>(flow.claims, c.env.SESSION_SIGNING_KEY);
 
   const url = apple.createAuthorizationURL(signedState, ['name', 'email']);
+  // Apple refuses name/email scopes without form_post (arctic leaves it out), and
+  // the callback below is the POST that mode produces.
+  url.searchParams.set('response_mode', 'form_post');
   return redirectWithCookie(url.toString(), flow.cookie);
 });
 
@@ -622,24 +613,8 @@ authRoutes.post('/auth/apple/callback', async (c) => {
   if (!flow.ok) return flow.res;
   const { state } = flow;
 
-  if (
-    !c.env.APPLE_CLIENT_ID ||
-    !c.env.APPLE_TEAM_ID ||
-    !c.env.APPLE_KEY_ID ||
-    !c.env.APPLE_PRIVATE_KEY
-  ) {
-    return c.text('Apple Sign In not configured', 503);
-  }
-
-  const redirectUri = new URL('/v1/auth/apple/callback', c.req.url).toString();
-  const privateKeyBytes = Uint8Array.from(atob(c.env.APPLE_PRIVATE_KEY), (ch) => ch.charCodeAt(0));
-  const apple = new Apple(
-    c.env.APPLE_CLIENT_ID,
-    c.env.APPLE_TEAM_ID,
-    c.env.APPLE_KEY_ID,
-    privateKeyBytes,
-    redirectUri,
-  );
+  const apple = appleClient(c.env, new URL('/v1/auth/apple/callback', c.req.url).toString());
+  if (!apple) return c.text('Apple Sign In not configured', 503);
 
   try {
     const tokens = await apple.validateAuthorizationCode(code);

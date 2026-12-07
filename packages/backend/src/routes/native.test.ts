@@ -154,6 +154,24 @@ describe.skipIf(!hasSqlite)('FAS native companion', () => {
       INSERT INTO apps (id, owner_login, owner_id, created_at) VALUES ('run', 'alice', 'gh:1', 0), ('other', 'bob', 'gh:2', 0);`);
   });
 
+  it('offers Continue with Apple first, and only once Apple is configured (#947)', async () => {
+    expect((await pairing()).page).not.toContain('Continue with Apple');
+    env = {
+      ...env,
+      APPLE_CLIENT_ID: 'c',
+      APPLE_TEAM_ID: 't',
+      APPLE_KEY_ID: 'k',
+      APPLE_PRIVATE_KEY: 'p',
+    } as typeof env;
+    const { page } = await pairing();
+    const link = page.match(/href="([^"]+apple\/start[^"]+)"/)![1]!.replaceAll('&#38;', '&');
+    const url = new URL(link);
+    expect(url.searchParams.get('app_id')).toBe('native');
+    expect(url.searchParams.get('response_mode')).toBe('code');
+    expect(url.searchParams.get('return_to')).toBe(`${API}/v1/native/auth/callback`);
+    expect(page.indexOf('Continue with Apple')).toBeLessThan(page.indexOf('Continue with GitHub'));
+  });
+
   it('signs in through the FAS code flow with the native first-party return only', async () => {
     const p = await pairing();
     const link = new URL(
