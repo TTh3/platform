@@ -115,6 +115,12 @@ entry includes seven locations). Publishing overview has **Managed publishing of
 the saved Data safety and Health apps changes alongside the existing listing/content
 changes. The subsequent saved production draft and its validation result are recorded below.
 
+**All countries (#954, 2026-12-07):** Production → Countries/regions was changed from Targeted (3) to
+all 178 countries/regions plus *rest of world* (new countries are included automatically). Publishing
+overview showed exactly two pending changes ("Add 174 countries/regions" and "Add rest of world"),
+both sent for review with managed publishing off. They go live in the new countries once Google
+approves.
+
 The reviewed full-description source now describes Places and publisher-visible
 contribution diagnostics/public audio reuse. A bounded text-only Publisher API attempt
 accepted the temporary edit's listing PUTs, but `edits.validate` returned **HTTP 403**.
