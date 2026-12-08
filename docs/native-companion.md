@@ -116,8 +116,8 @@ avatar, name, `@login` (GitHub) or the sign-in provider, user id, email if any, 
 pairing date and expiry. The endpoint reads only the credential owner's own row and stores nothing new. The phones
 keep the last answer on the device (Settings; the Android Store header or toolbar also shows avatar and name), the desktop app in
 memory (Account page; header and tray menu). **Sign out** revokes this device's credential (`DELETE /native/device`);
-**Delete account** on iOS asks for confirmation, lists what is deleted, then calls `DELETE /native/me` with the device credential
-(any sign-in provider; the console is not needed) and clears everything on the phone (#946). Android opens the console's deletion flow (#653).
+**Delete account** on iOS (#946) and Android (#953) asks for confirmation, lists what is deleted, then calls `DELETE /native/me` with the device credential
+(any sign-in provider; the console is not needed) and clears everything on the phone. A failure keeps the phone signed in so it can be retried.
 
 ## On the phone (iOS)
 

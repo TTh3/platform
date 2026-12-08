@@ -115,6 +115,12 @@ entry includes seven locations). Publishing overview has **Managed publishing of
 the saved Data safety and Health apps changes alongside the existing listing/content
 changes. The subsequent saved production draft and its validation result are recorded below.
 
+**All countries (#954, 2026-12-07):** Production → Countries/regions was changed from Targeted (3) to
+all 178 countries/regions plus *rest of world* (new countries are included automatically). Publishing
+overview showed exactly two pending changes ("Add 174 countries/regions" and "Add rest of world"),
+both sent for review with managed publishing off. They go live in the new countries once Google
+approves.
+
 The reviewed full-description source now describes Places and publisher-visible
 contribution diagnostics/public audio reuse. A bounded text-only Publisher API attempt
 accepted the temporary edit's listing PUTs, but `edits.validate` returned **HTTP 403**.
@@ -207,7 +213,7 @@ Google's [Data safety definitions](https://support.google.com/googleplay/android
 
 **Not collected by these native features:** QR camera frames remain local; no microphone permission; no contacts/calendar/SMS/installed-app inventory; local catalogue search/favourites/recents are not uploaded history. External browser apps have their own data behavior. Android uses native location APIs, a locally rendered route map, CameraX/ZXing and offline Sherpa inference; no advertising, analytics or crash-reporting SDK appears in `app/build.gradle.kts`. This dependency observation does not negate the explicit backend telemetry above.
 
-**Security and deletion:** native API uses fixed-origin HTTPS with redirects refused, and the manifest disables cleartext traffic and Android backup. Existing model downloads verify a pinned hash. The app's signed-in Settings includes **Delete account**, opening `https://freeappstore.online/app/settings?delete-account=1`. The public [deletion resource](https://freeappstore.online/delete-account) was fetched successfully and names the companion, describes the web path, support fallback and retained records. This supports an available deletion-request path; no real account was deleted during verification. Sign out only revokes the device and is not account deletion. Do not claim an independent MASA/security-lab badge from the repository audit.
+**Security and deletion:** native API uses fixed-origin HTTPS with redirects refused, and the manifest disables cleartext traffic and Android backup. Existing model downloads verify a pinned hash. The app's signed-in Settings includes **Delete account**, confirming and deleting the account in the app (`DELETE /native/me` with the device credential, any sign-in provider, #953). The public [deletion resource](https://freeappstore.online/delete-account) was fetched successfully and names the companion, describes the web path, support fallback and retained records. This supports an available deletion-request path; no real account was deleted during verification. Sign out only revokes the device and is not account deletion. Do not claim an independent MASA/security-lab badge from the repository audit.
 
 Retention and linked-data details: [device data inventory](../docs/device-data.md), [native companion lifecycle](../docs/native-companion.md), [privacy policy](https://freeappstore.online/privacy). Active location rows expire after seven days and generation attempts after fourteen days, with a cleanup job every fifteen minutes; managed database recovery history can retain older copies for up to thirty days depending on plan; submissions/reports last until account or app removal. Accepted narration can remain public without the contributor after account deletion, while publisher blocks/audit entries can retain the user ID until app removal. Do not promise every record is erased immediately.
 

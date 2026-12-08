@@ -109,7 +109,7 @@ describe("getTemplateFiles", () => {
       const files = getTemplateFiles(appsConfig, archetype, "connected");
       const app = files["web/src/App.tsx"];
       const draft = files["web/src/components/ConnectedDraft.tsx"];
-      expect(files["web/package.json"]).toContain('"@freeappstore/sdk": "^0.21.29"');
+      expect(files["web/package.json"]).toContain('"@freeappstore/sdk": "^0.22.0"');
       expect(files["fas-capabilities/cloud-data.md"]).toContain("Room-restricted");
       expect(draft).toContain("useConnectedKvDraft");
       expect(draft).toContain("draft.retry");
@@ -281,7 +281,7 @@ describe("apps scaffold: the SDK Shell with real navigation from first render (#
     const range = JSON.parse(files["web/package.json"]!).dependencies["@freeappstore/sdk"] as string;
     const [major, minor, patch] = range.replace(/^\^/, "").split(".").map(Number);
     expect(major).toBe(0);
-    expect(minor).toBe(21);
+    expect(minor).toBe(22);
     expect(patch).toBeGreaterThanOrEqual(0);
   });
 
@@ -331,7 +331,7 @@ describe("connected preset (#368)", () => {
     expect(files["web/src/App.tsx"]).toContain("<ConnectedDraft app={fas} />");
     expect(files["web/src/App.tsx"]).not.toContain("requireAuth");
     expect(files["web/src/components/ConnectedDraft.tsx"]).toContain("if (!draft.user)");
-    expect(JSON.parse(files["web/package.json"]).dependencies["@freeappstore/sdk"]).toBe("^0.21.29");
+    expect(JSON.parse(files["web/package.json"]).dependencies["@freeappstore/sdk"]).toBe("^0.22.0");
     // Connected apps opt in to accounts (#896).
     expect(files["web/src/App.tsx"]).toContain("about={ABOUT} signIn>");
   });

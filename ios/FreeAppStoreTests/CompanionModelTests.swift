@@ -29,7 +29,7 @@ final class CompanionModelTests: XCTestCase {
 
     /// Contribute names apps this phone is not connected to: a connected app's name, else the readable id.
     func testAppNameFallsBackToAReadableId() throws {
-        let apps: [[String: Any]] = [["id": "ski", "name": "Ski Tracker", "purpose": "Routes", "disclosure": "D", "version": "v"]]
+        let apps: [[String: Any]] = [["id": "ski", "name": "Ski Tracker", "purpose": "Routes", "disclosure": "D", "version": "v", "grant": ["id": "g1", "consent_at": 1]]]
         try local.saveApps(try JSONSerialization.data(withJSONObject: apps))
         try local.markExpired(userId: "u1")
         let model = CompanionModel(repository: repository)

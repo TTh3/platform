@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { deleteAccount } from '../lib/account-deletion.js';
+import { saveAppleRefreshToken } from '../lib/apple-revoke.js';
 import {
   FAS_APP_ROWS,
   isAdminLogin,
@@ -345,6 +346,30 @@ interface ReviewerState extends OAuthState {
   typ: 'reviewer-login';
 }
 
+function setReviewModeCookie(c: Ctx): void {
+  setCookie(c, REVIEW_MODE_COOKIE, '1', {
+    secure: true,
+    httpOnly: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: 30 * 24 * 3600,
+  });
+}
+
+/**
+ * Switches reviewer sign-in on in the browser that opens this page. The pairing session on iOS is
+ * ephemeral, so Safari never sees the cookie that login sets there; a reviewer opens this once in
+ * Safari instead. Like the cookie, it selects a login screen only and grants no access.
+ */
+authRoutes.get('/auth/reviewer/enter', (c) => {
+  if (!Object.keys(reviewerCredentials(c.env)).length)
+    return c.text('Review access is unavailable.', 404);
+  setReviewModeCookie(c);
+  return c.html(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reviewer sign-in · FreeAppStore</title><style>body{font:17px system-ui;max-width:440px;margin:48px auto;padding:24px;color:#0f172a;background:#f8fafc}a{color:#1d4ed8}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}a{color:#93c5fd}}</style><main><h1>Reviewer sign-in is on</h1><p>This browser now offers the reviewer sign-in whenever a FreeAppStore app asks you to sign in. Use the review account supplied in the store review instructions.</p><p><a href="https://run.freeappstore.online/">Open Run</a></p><p>Choose <b>Use normal sign-in instead</b> on the reviewer sign-in page to switch it off.</p></main></html>`,
+  );
+});
+
 authRoutes.get('/auth/reviewer/start', async (c) => {
   if (!Object.keys(reviewerCredentials(c.env)).length)
     return c.text('Review access is unavailable.', 404);
@@ -413,13 +438,7 @@ authRoutes.post('/auth/reviewer/login', async (c) => {
       newAccountSessionMark(),
     )
     .run();
-  setCookie(c, REVIEW_MODE_COOKIE, '1', {
-    secure: true,
-    httpOnly: true,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: 30 * 24 * 3600,
-  });
+  setReviewModeCookie(c);
   console.info('reviewer_signin', { userId: reviewer.id, appId: flow.state.appId });
   return finishFlow(c, flow.state, reviewer.id, { roles: ['user'], appRoles: {} }, 'Lax');
 });
@@ -662,6 +681,12 @@ authRoutes.post('/auth/apple/callback', async (c) => {
         displayName,
       )
       .run();
+
+    await saveAppleRefreshToken(
+      c.env,
+      userId,
+      tokens.hasRefreshToken() ? tokens.refreshToken() : null,
+    );
 
     const roles = await computeRoles(userId, login, c.env, 'apple');
     return await finishFlow(c, state, userId, roles, 'None');

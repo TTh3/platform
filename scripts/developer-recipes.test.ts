@@ -95,7 +95,7 @@ const examples: Record<string, string> = {
   [examplePath('forms')]: tsxBlock('forms'),
   [examplePath('connected-data')]: tsxBlock('connected-data'),
 };
-for (const id of ['pwa', 'realtime', 'media'])
+for (const id of ['pwa', 'realtime', 'live', 'media'])
   examples[examplePath(id)] = Object.entries(registry[id]!.files).find(([path]) =>
     path.endsWith('.ts'),
   )![1];
@@ -190,6 +190,54 @@ describe('examples handed to app authors', () => {
     expect(checked.get(examplePath('shell'))).toEqual([]);
   }, 20_000);
 
+  it('the actual live recipe activates explicitly and cleans listeners after abort', async () => {
+    const listeners = new Map<string, Set<(value?: unknown) => void>>();
+    const subscribe = (kind: string) => (listener: (value?: unknown) => void) => {
+      const values = listeners.get(kind) ?? new Set();
+      listeners.set(kind, values);
+      values.add(listener);
+      return () => values.delete(listener);
+    };
+    let closed = false;
+    const closedEffect = vi.fn();
+    const channel = {
+      onClose: subscribe('close'),
+      onConnectionState: subscribe('state'),
+      onPeers: subscribe('peers'),
+      onError: subscribe('error'),
+      receive: subscribe('receive'),
+      close() {
+        if (closed) return;
+        closed = true;
+        closedEffect();
+        for (const listener of listeners.get('close') ?? []) listener();
+      },
+    };
+    const join = vi.fn(async (_topic: string, options: { signal: AbortSignal }) => {
+      options.signal.addEventListener('abort', () => channel.close(), { once: true });
+      return channel;
+    });
+    const source = registry.live!.files['web/src/fas-capabilities/live.ts']!;
+    const code = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    }).outputText;
+    const activateLive = new Function('exports', `${code}; return exports.activateLive;`)({});
+    expect(join).not.toHaveBeenCalled();
+    const abort = new AbortController();
+    const handlers = { onState: vi.fn(), onPeers: vi.fn(), onError: vi.fn(), receive: vi.fn() };
+    const activated = await activateLive({ live: { join } }, 'documents', handlers, {
+      label: 'My laptop',
+      signal: abort.signal,
+    });
+    expect(join).toHaveBeenCalledWith('documents', { label: 'My laptop', signal: abort.signal });
+    for (const listener of listeners.get('state') ?? []) listener('open');
+    expect(handlers.onState).toHaveBeenCalledWith('open');
+    abort.abort();
+    activated.close();
+    expect(closedEffect).toHaveBeenCalledOnce();
+    expect([...listeners.values()].every((values) => values.size === 0)).toBe(true);
+  });
+
   it('delivers and typechecks the real connected component and its controller import', () => {
     const files = getTemplateFiles(
       { store: 'apps', r2Bucket: 'fas-apps', nounPlural: 'apps' },
@@ -202,7 +250,7 @@ describe('examples handed to app authors', () => {
     expect(examples[examplePath('pwa')]).toBe(files['web/src/fas-capabilities/pwa.ts']);
   }, 20_000);
 
-  it.each(['pwa', 'realtime', 'media'])(
+  it.each(['pwa', 'realtime', 'live', 'media'])(
     'typechecks the actual optional %s module',
     (id) => {
       const module = Object.entries(registry[id]!.files).find(([path]) => path.endsWith('.ts'))![1];

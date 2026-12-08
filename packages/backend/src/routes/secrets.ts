@@ -473,10 +473,11 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         return c.json({ error: `no key-vault provider for ${host}` }, 403);
       }
 
-      // The user's own vault key may be spent only from a first-party session
-      // or by the app's owner inside their own app (#495). Per-app grants for
-      // other users' keys: #504.
-      if (user.aud !== CONSOLE_AUD) {
+      // Connected providers already carry explicit consent bound to this user
+      // and app (#942); load that grant below. Pasted vault keys still need
+      // first-party/owner access until their per-app consent screen lands (#504).
+      const connectedProvider = CONNECTED_PROVIDERS[provider];
+      if (!connectedProvider && user.aud !== CONSOLE_AUD) {
         const owner = await c.env.DB.prepare(
           `SELECT owner_id FROM apps WHERE id = ? AND ${FAS_APP_ROWS}`,
         )
@@ -495,7 +496,6 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
 
       // A connected provider forwards only the paths its contract allows (#942).
-      const connectedProvider = CONNECTED_PROVIDERS[provider];
       if (connectedProvider && !connectedProvider.allows(c.req.method, parsedUpstream.pathname)) {
         return c.json(
           {

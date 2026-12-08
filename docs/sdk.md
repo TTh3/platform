@@ -221,6 +221,23 @@ the connected identity is captured when the room opens. Rooms are ephemeral
 broadcast (private rooms gate who joins, nothing more), not file transport. See the optional realtime
 capability recipe from `fas add realtime` for an abort-bound adapter.
 
+## Live devices (`fas.live`)
+
+Available in SDK 0.22.0+. Private, opt-in exchange between browsers/devices signed into the same account
+in the same app. Both devices must open the app and activate the feature together.
+`await fas.live.join(topic, { label?, signal? })` lazily creates an account-isolated channel with distinct
+connection IDs, presence, connection/error state, targeted messages and reliable
+`transfer`/`receive` handoff. `channel.sync` adds explicitly registered local state
+with app-owned validation, revision comparison and merge/apply policy.
+
+Creating the SDK instance opens no connection. Activations expire after idle
+time (two minutes by default), last at most 15 minutes, and close on sign-out or
+account changes. There is no offline delivery or server-held app content. Existing
+public/private rooms are a different capability and remain compatible.
+
+Full examples, lifecycle, acknowledgement/conflict semantics and operating-cost
+limits: [Live device exchange](live.md). Architecture: [ADR-007](https://github.com/freeappstore-online/platform/blob/main/docs/adr/007-live-device-exchange.md).
+
 ## Optional browser media (`@freeappstore/sdk/media`)
 
 This separate entry point is not part of the root SDK bundle. Install the optional

@@ -49,11 +49,11 @@ async function hmac(data, key) {
   return Buffer.from(sig).toString('base64url');
 }
 
-async function mintSession(uid) {
+async function mintSession(uid, aud = APP_ID) {
   // An app session, as the auth flow delivers one to APP_ID; app routes refuse a token without aud.
   const payload = {
     uid,
-    aud: APP_ID,
+    aud,
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 3600,
   };
@@ -152,6 +152,9 @@ async function main() {
   console.log('\n--- WebSocket room round-trip ---');
   await testWebSocket(token);
 
+  console.log('\n--- Private live device relay ---');
+  await testLiveDevices(token);
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   process.exit(failed === 0 ? 0 : 1);
 }
@@ -230,6 +233,107 @@ async function testWebSocket(token) {
   } finally {
     a.close();
     b.close();
+  }
+}
+
+// Real Worker -> Durable Object two-client test. No browser is involved.
+async function testLiveDevices(token) {
+  const sockets = [];
+  const open = async (auth, topic = 'handoff', label = 'Test device') => {
+    const response = await req(
+      `/v1/apps/${APP_ID}/live/${topic}/ticket`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label }),
+      },
+      auth,
+    );
+    if (!response.ok) throw new Error(`live ticket failed: ${response.status}`);
+    const { ticket } = await response.json();
+    const socket = new WebSocket(
+      `${API.replace(/^http/, 'ws')}/v1/apps/${APP_ID}/live/${topic}?ticket=${encodeURIComponent(ticket)}`,
+    );
+    const messages = [];
+    socket.addEventListener('message', (event) => messages.push(JSON.parse(event.data)));
+    sockets.push(socket);
+    await waitForSmoke(() => messages.some((m) => m.kind === 'welcome'), 'live welcome');
+    return { socket, messages, peerId: messages.find((m) => m.kind === 'welcome').peerId };
+  };
+  const send = (peer, id, data, to) =>
+    peer.socket.send(JSON.stringify({ kind: 'msg', id, data, ...(to ? { to } : {}) }));
+  try {
+    const a = await open(token, 'handoff', 'Desktop');
+    const b = await open(token, 'handoff', 'Phone');
+    const otherTopic = await open(token, 'other-topic');
+    // Cross-store-style signed test identity needs no extra local fixture row.
+    // This is a different account in the same app, not an app role.
+    const outsider = await open(await mintSession('e2e-other-account'));
+    await waitForSmoke(
+      () => a.messages.some((m) => m.kind === 'peers' && m.peers.length === 2),
+      'distinct live devices',
+    );
+    assert(a.peerId !== b.peerId, 'same-account devices have distinct peer ids');
+    assert(
+      otherTopic.messages[0].peers.length === 1 && outsider.messages[0].peers.length === 1,
+      'other topics/accounts cannot discover private devices',
+    );
+    send(a, 'handoff-1', { content: 'synthetic local data' }, b.peerId);
+    await waitForSmoke(
+      () => b.messages.some((m) => m.id === 'handoff-1'),
+      'targeted live delivery',
+    );
+    const received = b.messages.find((m) => m.id === 'handoff-1');
+    assert(
+      received.from === a.peerId && received.data.content === 'synthetic local data',
+      'targeted data reaches exact device',
+    );
+    // Receiver acknowledgement proves a complete bidirectional handoff path.
+    send(b, 'applied-1', { applied: 'handoff-1' }, a.peerId);
+    await waitForSmoke(() => a.messages.some((m) => m.id === 'applied-1'), 'live acknowledgement');
+    send(a, 'cross-topic', 'must not leak', otherTopic.peerId);
+    await waitForSmoke(
+      () => a.messages.some((m) => m.id === 'cross-topic' && m.error === 'recipient_unavailable'),
+      'cross-topic refusal',
+    );
+    send(outsider, 'cross-account', 'must not leak', b.peerId);
+    await waitForSmoke(
+      () =>
+        outsider.messages.some(
+          (m) => m.id === 'cross-account' && m.error === 'recipient_unavailable',
+        ),
+      'cross-account refusal',
+    );
+    assert(
+      !b.messages.some((m) => m.id === 'cross-account') &&
+        !otherTopic.messages.some((m) => m.id === 'cross-topic'),
+      'private relay refuses cross-account/topic targets',
+    );
+    // Ordered round-trip barriers replace arbitrary sleeps in negative checks.
+    send(otherTopic, 'topic-barrier', 'barrier', 'missing');
+    await waitForSmoke(
+      () => otherTopic.messages.some((m) => m.id === 'topic-barrier' && m.kind === 'error'),
+      'topic barrier',
+    );
+    assert(
+      !otherTopic.messages.some((m) => m.kind === 'msg') &&
+        !outsider.messages.some((m) => m.kind === 'msg'),
+      'private payload is absent from unrelated connections',
+    );
+    const wrongAudience = await req(
+      `/v1/apps/${APP_ID}/live/handoff/ticket`,
+      { method: 'POST' },
+      await mintSession('gh:1', 'wrong-app'),
+    );
+    assert(wrongAudience.status === 403, 'live relay refuses sessions delivered to another app');
+    a.socket.send(JSON.stringify({ kind: 'msg', id: 'oversized-live', data: 'x'.repeat(17000) }));
+    await waitForSmoke(
+      () => a.messages.some((m) => m.error === 'message_too_large'),
+      'live byte limit',
+    );
+    pass('live relay enforces frame budget in real workerd');
+  } finally {
+    for (const socket of sockets) socket.close();
   }
 }
 

@@ -34,6 +34,7 @@ import { cleanupHumanReadings, humanReadingRoutes } from './routes/human-reading
 import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { keysRoutes } from './routes/keys.js';
 import { kvRoutes } from './routes/kv.js';
+import { liveRoutes } from './routes/live.js';
 import { logsRoutes } from './routes/logs.js';
 import { nativeRoutes } from './routes/native.js';
 import { nativeAuthRoutes } from './routes/native-auth.js';
@@ -51,6 +52,7 @@ import { votesRoutes } from './routes/votes.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { Env } from './types.js';
 
+export { AccountLive } from './do/account-live.js';
 export { Room } from './do/room.js';
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -138,6 +140,7 @@ v1.route('/', authRoutes);
 v1.route('/', exchangeRoutes);
 v1.route('/', kvRoutes);
 v1.route('/', roomRoutes);
+v1.route('/', liveRoutes);
 v1.route('/', uptimeRoutes);
 v1.route('/', publishRoutes);
 v1.route('/', appsRoutes);

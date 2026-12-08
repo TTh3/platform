@@ -6,6 +6,7 @@ import { Friends } from './friends.js';
 import { Generation } from './generation.js';
 import { Keys } from './keys.js';
 import { Kv } from './kv.js';
+import { Live } from './live.js';
 import { Logger } from './logger.js';
 import { Native } from './native.js';
 import { Photos } from './photos.js';
@@ -87,6 +88,28 @@ export {
   generationRetryDelay,
   generationVoices,
 } from './generation.js';
+export { Live } from './live.js';
+export type { LiveChannel } from './live-channel.js';
+export type { LiveSync } from './live-sync.js';
+export type {
+  LiveJoinOptions,
+  LiveMessage,
+  LivePeer,
+  LiveReceiver,
+  LiveSnapshot,
+  LiveState,
+  LiveSyncOptions,
+  LiveTransferInfo,
+  LiveTransferOptions,
+} from './live-types.js';
+export {
+  LIVE_IDLE_MS,
+  LIVE_MAX_FRAME_BYTES,
+  LIVE_MAX_TRANSFER_BYTES,
+  LIVE_SESSION_MS,
+  LIVE_TRANSFER_TIMEOUT_MS,
+  LiveError,
+} from './live-types.js';
 export type { NativeCursor, NativePoint, NativeStatus } from './native.js';
 export type { Photo } from './photos.js';
 export { PHOTO_LIMITS, Photos, preparePhoto } from './photos.js';
@@ -124,6 +147,7 @@ export class FreeAppStore {
   readonly collections: Collections;
   readonly counters: Counters;
   readonly rooms: Rooms;
+  readonly live: Live;
   readonly proxy: ApiProxy;
   readonly roles: Roles;
   readonly keys: Keys;
@@ -145,6 +169,7 @@ export class FreeAppStore {
     this.collections = new Collections(opts.appId, apiBase, this.auth);
     this.counters = new Counters(opts.appId, apiBase, this.auth);
     this.rooms = new Rooms(opts.appId, apiBase, this.auth);
+    this.live = new Live(opts.appId, apiBase, this.auth);
     this.proxy = new ApiProxy(opts.appId, apiBase, this.auth);
     this.roles = new Roles(opts.appId, apiBase, this.auth);
     this.keys = new Keys(opts.appId, apiBase, this.auth);

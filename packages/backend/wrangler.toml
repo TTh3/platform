@@ -61,6 +61,14 @@ tag = "v1"
 # legacy KV-backed one.
 new_sqlite_classes = ["Room"]
 
+[[durable_objects.bindings]]
+name = "ACCOUNT_LIVE"
+class_name = "AccountLive"
+
+[[migrations]]
+tag = "v2-account-live"
+new_sqlite_classes = ["AccountLive"]
+
 # Cron triggers. The Worker's `scheduled` handler dispatches on the
 # `event.cron` value, so each schedule below corresponds to one task:
 #   */15 * * * *    uptime checks against every published app

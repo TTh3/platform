@@ -235,13 +235,64 @@ describe.skipIf(!hasSqlite)('connected provider: proagentstore (#942)', () => {
       expect(upstream).toHaveLength(0);
     });
 
-    it('refuses a non-owner of the app (#504 owner-only)', async () => {
+    it("requires the non-owner's own app grant rather than using the owner's connection", async () => {
       const s = setup();
       await connect(s, 'gh:1', 'chordbook');
       upstream.length = 0;
       const res = await post(s, { Authorization: await auth('gh:2', 'chordbook') });
       expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe('no_grant');
+      expect(((await res.json()) as { error: string }).error).toBe('not_connected');
+      expect(upstream).toHaveLength(0);
+    });
+
+    it('lets a non-owner use only the OAuth grant they explicitly approved for this app', async () => {
+      const s = setup();
+      await connect(s, 'gh:1', 'chordbook', {
+        access_token: 'OWNER_AT',
+        refresh_token: 'OWNER_RT',
+        expires_in: 3600,
+      });
+      await connect(s, 'gh:2', 'chordbook', {
+        access_token: 'BOB_AT',
+        refresh_token: 'BOB_RT',
+        expires_in: 3600,
+      });
+      upstream.length = 0;
+      handler = () => new Response('{"id":"t-bob","status":"queued"}', { status: 202 });
+      const res = await post(s, { Authorization: await auth('gh:2', 'chordbook') });
+      expect(res.status).toBe(202);
+      expect(upstream).toHaveLength(1);
+      const headers = new Headers(upstream[0]!.init.headers);
+      expect(headers.get('authorization')).toBe('Bearer BOB_AT');
+      expect(headers.get('x-fas-app')).toBe('chordbook');
+      expect(await res.text()).not.toMatch(/OWNER_AT|BOB_AT|BOB_RT/);
+
+      // Consent on Chordbook grants nothing to another app.
+      upstream.length = 0;
+      const other = await proxy(s, 'other', '/v1/instances/self/tasks', {
+        method: 'POST',
+        headers: { Authorization: await auth('gh:2', 'other') },
+        body: '{}',
+      });
+      expect(other.status).toBe(403);
+      expect(((await other.json()) as { error: string }).error).toBe('not_connected');
+      expect(upstream).toHaveLength(0);
+
+      // The same user cannot route an app-scoped session through another app.
+      const wrongAudience = await post(s, { Authorization: await auth('gh:2', 'other') });
+      expect(wrongAudience.status).toBe(403);
+      expect(upstream).toHaveLength(0);
+    });
+
+    it('keeps provider path restrictions for non-owner consented users', async () => {
+      const s = setup();
+      await connect(s, 'gh:2', 'chordbook');
+      upstream.length = 0;
+      const res = await proxy(s, 'chordbook', '/v1/instances/self', {
+        headers: { Authorization: await auth('gh:2', 'chordbook') },
+      });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe('path_not_allowed');
       expect(upstream).toHaveLength(0);
     });
 

@@ -107,6 +107,7 @@ const DEVELOPER_DOCS = [
   'docs/starter-release.md',
   'docs/app-verification.md',
   'docs/pwa-lifecycle.md',
+  'docs/live.md',
   'docs/cli.md',
   'docs/publishing.md',
   'docs/proxy-and-keys.md',

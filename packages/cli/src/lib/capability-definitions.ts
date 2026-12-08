@@ -245,6 +245,94 @@ See https://github.com/freeappstore-online/platform/blob/main/docs/sdk.md
       content.includes('replace') &&
       content.includes('@freeappstore/sdk/backup'),
   },
+  live: {
+    id: 'live',
+    version: '1.0.0',
+    dependencies: {},
+    packages: [{ name: '@freeappstore/sdk', range: '>=0.22.0', location: 'web' }],
+    environment: 'browser',
+    metadata: {
+      transport: 'sdk-live:account-private',
+      activation: 'explicit-both-devices',
+      lifecycle: 'abort-bound,unsubscribe,close',
+      data: 'ephemeral-no-offline-mailbox',
+    },
+    files: {
+      'web/src/fas-capabilities/live.ts': `import type {
+  FreeAppStore, LiveChannel, LiveError, LiveJoinOptions, LivePeer, LiveReceiver, LiveState,
+} from '@freeappstore/sdk';
+
+/** Call only from an explicit Connect devices action; share the app-owned SDK instance. */
+export async function activateLive(
+  fas: FreeAppStore,
+  topic: string,
+  handlers: {
+    onState?: (state: LiveState) => void;
+    onPeers?: (peers: LivePeer[]) => void;
+    onError?: (error: LiveError) => void;
+    receive?: LiveReceiver;
+  },
+  options: LiveJoinOptions & { signal: AbortSignal },
+): Promise<{ channel: LiveChannel; close: () => void }> {
+  const channel = await fas.live.join(topic, options);
+  const unsubscribe: (() => void)[] = [];
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    for (const stop of unsubscribe.splice(0)) stop();
+    channel.close();
+  };
+  try {
+    unsubscribe.push(channel.onClose(close));
+    if (!closed && handlers.receive) unsubscribe.push(channel.receive(handlers.receive));
+    if (!closed) unsubscribe.push(channel.onConnectionState(state => handlers.onState?.(state)));
+    if (!closed) unsubscribe.push(channel.onPeers(peers => handlers.onPeers?.(peers)));
+    if (!closed) unsubscribe.push(channel.onError(error => handlers.onError?.(error)));
+    if (closed) throw new Error('Live activation ended before it was ready.');
+    return { channel, close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+`,
+      'fas-capabilities/live.md': `# Optional live device exchange
+
+Requires @freeappstore/sdk >=0.22.0. Both devices open the same app, sign into
+the same account and explicitly activate the same topic together. Import
+activateLive from web/src/fas-capabilities/live.ts; pass the app-owned fas
+instance and an AbortSignal. Keep an AbortController in the owning UI and abort
+it on Stop or teardown, including while activation is still loading.
+
+The promise returns a channel, not a connection guarantee. Enable sending only
+when onState reports open. Use channel.transfer(peer.id, value) for bounded,
+checksummed, receiver-acknowledged handoff. handlers.receive must validate the
+payload and finish only after its checked local save succeeds. Failed saves
+must throw. Keep application operation IDs idempotent for uncertain final ACKs.
+
+For registered local-state exchange, omit handlers.receive and call channel.sync
+with app-owned schema validation, revision comparison, merge and atomic apply
+callbacks. The receiver slot is exclusive; do not combine receive and sync.
+Never scan storage, silently overwrite user data, or transfer credentials and
+pending account work. Installation imports no app state and deletes nothing.
+
+SDK defaults: two-minute idle timeout, fifteen-minute absolute activation and
+bounded reconnect attempts. Closing releases every listener and cancels work.
+No default background connection, polling, server content store or offline
+mailbox. Large media streaming is outside this bounded handoff capability.
+If the SDK prerequisite fails, follow the installer's package-manager upgrade
+command, then preview fas add live --dry-run again before applying it.
+See https://docs.freeappstore.online/live/
+`,
+    },
+    configChanges: [
+      'Wire explicit activation/Stop UI; supply app-owned validation and apply policy',
+    ],
+    validate: (content) =>
+      content.startsWith('# Optional live device exchange') ||
+      (content.includes('await fas.live.join') && content.includes('channel.close()')),
+  },
   realtime: {
     id: 'realtime',
     version: '1.0.0',
@@ -395,6 +483,7 @@ export const presets: Record<string, string[]> = {
   persistence: ['persistence'],
   backup: ['backup'],
   realtime: ['realtime'],
+  live: ['live'],
   media: ['media'],
 };
 
@@ -597,7 +686,7 @@ export function checkCapabilityPackagePrerequisites(
       );
       if (!declared || !satisfiesCapabilityPackageRange(declared, requirement.range, semver))
         errors.push(
-          `${capability.id}: ${file} requires ${requirement.name} ${requirement.range}; found ${declared ?? 'missing'}. Set a compatible explicit version/range and install dependencies. Workspace/link/file/git specs must be verified and replaced with a compatible published range before using this installer.`,
+          `${capability.id}: ${file} requires ${requirement.name} ${requirement.range}; found ${declared ?? 'missing'}. Set a compatible explicit version/range and install dependencies. Workspace/link/file/git specs must be verified and replaced with a compatible published range before using this installer.${capability.id === 'live' ? ` For this live capability run ${useWeb ? "(cd web && pnpm add '@freeappstore/sdk@^0.22.0')" : "pnpm add '@freeappstore/sdk@^0.22.0'"}, then preview fas add live --dry-run again.` : ''}`,
         );
     }
   }

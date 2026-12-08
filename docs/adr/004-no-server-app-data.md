@@ -5,6 +5,11 @@
 Accepted - 2026-11-26. Implements #801. Retiring the APIs and migrating the
 apps that use them is #802.
 
+Amended 2026-12-08 by [ADR-007](007-live-device-exchange.md): explicitly
+activated, same-account live exchange may synchronize registered device-local
+state while both devices are available. No application content is persisted on
+the server, and no offline delivery or cloud store is introduced.
+
 ## Context
 
 FreeAppStore is free forever, and its apps are static PWAs. Over time the
@@ -59,15 +64,17 @@ not authorize general file uploads, private storage or collaborative app data.
 - App content in any form: per-user values, documents, records, drafts,
   settings that are the user's work, files and photos.
 - Shared or collaborative content between users of an app.
-- No new backend route, SDK module, MCP tool or starter capability that stores,
-  reads or syncs app content may be added to FAS.
+- No new backend route, SDK module, MCP tool or starter capability that stores
+  or reads server-held app content may be added to FAS. The sole synchronization
+  allowance is the opt-in live relay in ADR-007, with content remaining local.
 
 ### Where app data goes instead
 
 - **Device-local:** `@freeappstore/sdk/persist` (preferences, IndexedDB records,
   files), with `@freeappstore/sdk/backup` for user-held export and import files.
 - **Moving data between devices:** a backup file the user carries, or a live
-  transfer relayed through realtime rooms, where nothing is persisted.
+  transfer through `fas.live` ([ADR-007](007-live-device-exchange.md)), where
+  both devices activate the same app and nothing is persisted on the server.
 - **Local AI access:** the local desktop bridge (#797). An AI client on the
   user's machine works on an open app's data in the browser; FreeAppStore's
   servers never receive it. The AI client gets what the tools return and, if it
@@ -99,7 +106,9 @@ this decision.
 
 - An app's own data never depends on a FAS account or on the FAS backend. Sign-in
   remains for identity, rooms, the proxy and key vault, email and push.
-- Cross-device sync is not a FAS feature. Users carry backups or move to a PAS app.
+- Automatic cloud/offline cross-device sync is not a FAS feature. Explicit
+  live exchange is available while both same-account devices are active
+  (ADR-007); users otherwise carry backups or move to a PAS app.
 - Builders and AI agents are told the same rule in the docs, the AI guide
   (`skills.md`), the MCP `sdk_reference` text and the VibeCode prompt.
 - Until #802 lands, the deprecated APIs still accept writes; this ADR changes

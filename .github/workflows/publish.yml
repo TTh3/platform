@@ -204,6 +204,10 @@ jobs:
             preset: persistence
           - template: standalone
             preset: backup
+          - template: connected
+            preset: live
+          - template: standalone
+            preset: live
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -279,6 +283,8 @@ jobs:
           cd "$APP_ID"
           if [ "${{ matrix.preset }}" = "backup" ]; then
             ENTRYPOINT=fas-capabilities/backup.ts
+          elif [ "${{ matrix.preset }}" = "live" ]; then
+            ENTRYPOINT=web/src/fas-capabilities/live.ts
           else
             ENTRYPOINT=fas-capabilities/persistence.ts
           fi

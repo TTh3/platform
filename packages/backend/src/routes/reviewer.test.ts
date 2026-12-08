@@ -84,6 +84,24 @@ describe.skipIf(!hasSqlite)('store reviewer access', () => {
     ).toBe(400);
   });
 
+  it('turns reviewer sign-in on in a browser that never signed in, so a fresh Safari reaches Run', async () => {
+    const enter = await req('/v1/auth/reviewer/enter');
+    expect(enter.status).toBe(200);
+    const cookie = enter.headers
+      .getSetCookie()
+      .find((c) => c.startsWith(`${REVIEW_MODE_COOKIE}=1;`));
+    expect(cookie).toContain('HttpOnly');
+    expect(await enter.text()).not.toContain(PASSWORD);
+    const sdk = await req(
+      '/v1/auth/github/start?app_id=run&return_to=https://run.freeappstore.online/',
+      { headers: { Cookie: `${REVIEW_MODE_COOKIE}=1` } },
+    );
+    expect(sdk.status).toBe(302);
+    expect(new URL(sdk.headers.get('location')!).pathname).toBe('/v1/auth/reviewer/start');
+    delete env.REVIEWER_ACCOUNTS;
+    expect((await req('/v1/auth/reviewer/enter')).status).toBe(404);
+  });
+
   it('creates only the dedicated identity, preserves SDK state/audience, and clears the one-use flow cookie', async () => {
     const flow = await start();
     expect(flow.response.headers.get('cache-control')).toBe('no-store');

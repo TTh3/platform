@@ -335,6 +335,44 @@ it('requires the published backup SDK before writing capability files', async ()
   await expect(readFile(join(root, 'fas-capabilities/persistence.ts'))).rejects.toThrow();
 });
 
+it('refuses live installation before writes and gives an explicit SDK upgrade command', async () => {
+  const root = await app();
+  await mkdir(join(root, 'web'), { recursive: true });
+  const manifest = JSON.stringify({ dependencies: { '@freeappstore/sdk': '^0.21.46' } });
+  await writeFile(join(root, 'web/package.json'), manifest);
+  const preview = await installCapabilities(root, ['live'], { dryRun: true });
+  expect(preview.join('\n')).toContain("(cd web && pnpm add '@freeappstore/sdk@^0.22.0')");
+  expect(preview.join('\n')).toContain('INCOMPLETE');
+  await expect(installCapabilities(root, ['live'])).rejects.toThrow(
+    'requires @freeappstore/sdk >=0.22.0',
+  );
+  expect(await readFile(join(root, 'web/package.json'), 'utf8')).toBe(manifest);
+  expect(await readFile(join(root, 'user.txt'), 'utf8')).toBe('keep');
+  await expect(readFile(join(root, 'web/src/fas-capabilities/live.ts'))).rejects.toThrow();
+  await expect(readFile(join(root, '.fas-capabilities.json'))).rejects.toThrow();
+});
+
+it('prepares a fresh live preset and preserves edited live helpers on later installation', async () => {
+  const root = await app();
+  await mkdir(join(root, 'web'), { recursive: true });
+  await writeFile(
+    join(root, 'web/package.json'),
+    JSON.stringify({ dependencies: { '@freeappstore/sdk': '^0.21.46', react: '^19.0.0' } }),
+  );
+  await normalizeFreshCapabilityPackages(root, ['live']);
+  const manifest = JSON.parse(await readFile(join(root, 'web/package.json'), 'utf8'));
+  expect(manifest.dependencies).toEqual({ '@freeappstore/sdk': '^0.22.0', react: '^19.0.0' });
+  const preview = await installCapabilities(root, ['live'], { dryRun: true });
+  expect(preview.join('\n')).toContain('web/src/fas-capabilities/live.ts');
+  await expect(readFile(join(root, 'web/src/fas-capabilities/live.ts'))).rejects.toThrow();
+  await installCapabilities(root, ['live']);
+  const helper = join(root, 'web/src/fas-capabilities/live.ts');
+  expect(await readFile(helper, 'utf8')).toContain('await fas.live.join(topic, options)');
+  await writeFile(helper, 'app-owned customization');
+  await expect(installCapabilities(root, ['live'])).rejects.toThrow('Edited');
+  expect(await readFile(helper, 'utf8')).toBe('app-owned customization');
+});
+
 it('normalizes stale SDK ranges only in a fresh template for the selected capabilities', async () => {
   const root = await app();
   await mkdir(join(root, 'web'), { recursive: true });

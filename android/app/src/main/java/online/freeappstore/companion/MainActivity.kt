@@ -85,7 +85,7 @@ data class CompanionActions(
     val enable: (ConnectedApp) -> Unit = {}, val disable: (ConnectedApp) -> Unit = {},
     val pauseApp: (ConnectedApp) -> Unit = {}, val resumeApp: (ConnectedApp) -> Unit = {},
     val pause: () -> Unit = {}, val resume: () -> Unit = {}, val permissions: () -> Unit = {}, val sync: () -> Unit = {},
-    val disconnect: () -> Unit = {}, val privacy: () -> Unit = {}, val account: () -> Unit = {},
+    val disconnect: () -> Unit = {}, val deleteAccount: () -> Unit = {}, val privacy: () -> Unit = {}, val account: () -> Unit = {},
     /** Opens a URL in the browser. Open buttons pass `?install=1` URLs (#621). */
     val open: (String) -> Unit = {}, val refreshCatalogue: () -> Unit = {},
     val openCatalogueApp: (CatalogueApp) -> Unit = {}, val favourite: (String, Boolean) -> Unit = { _, _ -> }, val clearRecentApps: () -> Unit = {},
@@ -163,6 +163,8 @@ class MainActivity : ComponentActivity() {
             permissions = { permissionExplanation = true },
             sync = { act { graph.repository.sync() } },
             disconnect = { act { graph.local.paused = true; stopService(Intent(this@MainActivity, LocationService::class.java)); graph.repository.disconnect() } },
+            // The server deletes first; only then is this phone signed out and cleared (#953).
+            deleteAccount = { act { graph.repository.deleteAccount(); stopService(Intent(this@MainActivity, LocationService::class.java)) } },
             privacy = { open("https://docs.freeappstore.online/native-companion/") },
             account = { open("https://freeappstore.online/app/") },
             open = ::open,
@@ -506,7 +508,7 @@ internal fun FasScreen(
                     is SharingPage.Activity -> ActivityScreen(state, page.appId) { sharingPage = page.from }
                 }
                 Tab.CONTRIBUTE -> ContributeScreen(state, catalogue, actions, contributePage) { contributePage = it }
-                Tab.SETTINGS -> SettingsScreen(state, actions.connect, actions.permissions, actions.disconnect, actions.privacy, actions.account,
+                Tab.SETTINGS -> SettingsScreen(state, actions.connect, actions.permissions, actions.disconnect, actions.deleteAccount, actions.privacy, actions.account,
                     actions.clearHistory, actions.open, actions.reconnect, actions.connectCode)
             }
         }
@@ -529,16 +531,22 @@ internal fun StatusMessages(state: CompanionState) {
     if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.error)
 }
 
-internal const val DELETE_ACCOUNT_URL = "https://freeappstore.online/app/settings?delete-account=1"
+/** What the in-app account deletion tells the user before it runs (#953), matching freeappstore.online/delete-account. */
+internal const val DELETE_ACCOUNT_SUMMARY =
+    "This permanently deletes your FreeAppStore account and everything linked to it: your profile, API keys, saved app data, friends, notification subscriptions, " +
+    "every phone and computer connected to it with their location points, and your Contribute records. " +
+    "Apps you published are not deleted. It cannot be undone, and it signs you out of every app and device. " +
+    "Your sign-in provider (GitHub, Google or Apple) is not affected. An internet connection is needed."
 
 /** Profile, permissions, history and About. Sign out revokes this phone's device credential. */
 @Composable
 private fun SettingsScreen(
-    state: CompanionState, connect: () -> Unit, permissions: () -> Unit, disconnect: () -> Unit, privacy: () -> Unit, account: () -> Unit,
+    state: CompanionState, connect: () -> Unit, permissions: () -> Unit, disconnect: () -> Unit, deleteAccount: () -> Unit, privacy: () -> Unit, account: () -> Unit,
     clearHistory: () -> Unit, openUrl: (String) -> Unit, reconnect: () -> Unit, connectCode: (String) -> Unit,
 ) {
     var disconnectPrompt by remember { mutableStateOf(false) }
     var clearPrompt by remember { mutableStateOf(false) }
+    var deletePrompt by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 24.dp).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(8.dp))
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
@@ -558,8 +566,8 @@ private fun SettingsScreen(
                 }
             }
             TextButton(onClick = account) { Text("Manage account") }
-            // Play account deletion (#653): the console's delete flow, after sign-in on the web.
-            TextButton(onClick = { openUrl(DELETE_ACCOUNT_URL) }) { Text("Delete account", color = MaterialTheme.colorScheme.error) }
+            // Play account deletion (#653, #953): in the app with the device credential, so every sign-in provider works.
+            if (state.signedIn) TextButton(onClick = { deletePrompt = true }, enabled = !state.busy) { Text("Delete account", color = MaterialTheme.colorScheme.error) }
             TextButton(onClick = { clearPrompt = true }) { Text("Clear sharing history") }
             TextButton(onClick = { disconnectPrompt = true }, enabled = !state.busy) { Text("Sign out") }
         } else {
@@ -585,6 +593,11 @@ private fun SettingsScreen(
         text = { Text("Stops location sharing and deletes this phone’s pending updates, its sharing history and platform location copies. Saved runs in your apps are separate. An internet connection is needed to finish.") },
         confirmButton = { TextButton(onClick = { disconnectPrompt = false; disconnect() }) { Text("Sign out") } },
         dismissButton = { TextButton(onClick = { disconnectPrompt = false }) { Text("Cancel") } })
+    if (deletePrompt) AlertDialog(onDismissRequest = { deletePrompt = false },
+        title = { Text("Delete your account?") },
+        text = { Text(DELETE_ACCOUNT_SUMMARY) },
+        confirmButton = { TextButton(onClick = { deletePrompt = false; deleteAccount() }) { Text("Delete account", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { deletePrompt = false }) { Text("Cancel") } })
     if (clearPrompt) AlertDialog(onDismissRequest = { clearPrompt = false },
         title = { Text("Clear sharing history?") },
         text = { Text("Deletes the sharing map, timeline and activity kept on this phone. Updates waiting to sync still upload.") },

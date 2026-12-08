@@ -314,7 +314,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Look up the SDK reference",
         description:
-          "Return reference documentation for @freeappstore/sdk, for one feature or all of them: shell (app frame and navigation), components (every UI component and its props), auth, persistence (where app data lives), backup, counters, rooms, proxy, keys, push reminders, content reporting, hooks and free APIs. KV and collections are deprecated for app data: FreeAppStore stores no application data on the server (ADR-004).",
+          "Return reference documentation for @freeappstore/sdk, for one feature or all of them: shell (app frame and navigation), components (every UI component and its props), auth, persistence (where app data lives), backup, counters, rooms, live (opt-in same-account device exchange), proxy, keys, push reminders, content reporting, hooks and free APIs. KV and collections are deprecated for app data: FreeAppStore stores no application data on the server (ADR-004).",
         annotations: READ,
         inputSchema: {
           feature: z

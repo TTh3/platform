@@ -84,6 +84,7 @@ jobs:
             - Where data goes: device-data.md
             - Getting Started: getting-started.md
             - SDK: sdk.md
+            - Live device exchange: live.md
             - UI Components: ui.md
             - UI rules: ui-rules.md
             - Composable starter: composable-starter-contract.md

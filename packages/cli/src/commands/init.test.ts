@@ -1,9 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { minVersion, subset, validRange } from 'semver';
 import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
-import { installCapabilities } from '../lib/capabilities.js';
+import { installCapabilities, resolveCapabilities } from '../lib/capabilities.js';
+import { checkCapabilityPackagePrerequisites } from '../lib/capability-definitions.js';
 import { getTemplateFiles, substituteAppName } from '../lib/starter-foundation.js';
 import { ALL_TEMPLATES, runInit } from './init.js';
 
@@ -36,17 +38,29 @@ describe('fresh scaffold capability checks', () => {
     await expect(readFile(join(root, '.fas-capabilities.json'))).rejects.toThrow();
   });
 
-  it('uses SDK 0.21.29 as the fresh Shell baseline (settings icon, account-less default #896)', () => {
-    const files = getTemplateFiles(
-      { store: 'apps', nounPlural: 'apps', r2Bucket: 'fas-apps' },
-      'generic',
-      'standalone',
-    );
-    expect(JSON.parse(files['web/package.json']!).dependencies['@freeappstore/sdk']).toBe(
-      '^0.21.29',
-    );
-    expect(files['CLAUDE.md']).toContain('/docs/starter-release.md');
-  });
+  it.each(['standalone', 'connected'] as const)(
+    'gives fresh %s apps the SDK required by the published live recipe',
+    (preset) => {
+      const files = getTemplateFiles(
+        { store: 'apps', nounPlural: 'apps', r2Bucket: 'fas-apps' },
+        'generic',
+        preset,
+      );
+      expect(JSON.parse(files['web/package.json']!).dependencies['@freeappstore/sdk']).toBe(
+        '^0.22.0',
+      );
+      // The base scaffold, not only --preset live, is used to compile every
+      // optional recipe against installed published SDK declarations in CI.
+      const policy = checkCapabilityPackagePrerequisites(
+        resolveCapabilities(['live']),
+        files['package.json']!,
+        files['web/package.json'],
+        { minVersion, subset, validRange },
+      );
+      expect(policy.errors).toEqual([]);
+      expect(files['CLAUDE.md']).toContain('/docs/starter-release.md');
+    },
+  );
 
   it('starts standalone apps without sign-in and with icon + word nav samples (#885)', () => {
     const files = (preset: 'standalone' | 'connected') =>

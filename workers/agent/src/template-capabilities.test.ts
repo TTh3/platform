@@ -27,6 +27,8 @@ it.each([
   ["0.16.39", "0.16.39", ["persistence", "pwa"], true],
   ["0.16.32", "0.14.30", ["persistence", "pwa"], false],
   [undefined, undefined, ["persistence"], false],
+  ["0.22.0", "0.21.46", ["live"], false],
+  ["0.21.46", "0.22.0", ["live"], true],
 ])("resolves root %s and web %s for %s", async (root, web, ids, succeeds) => {
   const files: Record<string, string> = {
     ...(root === undefined ? {} : { "package.json": pkg(root, true) }),

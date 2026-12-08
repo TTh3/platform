@@ -20,6 +20,15 @@ The app owns the records and the merge policy. Import is all-or-nothing and does
 not delete data when the capability is installed or removed. See
 [backup and file export](https://github.com/freeappstore-online/platform/blob/main/docs/sdk.md#backup-and-file-export-freeappstoresdkbackup).
 
+## Live devices
+
+`fas.live` provides explicitly activated, private exchange between devices signed
+into the same account in the same app: device presence, acknowledged transfer and
+registered local-state exchange with app-owned conflict handling. Both devices
+must be active together. No background connection, offline delivery or server
+content storage is introduced. See [live device exchange](https://github.com/freeappstore-online/platform/blob/main/docs/live.md)
+for activation, shutdown, schema/merge rules and bounded usage.
+
 ## Installation
 
 ```bash

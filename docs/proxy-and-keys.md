@@ -78,14 +78,14 @@ Today: **ProAgentStore** (`proagentstore`), so an app can run a task on the user
 4. `fas.proxy.fetch('mcp.proagentstore.online/v1/instances/self/tasks', { method: 'POST', body: JSON.stringify({ type: 'web.extract', input: { ... } }) })` then `GET .../v1/instances/<instanceId>/tasks/<taskId>` to read the result.
 5. `await fas.keys.disconnect('proagentstore')` revokes the grant at ProAgentStore and deletes it here.
 
-The proxy sets `Authorization: Bearer <token>` (refreshing an expired token, and once more on a 401) and `X-FAS-App: <this app>`, overwriting anything the app sent. It forwards only `POST /v1/instances/*/tasks` and `GET /v1/instances/*/tasks/*`; every other path is 403 `path_not_allowed`. Other answers: 403 `not_connected` (no grant for this app, call `connect`), 403 `grant_revoked` (revoked at ProAgentStore; the grant is dropped), 429 `daily_cap_reached` from ProAgentStore. The owner-only rule below applies (#504). Until the backend's `FAS_OAUTH_CLIENT_SECRET` secret is set, `connect` fails with 503 `not_configured`.
+The proxy sets `Authorization: Bearer <token>` (refreshing an expired token, and once more on a 401) and `X-FAS-App: <this app>`, overwriting anything the app sent. It forwards only `POST /v1/instances/*/tasks` and `GET /v1/instances/*/tasks/*`; every other path is 403 `path_not_allowed`. Other answers: 403 `not_connected` (no grant for this user and app, call `connect`), 403 `grant_revoked` (revoked at ProAgentStore; the grant is dropped), 429 `daily_cap_reached` from ProAgentStore. Any signed-in app user can use the connection they explicitly approved for that app; app ownership is not required. Grants are never shared with the app owner, another user or another app. Until the backend's `FAS_OAUTH_CLIENT_SECRET` secret is set, `connect` fails with 503 `not_configured`.
 
 ### Security
 
 - Keys encrypted with AES-256-GCM
 - Per-user, per-provider isolation
 - Apps never see plaintext keys
-- A key is spent only from a first-party (console) session or by the app's owner inside their own app; for everyone else the proxy answers 403 `no_grant` (the SDK throws `ProxyNoGrantError`, with `.provider`) until per-app consent lands (#504)
+- A pasted vault key is spent only from a first-party (console) session or by the app's owner inside their own app; for everyone else the proxy answers 403 `no_grant` (the SDK throws `ProxyNoGrantError`, with `.provider`) until pasted-key per-app consent lands (#504). Connected OAuth providers use their existing per-user/app consent grants instead.
 - Users can revoke keys at any time
 - Provider usage and charges belong to the user's upstream account
 
