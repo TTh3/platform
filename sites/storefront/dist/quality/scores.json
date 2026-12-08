@@ -1,267 +1,511 @@
 {
-  "stopwatch": {
+  "libros": {
+    "score": 75,
+    "grade": "B"
+  },
+  "soundscape-lofi": {
+    "score": 70,
+    "grade": "C"
+  },
+  "calcwright": {
     "score": 79,
     "grade": "B"
   },
-  "streak": {
-    "score": 77,
-    "grade": "B"
-  },
-  "morse": {
-    "score": 71,
-    "grade": "C"
-  },
-  "artout": {
-    "score": 72,
-    "grade": "C"
-  },
-  "math-reference": {
-    "score": 72,
-    "grade": "C"
-  },
-  "chessclock": {
-    "score": 58,
-    "grade": "D"
-  },
-  "workout": {
-    "score": 70,
-    "grade": "C"
-  },
-  "split": {
-    "score": 70,
-    "grade": "C"
-  },
-  "pdfreader": {
-    "score": 76,
+  "stopwatch": {
+    "score": 79,
     "grade": "B"
   },
   "lens-journal": {
     "score": 72,
     "grade": "C"
   },
-  "password": {
-    "score": 69,
-    "grade": "C"
-  },
-  "meetup": {
-    "score": 72,
-    "grade": "C"
-  },
-  "loan": {
-    "score": 75,
-    "grade": "B"
-  },
-  "anatomy": {
-    "score": 73,
-    "grade": "C"
-  },
-  "agentcoder": {
-    "score": 81,
-    "grade": "B"
-  },
-  "mandarin-english": {
-    "score": 73,
-    "grade": "C"
-  },
-  "mcp-live-demo": {
-    "score": 76,
-    "grade": "B"
-  },
-  "budget": {
-    "score": 70,
-    "grade": "C"
-  },
-  "bandmates": {
-    "score": 76,
-    "grade": "B"
-  },
-  "gcp-spending": {
-    "score": 72,
-    "grade": "C"
-  },
-  "regex": {
-    "score": 71,
-    "grade": "C"
-  },
-  "language": {
-    "score": 72,
-    "grade": "C"
-  },
-  "qrreader": {
-    "score": 77,
-    "grade": "B"
-  },
-  "markdown": {
-    "score": 70,
-    "grade": "C"
-  },
-  "habits": {
-    "score": 69,
-    "grade": "C"
-  },
-  "graphing": {
-    "score": 69,
-    "grade": "C"
-  },
-  "converter": {
-    "score": 70,
-    "grade": "C"
-  },
-  "solar-system": {
-    "score": 72,
-    "grade": "C"
-  },
-  "notes": {
+  "pizza-maker-game": {
     "score": 68,
-    "grade": "C"
-  },
-  "snowman": {
-    "score": 70,
-    "grade": "C"
-  },
-  "whenly": {
-    "score": 73,
-    "grade": "C"
-  },
-  "math": {
-    "score": 74,
-    "grade": "C"
-  },
-  "dictionary": {
-    "score": 70,
-    "grade": "C"
-  },
-  "forktuner": {
-    "score": 75,
-    "grade": "B"
-  },
-  "music": {
-    "score": 73,
-    "grade": "C"
-  },
-  "my-todo-app": {
-    "score": 72,
-    "grade": "C"
-  },
-  "decision-wheel": {
-    "score": 78,
-    "grade": "B"
-  },
-  "song-to-midi": {
-    "score": 70,
-    "grade": "C"
-  },
-  "population-agent": {
-    "score": 74,
-    "grade": "C"
-  },
-  "cell-biology": {
-    "score": 74,
-    "grade": "C"
-  },
-  "flight-search": {
-    "score": 71,
-    "grade": "C"
-  },
-  "calculator": {
-    "score": 75,
-    "grade": "B"
-  },
-  "faces": {
-    "score": 69,
-    "grade": "C"
-  },
-  "kpop-diary": {
-    "score": 65,
-    "grade": "C"
-  },
-  "echoshift": {
-    "score": 69,
-    "grade": "C"
-  },
-  "typing": {
-    "score": 71,
-    "grade": "C"
-  },
-  "json": {
-    "score": 69,
-    "grade": "C"
-  },
-  "pomodoro": {
-    "score": 72,
     "grade": "C"
   },
   "star-map": {
     "score": 72,
     "grade": "C"
   },
-  "soundboard-pro": {
-    "score": 64,
+  "kpop-diary": {
+    "score": 65,
     "grade": "C"
   },
-  "kanban": {
-    "score": 71,
+  "study-room": {
+    "score": 67,
     "grade": "C"
   },
-  "flashcards": {
+  "smart-planner": {
     "score": 68,
     "grade": "C"
   },
-  "metronome": {
-    "score": 70,
-    "grade": "C"
-  },
-  "decision-compass": {
-    "score": 69,
-    "grade": "C"
-  },
-  "typeflow": {
+  "sketch": {
     "score": 72,
-    "grade": "C"
-  },
-  "my-todos": {
-    "score": 75,
-    "grade": "B"
-  },
-  "soccer-live": {
-    "score": 75,
-    "grade": "B"
-  },
-  "physics": {
-    "score": 71,
     "grade": "C"
   },
   "music-theory": {
     "score": 74,
     "grade": "C"
   },
-  "photo": {
-    "score": 69,
+  "dialogue": {
+    "score": 78,
+    "grade": "B"
+  },
+  "soccer-live": {
+    "score": 75,
+    "grade": "B"
+  },
+  "expense": {
+    "score": 72,
     "grade": "C"
   },
   "whiteboard": {
     "score": 69,
     "grade": "C"
   },
-  "expense": {
+  "mytunes": {
+    "score": 70,
+    "grade": "C"
+  },
+  "quotes": {
+    "score": 70,
+    "grade": "C"
+  },
+  "decision-wheel": {
+    "score": 78,
+    "grade": "B"
+  },
+  "physics": {
+    "score": 71,
+    "grade": "C"
+  },
+  "decision-compass": {
+    "score": 69,
+    "grade": "C"
+  },
+  "statistics": {
+    "score": 74,
+    "grade": "C"
+  },
+  "pitstop-log": {
+    "score": 75,
+    "grade": "B"
+  },
+  "converter": {
+    "score": 70,
+    "grade": "C"
+  },
+  "teleprompter": {
+    "score": 75,
+    "grade": "B"
+  },
+  "json": {
+    "score": 69,
+    "grade": "C"
+  },
+  "my-todo-app-2": {
+    "score": 75,
+    "grade": "B"
+  },
+  "colour-timer": {
+    "score": 71,
+    "grade": "C"
+  },
+  "future-letters": {
+    "score": 66,
+    "grade": "C"
+  },
+  "webshare": {
+    "score": 66,
+    "grade": "C"
+  },
+  "face-morpher": {
+    "score": 71,
+    "grade": "C"
+  },
+  "pdfreader": {
+    "score": 76,
+    "grade": "B"
+  },
+  "notes": {
+    "score": 68,
+    "grade": "C"
+  },
+  "tip": {
+    "score": 82,
+    "grade": "B"
+  },
+  "smart-study-coach": {
+    "score": 68,
+    "grade": "C"
+  },
+  "meetup": {
     "score": 72,
     "grade": "C"
   },
-  "docbot": {
-    "score": 83,
+  "a11y-fixlist": {
+    "score": 80,
     "grade": "B"
+  },
+  "chinese-reader": {
+    "score": 72,
+    "grade": "C"
+  },
+  "photo": {
+    "score": 69,
+    "grade": "C"
+  },
+  "my-todo-app-3": {
+    "score": 73,
+    "grade": "C"
+  },
+  "morse": {
+    "score": 71,
+    "grade": "C"
+  },
+  "tides": {
+    "score": 72,
+    "grade": "C"
+  },
+  "logic-gate-lab": {
+    "score": 60,
+    "grade": "C"
+  },
+  "markdown": {
+    "score": 70,
+    "grade": "C"
+  },
+  "sleepsounds": {
+    "score": 81,
+    "grade": "B"
+  },
+  "flatbed": {
+    "score": 78,
+    "grade": "B"
+  },
+  "echoshift": {
+    "score": 69,
+    "grade": "C"
+  },
+  "habitquest-rpg": {
+    "score": 68,
+    "grade": "C"
+  },
+  "learner-coder": {
+    "score": 72,
+    "grade": "C"
+  },
+  "hello-world-greetings": {
+    "score": 72,
+    "grade": "C"
+  },
+  "demo-todo": {
+    "score": 79,
+    "grade": "B"
+  },
+  "mandarin-english": {
+    "score": 73,
+    "grade": "C"
+  },
+  "soundboard-pro": {
+    "score": 64,
+    "grade": "C"
   },
   "symptom-journal": {
     "score": 71,
+    "grade": "C"
+  },
+  "music": {
+    "score": 73,
+    "grade": "C"
+  },
+  "palette": {
+    "score": 72,
+    "grade": "C"
+  },
+  "cue-scroll": {
+    "score": 75,
+    "grade": "B"
+  },
+  "calculator": {
+    "score": 75,
+    "grade": "B"
+  },
+  "solar-system": {
+    "score": 72,
+    "grade": "C"
+  },
+  "budget": {
+    "score": 70,
+    "grade": "C"
+  },
+  "unit-converter": {
+    "score": 69,
+    "grade": "C"
+  },
+  "prayercompass": {
+    "score": 80,
+    "grade": "B"
+  },
+  "ai-prompt-lib": {
+    "score": 71,
+    "grade": "C"
+  },
+  "population-agent": {
+    "score": 74,
     "grade": "C"
   },
   "books": {
     "score": 75,
     "grade": "B"
   },
-  "smart-planner": {
+  "chefai-recipes": {
+    "score": 71,
+    "grade": "C"
+  },
+  "personality-quiz": {
+    "score": 73,
+    "grade": "C"
+  },
+  "geography": {
+    "score": 70,
+    "grade": "C"
+  },
+  "csvguard-lite": {
+    "score": 76,
+    "grade": "B"
+  },
+  "shopping-list": {
+    "score": 74,
+    "grade": "C"
+  },
+  "carebook": {
+    "score": 80,
+    "grade": "B"
+  },
+  "extract-color": {
+    "score": 71,
+    "grade": "C"
+  },
+  "recipes": {
+    "score": 70,
+    "grade": "C"
+  },
+  "music-share": {
+    "score": 78,
+    "grade": "B"
+  },
+  "pulsestack": {
+    "score": 78,
+    "grade": "B"
+  },
+  "wordcount": {
+    "score": 79,
+    "grade": "B"
+  },
+  "cell-biology": {
+    "score": 74,
+    "grade": "C"
+  },
+  "qrcode": {
+    "score": 71,
+    "grade": "C"
+  },
+  "bill-reminders": {
+    "score": 66,
+    "grade": "C"
+  },
+  "bandmates": {
+    "score": 76,
+    "grade": "B"
+  },
+  "lol-app": {
+    "score": 75,
+    "grade": "B"
+  },
+  "resume": {
+    "score": 71,
+    "grade": "C"
+  },
+  "slides": {
+    "score": 76,
+    "grade": "B"
+  },
+  "todo": {
+    "score": 70,
+    "grade": "C"
+  },
+  "hello-world": {
+    "score": 73,
+    "grade": "C"
+  },
+  "brohub": {
+    "score": 66,
+    "grade": "C"
+  },
+  "flight-search": {
+    "score": 71,
+    "grade": "C"
+  },
+  "focus-timer": {
+    "score": 62,
+    "grade": "C"
+  },
+  "dice-roller-mcp": {
+    "score": 77,
+    "grade": "B"
+  },
+  "cycle": {
+    "score": 79,
+    "grade": "B"
+  },
+  "travel-packing-checklist": {
+    "score": 70,
+    "grade": "C"
+  },
+  "shelfmark": {
+    "score": 79,
+    "grade": "B"
+  },
+  "tapbeat": {
+    "score": 82,
+    "grade": "B"
+  },
+  "encode": {
     "score": 68,
     "grade": "C"
+  },
+  "meet": {
+    "score": 70,
+    "grade": "C"
+  },
+  "metronome": {
+    "score": 70,
+    "grade": "C"
+  },
+  "karaoke": {
+    "score": 77,
+    "grade": "B"
+  },
+  "counters": {
+    "score": 75,
+    "grade": "B"
+  },
+  "simple-weather": {
+    "score": 71,
+    "grade": "C"
+  },
+  "radio": {
+    "score": 80,
+    "grade": "B"
+  },
+  "accompanist": {
+    "score": 74,
+    "grade": "C"
+  },
+  "formulapad": {
+    "score": 59,
+    "grade": "D"
+  },
+  "hanzi-practice": {
+    "score": 71,
+    "grade": "C"
+  },
+  "colour-pencil-run": {
+    "score": 72,
+    "grade": "C"
+  },
+  "hanzi-associations": {
+    "score": 75,
+    "grade": "B"
+  },
+  "qrreader": {
+    "score": 77,
+    "grade": "B"
+  },
+  "snowman": {
+    "score": 70,
+    "grade": "C"
+  },
+  "pillcount": {
+    "score": 75,
+    "grade": "B"
+  },
+  "timer": {
+    "score": 67,
+    "grade": "C"
+  },
+  "glow-and-play": {
+    "score": 69,
+    "grade": "C"
+  },
+  "todo-list-app-fas": {
+    "score": 76,
+    "grade": "B"
+  },
+  "typeflow": {
+    "score": 72,
+    "grade": "C"
+  },
+  "planning-poker": {
+    "score": 71,
+    "grade": "C"
+  },
+  "simple-todo": {
+    "score": 74,
+    "grade": "C"
+  },
+  "password": {
+    "score": 69,
+    "grade": "C"
+  },
+  "flight-departures": {
+    "score": 70,
+    "grade": "C"
+  },
+  "loan": {
+    "score": 75,
+    "grade": "B"
+  },
+  "my-cool-app": {
+    "score": 77,
+    "grade": "B"
+  },
+  "learn-asl": {
+    "score": 78,
+    "grade": "B"
+  },
+  "payback": {
+    "score": 76,
+    "grade": "B"
+  },
+  "plants": {
+    "score": 71,
+    "grade": "C"
+  },
+  "digital-business-card": {
+    "score": 75,
+    "grade": "B"
+  },
+  "weather": {
+    "score": 70,
+    "grade": "C"
+  },
+  "pixel-art": {
+    "score": 69,
+    "grade": "C"
+  },
+  "periodic-table": {
+    "score": 74,
+    "grade": "C"
+  },
+  "crontab-explain": {
+    "score": 74,
+    "grade": "C"
+  },
+  "datalens": {
+    "score": 77,
+    "grade": "B"
   },
   "spreadsheet": {
     "score": 72,
@@ -271,259 +515,7 @@
     "score": 71,
     "grade": "C"
   },
-  "periodic-table": {
-    "score": 74,
-    "grade": "C"
-  },
-  "convert-color": {
-    "score": 74,
-    "grade": "C"
-  },
-  "pizza-maker-game": {
-    "score": 68,
-    "grade": "C"
-  },
-  "plants": {
-    "score": 71,
-    "grade": "C"
-  },
-  "counters": {
-    "score": 74,
-    "grade": "C"
-  },
-  "shopping-list": {
-    "score": 74,
-    "grade": "C"
-  },
-  "turfup": {
-    "score": 75,
-    "grade": "B"
-  },
-  "message": {
-    "score": 72,
-    "grade": "C"
-  },
-  "symptom-map": {
-    "score": 74,
-    "grade": "C"
-  },
-  "hello-world": {
-    "score": 73,
-    "grade": "C"
-  },
-  "journal": {
-    "score": 68,
-    "grade": "C"
-  },
-  "qrcode": {
-    "score": 71,
-    "grade": "C"
-  },
-  "smart-study-coach": {
-    "score": 68,
-    "grade": "C"
-  },
-  "circuits": {
-    "score": 74,
-    "grade": "C"
-  },
-  "invoice": {
-    "score": 71,
-    "grade": "C"
-  },
-  "watertracker": {
-    "score": 82,
-    "grade": "B"
-  },
-  "geography": {
-    "score": 70,
-    "grade": "C"
-  },
-  "timer": {
-    "score": 67,
-    "grade": "C"
-  },
-  "stock-tracker": {
-    "score": 69,
-    "grade": "C"
-  },
-  "meet": {
-    "score": 70,
-    "grade": "C"
-  },
-  "chemistry": {
-    "score": 70,
-    "grade": "C"
-  },
-  "quickslotwebfas": {
-    "score": 76,
-    "grade": "B"
-  },
-  "payback": {
-    "score": 76,
-    "grade": "B"
-  },
-  "prayercompass": {
-    "score": 80,
-    "grade": "B"
-  },
-  "my-todo-app-2": {
-    "score": 75,
-    "grade": "B"
-  },
-  "petdo": {
-    "score": 70,
-    "grade": "C"
-  },
-  "colorpicker": {
-    "score": 68,
-    "grade": "C"
-  },
-  "todo-list-app-fas": {
-    "score": 76,
-    "grade": "B"
-  },
-  "crontab-explain": {
-    "score": 74,
-    "grade": "C"
-  },
-  "calcwright": {
-    "score": 79,
-    "grade": "B"
-  },
-  "wordcount": {
-    "score": 79,
-    "grade": "B"
-  },
-  "resume": {
-    "score": 71,
-    "grade": "C"
-  },
-  "meditation": {
-    "score": 69,
-    "grade": "C"
-  },
-  "dual-timezone": {
-    "score": 72,
-    "grade": "C"
-  },
-  "dialogue": {
-    "score": 78,
-    "grade": "B"
-  },
-  "learn-asl": {
-    "score": 78,
-    "grade": "B"
-  },
-  "weather": {
-    "score": 70,
-    "grade": "C"
-  },
-  "grocery-price-tracker": {
-    "score": 73,
-    "grade": "C"
-  },
-  "hanzi-associations": {
-    "score": 75,
-    "grade": "B"
-  },
-  "type-spec": {
-    "score": 72,
-    "grade": "C"
-  },
-  "rewired": {
-    "score": 73,
-    "grade": "C"
-  },
-  "palette": {
-    "score": 72,
-    "grade": "C"
-  },
-  "my-todo-app-3": {
-    "score": 73,
-    "grade": "C"
-  },
-  "bill-reminders": {
-    "score": 66,
-    "grade": "C"
-  },
-  "hiit": {
-    "score": 71,
-    "grade": "C"
-  },
-  "study-room": {
-    "score": 67,
-    "grade": "C"
-  },
-  "datalens": {
-    "score": 77,
-    "grade": "B"
-  },
-  "planning-poker": {
-    "score": 71,
-    "grade": "C"
-  },
-  "flatbed": {
-    "score": 78,
-    "grade": "B"
-  },
-  "tides": {
-    "score": 72,
-    "grade": "C"
-  },
-  "group-meetings": {
-    "score": 72,
-    "grade": "C"
-  },
-  "colour-timer": {
-    "score": 71,
-    "grade": "C"
-  },
-  "chinese-reader": {
-    "score": 72,
-    "grade": "C"
-  },
-  "webshare": {
-    "score": 66,
-    "grade": "C"
-  },
-  "carebook": {
-    "score": 80,
-    "grade": "B"
-  },
-  "chefai-recipes": {
-    "score": 71,
-    "grade": "C"
-  },
-  "future-letters": {
-    "score": 66,
-    "grade": "C"
-  },
-  "formulapad": {
-    "score": 59,
-    "grade": "D"
-  },
-  "stance": {
-    "score": 77,
-    "grade": "B"
-  },
-  "statistics": {
-    "score": 74,
-    "grade": "C"
-  },
-  "sleep": {
-    "score": 70,
-    "grade": "C"
-  },
-  "accompanist": {
-    "score": 74,
-    "grade": "C"
-  },
-  "tapbeat": {
-    "score": 82,
-    "grade": "B"
-  },
-  "card": {
+  "streak": {
     "score": 77,
     "grade": "B"
   },
@@ -531,295 +523,55 @@
     "score": 73,
     "grade": "C"
   },
-  "devestimate": {
-    "score": 73,
-    "grade": "C"
-  },
-  "room-bloom": {
-    "score": 69,
-    "grade": "C"
-  },
-  "mytunes": {
-    "score": 70,
-    "grade": "C"
-  },
-  "sketch": {
-    "score": 72,
-    "grade": "C"
-  },
-  "quiz": {
-    "score": 70,
-    "grade": "C"
-  },
-  "quantlab": {
-    "score": 74,
-    "grade": "C"
-  },
-  "simple-todo": {
-    "score": 74,
-    "grade": "C"
-  },
-  "cue-scroll": {
-    "score": 75,
-    "grade": "B"
-  },
-  "radio": {
-    "score": 80,
-    "grade": "B"
-  },
-  "counter": {
-    "score": 82,
-    "grade": "B"
-  },
-  "hanzi-practice": {
+  "mood": {
     "score": 71,
     "grade": "C"
   },
-  "demo-todo": {
-    "score": 79,
-    "grade": "B"
-  },
-  "recipes": {
+  "split": {
     "score": 70,
     "grade": "C"
   },
-  "pillcount": {
-    "score": 75,
+  "shoplist": {
+    "score": 76,
     "grade": "B"
   },
-  "hello-world-greetings": {
-    "score": 72,
-    "grade": "C"
-  },
-  "my-cool-app": {
-    "score": 77,
-    "grade": "B"
-  },
-  "flight-departures": {
-    "score": 70,
-    "grade": "C"
-  },
-  "unit-converter": {
-    "score": 69,
-    "grade": "C"
-  },
-  "dodge-drop": {
-    "score": 77,
-    "grade": "B"
-  },
-  "firewood": {
-    "score": 75,
-    "grade": "B"
-  },
-  "asmr-keyboard": {
-    "score": 66,
+  "hiit": {
+    "score": 71,
     "grade": "C"
   },
   "slowdown": {
     "score": 70,
     "grade": "C"
   },
-  "encode": {
-    "score": 68,
-    "grade": "C"
-  },
-  "taskflow-manager": {
-    "score": 70,
-    "grade": "C"
-  },
-  "taskflow": {
-    "score": 70,
-    "grade": "C"
-  },
-  "libros": {
-    "score": 75,
-    "grade": "B"
-  },
-  "face-morpher": {
-    "score": 71,
-    "grade": "C"
-  },
-  "colour-pencil-run": {
-    "score": 72,
-    "grade": "C"
-  },
-  "asmr-boards": {
-    "score": 72,
-    "grade": "C"
-  },
-  "countdown": {
-    "score": 72,
-    "grade": "C"
-  },
-  "tip": {
-    "score": 82,
-    "grade": "B"
-  },
-  "learner-coder": {
-    "score": 72,
-    "grade": "C"
-  },
-  "soundscape-lofi": {
-    "score": 70,
-    "grade": "C"
-  },
-  "chordbook": {
-    "score": 76,
-    "grade": "B"
-  },
-  "mindmap": {
-    "score": 71,
-    "grade": "C"
-  },
-  "votepool": {
-    "score": 70,
-    "grade": "C"
-  },
-  "shelfmark": {
-    "score": 79,
-    "grade": "B"
-  },
-  "dice-roller-mcp": {
+  "dodge-drop": {
     "score": 77,
-    "grade": "B"
-  },
-  "focus-timer": {
-    "score": 62,
-    "grade": "C"
-  },
-  "pitstop-log": {
-    "score": 75,
-    "grade": "B"
-  },
-  "travel-packing-checklist": {
-    "score": 70,
-    "grade": "C"
-  },
-  "quickcalc": {
-    "score": 82,
-    "grade": "B"
-  },
-  "digital-business-card": {
-    "score": 75,
-    "grade": "B"
-  },
-  "sleepsounds": {
-    "score": 81,
-    "grade": "B"
-  },
-  "bag-buddy": {
-    "score": 61,
-    "grade": "C"
-  },
-  "todo": {
-    "score": 70,
-    "grade": "C"
-  },
-  "voicerecorder": {
-    "score": 78,
-    "grade": "B"
-  },
-  "glow-and-play": {
-    "score": 69,
-    "grade": "C"
-  },
-  "scoreplay": {
-    "score": 74,
-    "grade": "C"
-  },
-  "smoke-sandbox": {
-    "score": 77,
-    "grade": "B"
-  },
-  "sub-track": {
-    "score": 78,
-    "grade": "B"
-  },
-  "run": {
-    "score": 75,
     "grade": "B"
   },
   "chore-list": {
     "score": 71,
     "grade": "C"
   },
-  "tennis-live": {
-    "score": 71,
+  "asmr-keyboard": {
+    "score": 66,
     "grade": "C"
   },
-  "cycle": {
-    "score": 79,
-    "grade": "B"
-  },
-  "a11y-fixlist": {
-    "score": 80,
-    "grade": "B"
-  },
-  "logic-gate-lab": {
-    "score": 60,
+  "circuits": {
+    "score": 74,
     "grade": "C"
   },
-  "mandarinflash": {
-    "score": 78,
-    "grade": "B"
-  },
-  "personality-quiz": {
-    "score": 73,
+  "whisper-room": {
+    "score": 67,
     "grade": "C"
   },
-  "extract-color": {
-    "score": 71,
+  "math": {
+    "score": 74,
     "grade": "C"
   },
-  "kpop-concert-tracker": {
-    "score": 70,
+  "meditation": {
+    "score": 69,
     "grade": "C"
   },
-  "joke-generator": {
-    "score": 79,
-    "grade": "B"
-  },
-  "quotes": {
-    "score": 70,
-    "grade": "C"
-  },
-  "pulsestack": {
-    "score": 78,
-    "grade": "B"
-  },
-  "focus": {
-    "score": 71,
-    "grade": "C"
-  },
-  "calories": {
-    "score": 71,
-    "grade": "C"
-  },
-  "calendar": {
-    "score": 62,
-    "grade": "C"
-  },
-  "karaoke": {
-    "score": 77,
-    "grade": "B"
-  },
-  "clearday": {
-    "score": 78,
-    "grade": "B"
-  },
-  "shoplist": {
-    "score": 76,
-    "grade": "B"
-  },
-  "music-share": {
-    "score": 78,
-    "grade": "B"
-  },
-  "mood": {
-    "score": 71,
-    "grade": "C"
-  },
-  "simple-weather": {
+  "invoice": {
     "score": 71,
     "grade": "C"
   },
@@ -827,19 +579,211 @@
     "score": 79,
     "grade": "B"
   },
+  "quickslotwebfas": {
+    "score": 76,
+    "grade": "B"
+  },
+  "poetry": {
+    "score": 77,
+    "grade": "B"
+  },
+  "family-hub": {
+    "score": 68,
+    "grade": "C"
+  },
+  "kanban": {
+    "score": 71,
+    "grade": "C"
+  },
+  "votepool": {
+    "score": 70,
+    "grade": "C"
+  },
+  "joke-generator": {
+    "score": 79,
+    "grade": "B"
+  },
+  "faces": {
+    "score": 69,
+    "grade": "C"
+  },
+  "card": {
+    "score": 77,
+    "grade": "B"
+  },
+  "dictionary": {
+    "score": 70,
+    "grade": "C"
+  },
+  "asmr-boards": {
+    "score": 72,
+    "grade": "C"
+  },
+  "my-todo-app": {
+    "score": 72,
+    "grade": "C"
+  },
+  "workout": {
+    "score": 70,
+    "grade": "C"
+  },
+  "sleep": {
+    "score": 70,
+    "grade": "C"
+  },
+  "journal": {
+    "score": 68,
+    "grade": "C"
+  },
+  "devestimate": {
+    "score": 73,
+    "grade": "C"
+  },
+  "regex": {
+    "score": 71,
+    "grade": "C"
+  },
+  "tennis-live": {
+    "score": 71,
+    "grade": "C"
+  },
+  "colorpicker": {
+    "score": 68,
+    "grade": "C"
+  },
+  "docbot": {
+    "score": 83,
+    "grade": "B"
+  },
+  "gcp-spending": {
+    "score": 72,
+    "grade": "C"
+  },
+  "typing": {
+    "score": 71,
+    "grade": "C"
+  },
+  "run": {
+    "score": 75,
+    "grade": "B"
+  },
   "messenger": {
     "score": 70,
     "grade": "C"
   },
-  "whisper-room": {
-    "score": 67,
+  "habits": {
+    "score": 69,
     "grade": "C"
   },
-  "habitquest-rpg": {
+  "rewired": {
+    "score": 73,
+    "grade": "C"
+  },
+  "language": {
+    "score": 72,
+    "grade": "C"
+  },
+  "chessclock": {
+    "score": 58,
+    "grade": "D"
+  },
+  "my-todos": {
+    "score": 75,
+    "grade": "B"
+  },
+  "turfup": {
+    "score": 75,
+    "grade": "B"
+  },
+  "flashcards": {
     "score": 68,
     "grade": "C"
   },
-  "poetry": {
+  "type-spec": {
+    "score": 72,
+    "grade": "C"
+  },
+  "artout": {
+    "score": 72,
+    "grade": "C"
+  },
+  "graphing": {
+    "score": 69,
+    "grade": "C"
+  },
+  "mcp-live-demo": {
+    "score": 76,
+    "grade": "B"
+  },
+  "smoke-sandbox": {
+    "score": 77,
+    "grade": "B"
+  },
+  "stock-tracker": {
+    "score": 69,
+    "grade": "C"
+  },
+  "petdo": {
+    "score": 70,
+    "grade": "C"
+  },
+  "message": {
+    "score": 72,
+    "grade": "C"
+  },
+  "countdown": {
+    "score": 72,
+    "grade": "C"
+  },
+  "convert-color": {
+    "score": 74,
+    "grade": "C"
+  },
+  "clearday": {
+    "score": 78,
+    "grade": "B"
+  },
+  "symptom-map": {
+    "score": 74,
+    "grade": "C"
+  },
+  "taskflow-manager": {
+    "score": 70,
+    "grade": "C"
+  },
+  "quantlab": {
+    "score": 74,
+    "grade": "C"
+  },
+  "forktuner": {
+    "score": 75,
+    "grade": "B"
+  },
+  "group-meetings": {
+    "score": 72,
+    "grade": "C"
+  },
+  "voicerecorder": {
+    "score": 78,
+    "grade": "B"
+  },
+  "whenly": {
+    "score": 73,
+    "grade": "C"
+  },
+  "chemistry": {
+    "score": 70,
+    "grade": "C"
+  },
+  "stance": {
+    "score": 77,
+    "grade": "B"
+  },
+  "quickcalc": {
+    "score": 82,
+    "grade": "B"
+  },
+  "sayback": {
     "score": 77,
     "grade": "B"
   },
@@ -847,44 +791,100 @@
     "score": 80,
     "grade": "B"
   },
+  "chordbook": {
+    "score": 73,
+    "grade": "C"
+  },
+  "focus": {
+    "score": 71,
+    "grade": "C"
+  },
+  "counter": {
+    "score": 82,
+    "grade": "B"
+  },
+  "bag-buddy": {
+    "score": 61,
+    "grade": "C"
+  },
+  "mandarinflash": {
+    "score": 78,
+    "grade": "B"
+  },
+  "kpop-concert-tracker": {
+    "score": 70,
+    "grade": "C"
+  },
+  "song-to-midi": {
+    "score": 70,
+    "grade": "C"
+  },
+  "anatomy": {
+    "score": 73,
+    "grade": "C"
+  },
+  "math-reference": {
+    "score": 72,
+    "grade": "C"
+  },
+  "firewood": {
+    "score": 75,
+    "grade": "B"
+  },
+  "taskflow": {
+    "score": 70,
+    "grade": "C"
+  },
+  "dual-timezone": {
+    "score": 72,
+    "grade": "C"
+  },
+  "grocery-price-tracker": {
+    "score": 73,
+    "grade": "C"
+  },
+  "agentcoder": {
+    "score": 81,
+    "grade": "B"
+  },
+  "mindmap": {
+    "score": 71,
+    "grade": "C"
+  },
+  "scoreplay": {
+    "score": 74,
+    "grade": "C"
+  },
+  "room-bloom": {
+    "score": 69,
+    "grade": "C"
+  },
+  "sub-track": {
+    "score": 78,
+    "grade": "B"
+  },
+  "pomodoro": {
+    "score": 72,
+    "grade": "C"
+  },
   "offline-translator": {
     "score": 72,
     "grade": "C"
   },
-  "family-hub": {
-    "score": 68,
-    "grade": "C"
-  },
-  "teleprompter": {
-    "score": 75,
+  "watertracker": {
+    "score": 82,
     "grade": "B"
   },
-  "ai-prompt-lib": {
+  "calendar": {
+    "score": 62,
+    "grade": "C"
+  },
+  "calories": {
     "score": 71,
     "grade": "C"
   },
-  "pixel-art": {
-    "score": 69,
+  "quiz": {
+    "score": 70,
     "grade": "C"
-  },
-  "slides": {
-    "score": 76,
-    "grade": "B"
-  },
-  "csvguard-lite": {
-    "score": 76,
-    "grade": "B"
-  },
-  "lol-app": {
-    "score": 75,
-    "grade": "B"
-  },
-  "brohub": {
-    "score": 66,
-    "grade": "C"
-  },
-  "sayback": {
-    "score": 77,
-    "grade": "B"
   }
 }
