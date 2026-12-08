@@ -80,7 +80,9 @@ is persisted, and these quotas do not consume the 64 public rooms/app allowance.
 | SDK transfer deadline | 2 minutes | Transfer rejects |
 | SDK reconnect attempts | 3 per activation | Channel stops retrying |
 
-The hibernating relay has no idle polling or periodic activity writes. Joins and
+The hibernating relay has no idle polling or periodic activity writes. Its daily
+quota metadata expires through a cleanup alarm, with no continuing alarm after
+the metadata is gone. Joins and
 messages still consume shared Cloudflare allowances. See [live exchange](live.md)
 for application acknowledgement, conflict handling and cost guidance.
 

@@ -25,19 +25,33 @@ class Socket {
 function setup() {
   const sockets: Socket[] = [];
   const records = new Map<string, unknown>();
+  let scheduledAlarm: number | null = null;
+  let pending: Promise<unknown> = Promise.resolve();
   const storage = {
     put: vi.fn(async (key: string, value: unknown) => {
       records.set(key, value);
     }),
     get: vi.fn(async (key: string) => records.get(key)),
-    setAlarm: vi.fn(),
-    deleteAll: vi.fn(),
+    setAlarm: vi.fn(async (at: number) => {
+      scheduledAlarm = at;
+    }),
+    getAlarm: vi.fn(async () => scheduledAlarm),
+    deleteAlarm: vi.fn(async () => {
+      scheduledAlarm = null;
+    }),
+    deleteAll: vi.fn(async () => {
+      records.clear();
+    }),
   };
   const state = {
     getWebSockets: () => sockets,
     acceptWebSocket: (socket: Socket) => sockets.push(socket),
     storage,
-    blockConcurrencyWhile: async (f: () => Promise<unknown>) => f(),
+    blockConcurrencyWhile: (f: () => Promise<unknown>) => {
+      const run = pending.then(f);
+      pending = run.catch(() => {});
+      return run;
+    },
   };
   vi.stubGlobal('WebSocket', { OPEN: 1 });
   vi.stubGlobal(
@@ -69,6 +83,12 @@ function setup() {
     connect,
     sockets,
     storage,
+    records,
+    alarmAt: () => scheduledAlarm,
+    alarm: () => {
+      scheduledAlarm = null;
+      return relay.alarm();
+    },
     rehydrate: () => {
       relay = new AccountLive(state as never);
     },
@@ -112,7 +132,7 @@ describe('AccountLive hibernating relay', () => {
     expect(r.storage.put).toHaveBeenCalledTimes(2);
     expect(r.storage.put.mock.calls.every(([key]) => key === 'dailyJoins')).toBe(true);
     expect(JSON.stringify(r.storage.put.mock.calls)).not.toContain('local-only');
-    expect(r.storage.setAlarm).not.toHaveBeenCalled();
+    expect(r.storage.setAlarm).toHaveBeenCalledTimes(1);
   });
 
   it('isolates topic fanout, rejects cross-topic and unavailable targets', async () => {
@@ -329,6 +349,122 @@ describe('AccountLive hibernating relay', () => {
     clock.mockReturnValue(86_400_000 * 11);
     const next = (await r.connect()).socket;
     expect(next.messages[0]?.kind).toBe('welcome');
-    expect(r.storage.put.mock.calls.at(-1)).toEqual(['dailyJoins', { day: 11, count: 1 }]);
+    expect(r.storage.put.mock.calls.at(-1)).toEqual([
+      'dailyJoins',
+      { day: 11, count: 1, cleanupScheduled: true },
+    ]);
+    expect(r.storage.setAlarm.mock.calls).toEqual([[86_400_000 * 11], [86_400_000 * 12]]);
+  });
+
+  it('expires old quota with a single cleanup alarm, releases all storage and does not reschedule an empty relay', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 10 + 1000);
+    const r = setup();
+    await r.connect();
+    await r.connect();
+    expect(r.storage.setAlarm.mock.calls).toEqual([[86_400_000 * 11]]);
+    clock.mockReturnValue(86_400_000 * 11);
+    r.rehydrate();
+    await r.alarm();
+    expect(r.records.size).toBe(0);
+    expect(r.storage.deleteAlarm).toHaveBeenCalledOnce();
+    expect(r.storage.deleteAll).toHaveBeenCalledOnce();
+    expect(r.storage.deleteAlarm.mock.invocationCallOrder[0]).toBeLessThan(
+      r.storage.deleteAll.mock.invocationCallOrder[0]!,
+    );
+    expect(r.alarmAt()).toBeNull();
+    expect(r.storage.setAlarm).toHaveBeenCalledTimes(1);
+    await r.alarm(); // At-least-once delivery is harmless and remains empty.
+    expect(r.alarmAt()).toBeNull();
+    expect(r.storage.setAlarm).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not disturb valid socket attachments when a quota expires at midnight', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 11 - 1000);
+    const r = setup(),
+      a = (await r.connect()).socket,
+      b = (await r.connect()).socket;
+    const before = structuredClone(a.attachment);
+    clock.mockReturnValue(86_400_000 * 11);
+    await r.alarm();
+    expect(a.attachment).toEqual(before);
+    expect(a.readyState).toBe(1);
+    r.send(a, { kind: 'msg', id: 'midnight', to: id(b), data: 'still local' });
+    expect(delivered(b)).toHaveLength(1);
+    expect(r.records.size).toBe(0);
+    expect(r.alarmAt()).toBeNull();
+  });
+
+  it('repairs a legacy same-day counter without resetting usage or scheduling an alarm per join', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 10 + 1000);
+    const r = setup();
+    r.records.set('dailyJoins', { day: 10, count: 20 });
+    await r.connect();
+    await r.connect();
+    expect(r.records.get('dailyJoins')).toEqual({ day: 10, count: 22, cleanupScheduled: true });
+    expect(r.storage.setAlarm.mock.calls).toEqual([[86_400_000 * 11]]);
+    expect(r.storage.deleteAll).not.toHaveBeenCalled();
+  });
+
+  it('preserves a fresh new-day counter when an old alarm arrives late', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 10);
+    const r = setup();
+    await r.connect();
+    clock.mockReturnValue(86_400_000 * 11);
+    await r.connect();
+    await r.connect();
+    await r.alarm();
+    expect(r.records.get('dailyJoins')).toEqual({ day: 11, count: 2, cleanupScheduled: true });
+    expect(r.storage.deleteAll).not.toHaveBeenCalled();
+    expect(r.alarmAt()).toBe(86_400_000 * 12);
+    // A retry arriving before the scheduled cleanup does not reset the quota.
+    await r.alarm();
+    expect(r.records.get('dailyJoins')).toMatchObject({ day: 11, count: 2 });
+    expect(r.alarmAt()).toBe(86_400_000 * 12);
+  });
+
+  it('serializes midnight cleanup behind a new connection claim without resetting its quota', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 10);
+    const r = setup();
+    await r.connect();
+    clock.mockReturnValue(86_400_000 * 11);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    r.storage.get.mockImplementationOnce(async (key: string) => {
+      await gate;
+      return r.records.get(key);
+    });
+    const connecting = r.connect();
+    await Promise.resolve();
+    const cleanup = r.alarm();
+    release();
+    await Promise.all([connecting, cleanup]);
+    expect(r.records.get('dailyJoins')).toEqual({ day: 11, count: 1, cleanupScheduled: true });
+    expect(r.storage.deleteAll).not.toHaveBeenCalled();
+    expect(r.alarmAt()).toBe(86_400_000 * 12);
+  });
+
+  it('serializes a new connection behind cleanup and recreates only its own current-day quota', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 * 10);
+    const r = setup();
+    await r.connect();
+    clock.mockReturnValue(86_400_000 * 11);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    r.storage.get.mockImplementationOnce(async (key: string) => {
+      await gate;
+      return r.records.get(key);
+    });
+    const cleanup = r.alarm();
+    await Promise.resolve();
+    const connecting = r.connect();
+    release();
+    await Promise.all([cleanup, connecting]);
+    expect(r.storage.deleteAll).toHaveBeenCalledOnce();
+    expect(r.records.get('dailyJoins')).toEqual({ day: 11, count: 1, cleanupScheduled: true });
+    expect(r.alarmAt()).toBe(86_400_000 * 12);
   });
 });

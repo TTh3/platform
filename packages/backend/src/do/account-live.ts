@@ -14,6 +14,15 @@ interface Peer {
   strikes: number;
 }
 
+interface DailyJoins {
+  day: number;
+  count: number;
+  /** Absent on counters created before bounded quota cleanup was introduced. */
+  cleanupScheduled?: true;
+}
+
+const UTC_DAY_MS = 86_400_000;
+
 /** Hibernating relay. Only connection metadata is attached; no content storage. */
 export class AccountLive {
   constructor(private readonly state: DurableObjectState) {}
@@ -115,8 +124,8 @@ export class AccountLive {
       return new Response('live connection limit', { status: 429 });
     // One tiny metadata row per app/account. Joins cannot reset the wire budget
     // indefinitely, and no per-message write or growing history is necessary.
-    const day = Math.floor(Date.now() / 86_400_000);
-    const quota = await this.state.storage.get<{ day: number; count: number }>('dailyJoins');
+    const day = Math.floor(Date.now() / UTC_DAY_MS);
+    const quota = await this.state.storage.get<DailyJoins>('dailyJoins');
     const used = quota?.day === day ? quota.count : 0;
     if (!Number.isInteger(used) || used < 0 || used >= LIVE_LIMITS.joinsPerDay) {
       // Browser WebSockets hide a failed upgrade's HTTP body. A bounded error
@@ -127,7 +136,12 @@ export class AccountLive {
       this.close(pair[1], 4008, 'join_limit');
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
-    await this.state.storage.put('dailyJoins', { day, count: used + 1 });
+    // Schedule before writing the new day's counter: a failed alarm write
+    // must not leave a fresh quota without cleanup. Upgrade legacy counters
+    // on their next accepted activation without resetting that day's usage.
+    if (quota?.day !== day || !quota.cleanupScheduled)
+      await this.state.storage.setAlarm((day + 1) * UTC_DAY_MS);
+    await this.state.storage.put('dailyJoins', { day, count: used + 1, cleanupScheduled: true });
     const pair = new WebSocketPair();
     const client = pair[0],
       server = pair[1];
@@ -281,5 +295,25 @@ export class AccountLive {
     const topic = this.peer(socket)?.topic;
     this.close(socket, 1011, 'socket_error');
     if (topic) this.presence(topic);
+  }
+
+  async alarm(): Promise<void> {
+    // Serialize cleanup with connection claims. A delayed alarm for yesterday
+    // must never erase a counter already claimed by today's first connection.
+    await this.state.blockConcurrencyWhile(async () => {
+      const quota = await this.state.storage.get<DailyJoins>('dailyJoins');
+      const day = Math.floor(Date.now() / UTC_DAY_MS);
+      if (quota && quota.day >= day) {
+        const next = (quota.day + 1) * UTC_DAY_MS;
+        if ((await this.state.storage.getAlarm()) !== next) await this.state.storage.setAlarm(next);
+        return;
+      }
+      // The Worker's pre-2026-02-24 compatibility date requires deleting the
+      // alarm explicitly. deleteAll also removes SQLite's internal metadata;
+      // deleting just dailyJoins would retain an otherwise empty database.
+      await this.state.storage.deleteAlarm();
+      await this.state.storage.deleteAll();
+      // Socket attachments and valid in-flight leases are intentionally kept.
+    });
   }
 }

@@ -36,7 +36,9 @@ priority over always-on convenience or offline delivery.
    account quota counter bounds accepted joins per UTC day. Sweep expired
    leases before delivery, presence and capacity decisions; no periodic alarm,
    activity write or polling is needed merely to retain an idle connection.
-   There are no per-message durable writes.
+   Quota database writes happen on joins, not messages. One cleanup alarm expires
+   the used day's quota metadata; it preserves a newer day's counter and leaves
+   no future alarm after cleanup, allowing inactive object storage to be reclaimed.
 4. Provide reliable, targeted handoff in the SDK: bounded chunks, checksums,
    acknowledgements, pacing, cancellation and deadlines. A successful transfer
    means the receiver's handler completed, not that a socket accepted a send.

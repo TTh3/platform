@@ -10,6 +10,31 @@ There is no offline mailbox, cloud backup or server-held copy of the app's data.
 Transport uses authenticated TLS WebSockets. The relay sees a payload while
 forwarding it; the checksum checks integrity and is not end-to-end encryption.
 
+## Install the capability
+
+Use the shared first-party installer to add the activation/cleanup helper and
+integration guide without opening a connection:
+
+```sh
+fas add live --dry-run
+fas add live
+```
+
+The same `live` capability is available through the builder/MCP capability
+catalog. Fresh apps can use `fas init myapp --preset live`; the fresh-template
+planner selects SDK `^0.22.0` or a compatible newer range. For existing apps,
+the installer preserves package ownership: an old SDK produces an incomplete
+preview before writing any files, with the supported upgrade command. In a
+standard app run `(cd web && pnpm add '@freeappstore/sdk@^0.22.0')`; in a root-only
+app run `pnpm add '@freeappstore/sdk@^0.22.0'`. Preview the capability again after
+the package-manager upgrade. Edited generated helpers are preserved as conflicts.
+
+Import `activateLive` from `web/src/fas-capabilities/live.ts`, pass the existing
+app-owned `fas` instance and an AbortSignal, and call it only from the feature's
+explicit activation action. Sign-in is needed for this feature, not for unrelated
+public screens. The app still supplies payload validation and its local save or
+merge policy; installation does not read, replace or delete app data.
+
 ## Activation and presence
 
 Call `join` from an explicit action such as **Connect devices**, not during app
@@ -42,7 +67,8 @@ without claiming a save before the receiver confirms it.
 mean the WebSocket is open yet: enable sending only when `channel.state` is
 `open`. An activation's AbortSignal also cancels during module loading, before
 the channel is returned, so UI teardown can call `activation.abort()` immediately.
-Unused apps do not load the transfer/sync engine.
+The SDK does not eagerly import the transfer/sync engine. An app's service worker
+may still download it according to that app's explicit precache policy.
 
 An activation closes after two minutes without activity by default and at most
 15 minutes overall. Reconnection attempts are bounded and do not extend that
@@ -152,7 +178,10 @@ retained and propagated rather than suppressed as a remote echo.
   Idle sockets use Durable Object hibernation. Debounce/batch changes and close
   the feature when the user finishes; do not use it for media streaming.
   A small metadata-only daily quota counter is updated once per accepted join;
-  forwarding messages requires no durable writes.
+  forwarding messages requires no quota database writes. A single cleanup alarm
+  expires the counter after its UTC day, preserving a newer day's counter if one
+  exists. Cleanup leaves no ongoing alarm when no metadata remains, so inactive
+  relay storage can be reclaimed. This is retention cleanup, not a heartbeat.
 
 Cloudflare still meters joins, incoming messages and active compute. Included
 allowances are shared with the rest of the platform; this is not unlimited or
