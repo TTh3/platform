@@ -317,7 +317,7 @@ const saved = setPreference('notes', 'draft', { text: 'hello' }, isDraft)
 if (!saved.ok) showUnsaved(saved.reason) // never claim a save that failed
 ```
 
-Full API: `sdk_reference` features `persistence` and `backup`, or https://docs.freeappstore.online/sdk/. Multi-user or server-backed data (shared documents, collaboration, sync) belongs on ProAppStore (https://proappstore.online).
+Full API: `sdk_reference` features `persistence` and `backup`, or https://docs.freeappstore.online/sdk/. Explicitly activated `fas.live` exchanges registered local state between the same account's active devices in the same app; both devices must be available together. It does not provide cloud/offline sync. Multi-user or server-backed data belongs on ProAppStore (https://proappstore.online).
 
 ### Per-user KV Storage (deprecated)
 

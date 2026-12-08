@@ -66,6 +66,15 @@ separate from a grant in the app's own tab.
 | `<object>`/`<embed>` plugins | blocked: obsolete plugin content, a common script-injection vector |
 | Your app framed by other sites | blocked: only `freeappstore.online` and its subdomains may frame your app, which prevents clickjacking |
 
+## Live exchange between devices
+
+`fas.live` is the opt-in SDK capability for private transfer and registered local
+state exchange between the same account's active devices in the same app. Both
+devices must activate it together; no background connection, offline delivery or
+server-held copy is provided. Device presence, bounded reliable handoff and
+app-defined conflict handling are shared platform features. See [Live device
+exchange](live.md) for integration and cost limits.
+
 ## No payments
 
 FreeAppStore apps are free forever and take **no payments** (owner decision,

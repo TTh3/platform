@@ -138,6 +138,12 @@ room.onPeers((peers) => console.log(peers));
 room.close();
 // Limits: 32 peers/room, 4KB/message, 100 msgs/sec/peer
 
+// Private same-account device exchange: activate on BOTH devices explicitly.
+// Do not call this at app startup. No offline delivery or server content store.
+const live = await fas.live.join('document-handoff', { label: 'My laptop' });
+live.onPeers((peers) => showDevicePicker(peers));
+live.close(); // feature teardown; see https://docs.freeappstore.online/live/
+
 // Secret-injecting proxy (keys never touch the browser)
 const res = await fas.proxy.fetch('api.openweathermap.org/data/2.5/weather?q=London');
 ```

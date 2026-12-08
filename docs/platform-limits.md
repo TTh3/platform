@@ -55,6 +55,35 @@ Deprecated for app data (ADR-004); existing apps only.
 
 Rooms are ephemeral. Messages are not persisted.
 
+## Account live channels (`fas.live`)
+
+Both same-account devices explicitly activate the same app/topic. No app content
+is persisted, and these quotas do not consume the 64 public rooms/app allowance.
+
+| Limit | Value | On breach |
+|-------|-------|-----------|
+| Frame size | 16 KiB UTF-8 | Explicit error |
+| Messages per socket per second | 20 | Explicit rate-limit error |
+| Messages per account per second | 80 | Explicit rate-limit error |
+| Incoming wire bytes per account per second | 512 KiB | Explicit rate-limit error |
+| Incoming wire bytes per connection lease | 16 MiB | Error and close |
+| Incoming frames per connection lease | 4,096 | Error and close |
+| Rate-limit violations per connection lease | 3 | Error and close |
+| Accepted connections per account per app per UTC day | 64 | Refused |
+| Connections per topic | 8 | Refused |
+| Connections per account per app | 16 | Refused |
+| Active topics per account per app | 8 | Refused |
+| Ticket lifetime | 30 seconds | Refused after expiry |
+| Authorization lease / activation ceiling | 15 minutes | No delivery after lease expiry; explicit reactivation |
+| SDK idle timeout | 2 minutes by default | Channel closes |
+| SDK transfer payload | 4 MiB JSON | Refused before sending |
+| SDK transfer deadline | 2 minutes | Transfer rejects |
+| SDK reconnect attempts | 3 per activation | Channel stops retrying |
+
+The hibernating relay has no idle polling or periodic activity writes. Joins and
+messages still consume shared Cloudflare allowances. See [live exchange](live.md)
+for application acknowledgement, conflict handling and cost guidance.
+
 ## App secret proxy (`fas.proxy`)
 
 | Limit | Value | On breach |
