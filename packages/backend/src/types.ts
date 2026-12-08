@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   SPEECH_RATE?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   ROOM: DurableObjectNamespace;
+  /** Opt-in private account/device relay; never stores app content. */
+  ACCOUNT_LIVE: DurableObjectNamespace;
   /**
    * Optional R2 bucket for daily D1 backups. Bound only when R2 is
    * enabled on the CF account; the daily cron skips the backup if

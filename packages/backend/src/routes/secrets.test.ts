@@ -234,6 +234,7 @@ function baseEnv(db: D1Database, withKek = true): Env {
   return {
     DB: db,
     ROOM: {} as DurableObjectNamespace,
+    ACCOUNT_LIVE: {} as DurableObjectNamespace,
     GITHUB_CLIENT_ID: 'cid',
     GITHUB_CLIENT_SECRET: 'csec',
     SESSION_SIGNING_KEY: SIGNING_KEY,
