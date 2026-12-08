@@ -67,7 +67,7 @@ const SHARED_FILES: Record<string, string> = {
   "dependencies": {
     "react": "^19",
     "react-dom": "^19",
-    "@freeappstore/sdk": "^0.21.29"
+    "@freeappstore/sdk": "^0.22.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1",
