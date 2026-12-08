@@ -7,6 +7,7 @@
 :root {
   --paper: #f8fafc;
   --panel: #ffffff;
+  --popover: var(--paper);
   --panel-alt: #f1f5f9;
   --ink: #1e293b;
   --ink-strong: #0f172a;
@@ -403,7 +404,7 @@ footer .container {
 
 /* Apps grid */
 .apps-section {
-  padding: 2rem 0 4rem;
+  padding: 0.75rem 0 4rem;
 }
 
 .apps-section h2 {
@@ -807,21 +808,7 @@ footer .container {
 
   .hero { padding: 3.5rem 0 2.5rem; }
 
-  /* Home (#610): search + sort + categories stay pinned while the list scrolls.
-   * `.apps-section` prefix: the base toolbar rules come later in this file. */
   .apps-section { padding-top: 0; }
-  .apps-section .apps-toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    gap: 0.5rem;
-    margin: 0 -1.5rem 1rem;
-    padding: 0.75rem 1.5rem;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-  }
-  .apps-section .apps-toolbar .search-input { padding-block: 0.7rem; }
-  .apps-section .apps-toolbar .filter-btn { min-height: 36px; padding-block: 0.3rem; }
   .apps-grid { grid-template-columns: 1fr; }
 }
 
@@ -1158,46 +1145,394 @@ footer .container {
 
 .input-wrap .input-icon.muted { color: var(--muted); }
 
-/* Catalogue introduction and browsing controls. Keep categories on their
-   own row so they never squeeze search into a narrow column. */
-.apps-toolbar {
+/* Catalogue browsing controls — sticky across all viewports (#610).
+   On smaller screens (<768px), search + a single Filters trigger stay compact
+   on one row while sort/category pills move into an opaque modal. */
+body.filter-modal-open { overflow: hidden; }
+
+.apps-section .apps-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
+  gap: 0.5rem;
+  margin: 0 -1.5rem 1rem;
+  padding: 0.55rem 1.5rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.apps-section .apps-toolbar.modal-open {
+  z-index: 200;
 }
 .apps-toolbar .input-wrap {
-  grid-column: 1 / -1;
+  grid-column: 1;
+  min-width: 0;
   margin: 0;
 }
+.apps-toolbar .input-wrap .input-icon {
+  left: 0.85rem;
+  width: 17px;
+  height: 17px;
+}
+.apps-toolbar .search-input {
+  border-radius: var(--radius);
+  padding: 0.5rem 0.85rem 0.5rem 2.45rem;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+/* Mobile Filters trigger button */
+.filter-modal-trigger {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.filter-modal-trigger:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.filter-modal-trigger.has-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.filter-modal-trigger:focus-visible,
+.filter-modal-close:focus-visible,
+.filter-modal-reset:focus-visible,
+.filter-modal-done:focus-visible,
+.apps-toolbar .filter-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.filter-modal-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.filter-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 100px;
+  background: var(--accent);
+  color: white;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.filter-modal-badge[hidden] { display: none; }
+
+/* Mobile filter modal — hides inline filter pills from the toolbar so they
+   never overflow on small screens, and presents them in a clean dialog. */
+.filter-modal {
+  display: none;
+}
+.filter-modal.open {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  padding: 1rem 0 0;
+}
+.filter-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+}
+.filter-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 520px;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.filter-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.15rem;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.filter-modal-title {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ink-strong);
+  margin: 0;
+}
+.filter-modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.filter-modal-reset {
+  min-height: 32px;
+  padding: 0.3rem 0.75rem;
+  border-radius: 100px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.filter-modal-reset:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.filter-modal-reset[hidden] { display: none; }
+.filter-modal-close {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.filter-modal-close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.filter-modal-close svg {
+  width: 18px;
+  height: 18px;
+}
+.filter-modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+.filter-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.filter-modal-section-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.filter-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1.15rem;
+  border-top: 1px solid var(--line);
+  background: var(--popover);
+  flex-shrink: 0;
+}
+.filter-modal-count {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.filter-modal-done {
+  min-height: 40px;
+  padding: 0.5rem 1.2rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: white;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.filter-modal-done:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Filter bars inside the modal (<768px): wrap cleanly with touch-friendly chips */
 .apps-toolbar .filter-bar {
+  min-width: 0;
   margin: 0;
+  gap: 0.45rem;
+  padding-block: 2px;
 }
-.apps-toolbar #categoryFilter { grid-column: 1 / -1; grid-row: 3; }
-.apps-toolbar .filter-btn { white-space: nowrap; min-height: 40px; padding: 0.45rem 0.85rem; }
-.apps-toolbar #sortBar { gap: 0.25rem; }
-.apps-toolbar #sortBar .filter-btn { padding-inline: 0.65rem; font-size: 0.78rem; }
+.apps-toolbar #sortBar,
+.apps-toolbar #categoryFilter {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  padding-bottom: 2px;
+}
+.apps-toolbar .filter-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+.apps-toolbar .filter-sep {
+  display: none;
+}
 .apps-count {
   font-size: 0.8rem;
   color: var(--muted);
   text-align: right;
   white-space: nowrap;
 }
+
 @media (max-width: 380px) {
-  .apps-toolbar #sortBar { grid-column: 1 / -1; }
-  .apps-toolbar .apps-count { grid-column: 1 / -1; grid-row: 4; text-align: left; }
+  .apps-section .apps-toolbar {
+    gap: 0.4rem;
+    padding-block: 0.45rem;
+  }
+  .apps-toolbar .input-wrap .input-icon {
+    left: 0.72rem;
+    width: 16px;
+    height: 16px;
+  }
+  .apps-toolbar .search-input {
+    padding: 0.48rem 0.7rem 0.48rem 2.25rem;
+    font-size: 0.88rem;
+  }
+  .filter-modal-trigger {
+    padding: 0.45rem 0.65rem;
+    font-size: 0.82rem;
+    gap: 0.3rem;
+  }
 }
+
+@media (min-width: 600px) and (max-width: 767px) {
+  .filter-modal.open {
+    align-items: center;
+    padding: 1.5rem;
+  }
+  .filter-modal-panel {
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+}
+
+/* Larger screens (≥768px): show sort & category filters inline in the sticky toolbar */
 @media (min-width: 768px) {
-  .apps-toolbar {
-    grid-template-columns: minmax(260px, 1fr) auto auto;
-    gap: 1.25rem;
+  .apps-section .apps-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.55rem 1rem;
+    margin-bottom: 1.25rem;
+    padding-block: 0.65rem;
   }
   .apps-toolbar .input-wrap {
     grid-column: 1;
-    max-width: 540px;
+    grid-row: 1;
+    max-width: 440px;
   }
-  .apps-toolbar #categoryFilter { grid-row: 2; }
+  .apps-toolbar .search-input {
+    padding: 0.55rem 0.95rem 0.55rem 2.55rem;
+  }
+  .filter-modal-trigger,
+  .filter-modal-backdrop,
+  .filter-modal-header,
+  .filter-modal-footer,
+  .filter-modal-section-label {
+    display: none;
+  }
+  .filter-modal,
+  .filter-modal.open,
+  .filter-modal-panel,
+  .filter-modal-body,
+  .filter-modal-section {
+    display: contents;
+  }
+  .apps-toolbar .filter-bar {
+    gap: 0.35rem;
+  }
+  .apps-toolbar #sortBar {
+    grid-column: 2;
+    grid-row: 1;
+    display: inline-flex;
+    flex-wrap: nowrap;
+    justify-self: end;
+    gap: 0.15rem;
+    padding: 0.15rem;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 100px;
+  }
+  .apps-toolbar #sortBar .filter-btn {
+    min-height: 30px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.78rem;
+  }
+  .apps-toolbar #sortBar .filter-btn:not(.active) {
+    background: transparent;
+    border-color: transparent;
+  }
+  .apps-toolbar #sortBar .filter-btn:not(.active):hover {
+    background: var(--panel);
+    color: var(--ink-strong);
+  }
+  .apps-toolbar #categoryFilter {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .apps-toolbar .filter-btn {
+    min-height: 32px;
+    padding: 0.25rem 0.72rem;
+    font-size: 0.8rem;
+  }
+  .apps-toolbar .filter-sep {
+    display: block;
+    margin-block: 0.2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .apps-toolbar #categoryFilter {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 /* New compact app card */
@@ -1442,7 +1777,7 @@ footer .container {
   .has-preview .apps-pane .apps-grid.compact {
     grid-template-columns: 1fr;
     gap: 0.6rem;
-    max-height: calc(100dvh - 2rem);
+    max-height: calc(100dvh - 10.75rem);
     overflow-y: auto;
     padding-right: 0.25rem;
     align-content: start;
@@ -1453,8 +1788,8 @@ footer .container {
     display: flex;
     flex-direction: column;
     position: sticky;
-    top: 1rem;
-    height: calc(100dvh - 2rem);
+    top: 9.75rem;
+    height: calc(100dvh - 10.75rem);
     min-width: 0;
     background: var(--panel);
     border: 1px solid var(--line);

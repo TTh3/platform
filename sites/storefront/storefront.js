@@ -23,7 +23,37 @@
     var grid = document.getElementById('apps-grid');
     if (!count || !grid) return;
     var total = grid.querySelectorAll('.app-card').length;
-    count.textContent = shown === total ? total + ' apps' : shown + ' of ' + total + ' apps';
+    var label = shown === total ? total + ' apps' : shown + ' of ' + total + ' apps';
+    count.textContent = label;
+    var modalCount = document.getElementById('filterModalCount');
+    if (modalCount) modalCount.textContent = label;
+  }
+
+  function syncFilterModalState() {
+    var openBtn = document.getElementById('filterModalBtn');
+    var badge = document.getElementById('filterModalBadge');
+    var resetBtn = document.getElementById('filterModalReset');
+    if (!openBtn && !badge && !resetBtn) return;
+
+    var filterBar = document.getElementById('categoryFilter');
+    var sortBar = document.getElementById('sortBar');
+    var activeCatBtn = filterBar && filterBar.querySelector ? filterBar.querySelector('.filter-btn.active') : null;
+    var activeSortBtn = sortBar && sortBar.querySelector ? sortBar.querySelector('.filter-btn.active') : null;
+    var activeCat = (activeCatBtn && activeCatBtn.dataset && activeCatBtn.dataset.category) || 'all';
+    var activeSort = (activeSortBtn && activeSortBtn.dataset && activeSortBtn.dataset.sort) || 'newest';
+    var activeCount = (activeCat !== 'all' ? 1 : 0) + (activeSort !== 'newest' ? 1 : 0);
+
+    if (openBtn) {
+      openBtn.classList.toggle('has-active', activeCount > 0);
+      openBtn.setAttribute('aria-label', activeCount > 0 ? 'Filters (' + activeCount + ' active)' : 'Filters');
+    }
+    if (badge) {
+      badge.textContent = activeCount > 0 ? String(activeCount) : '';
+      badge.hidden = activeCount === 0;
+    }
+    if (resetBtn) {
+      resetBtn.hidden = activeCount === 0;
+    }
   }
 
   // "favourites" / "recent" are browser-local lists kept by quick-access.js (#882).
@@ -52,6 +82,7 @@
       btn.setAttribute('aria-pressed', 'true');
       activeCategory = btn.dataset.category || 'all';
       applyFilter();
+      syncFilterModalState();
     });
 
     var EMPTY_TEXT = {
@@ -97,6 +128,7 @@
         b.classList.toggle('active', b.dataset.sort === sort);
         b.setAttribute('aria-pressed', String(b.dataset.sort === sort));
       });
+      syncFilterModalState();
 
       // Reflect in URL (same replaceState pattern as search.js).
       try {
@@ -179,6 +211,110 @@
     toolbar.addEventListener('click', function (e) {
       if (e.target.closest('.filter-btn')) restartList();
     });
+  })();
+
+  // ---------- Responsive filter modal (smaller screens < 768px) ----------
+  (function () {
+    var modal = document.getElementById('filterModal');
+    var openBtn = document.getElementById('filterModalBtn');
+    var panel = document.getElementById('filterModalPanel');
+    if (!modal || !openBtn || !panel) return;
+
+    var toolbar = document.querySelector('.apps-toolbar');
+    var backdrop = document.getElementById('filterModalBackdrop');
+    var closeBtn = document.getElementById('filterModalClose');
+    var doneBtn = document.getElementById('filterModalDone');
+    var resetBtn = document.getElementById('filterModalReset');
+    var isOpen = false;
+
+    function getFocusable() {
+      return Array.from(panel.querySelectorAll('button:not([hidden]):not([disabled]), [tabindex]:not([tabindex="-1"])'));
+    }
+
+    function openModal() {
+      if (isOpen) return;
+      isOpen = true;
+      modal.classList.add('open');
+      if (toolbar) toolbar.classList.add('modal-open');
+      if (document.body) document.body.classList.add('filter-modal-open');
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      openBtn.setAttribute('aria-expanded', 'true');
+      syncFilterModalState();
+      if (closeBtn && typeof closeBtn.focus === 'function') {
+        closeBtn.focus();
+      } else if (typeof panel.focus === 'function') {
+        panel.focus();
+      }
+    }
+
+    function closeModal(restoreFocus) {
+      if (!isOpen) return;
+      isOpen = false;
+      modal.classList.remove('open');
+      if (toolbar) toolbar.classList.remove('modal-open');
+      if (document.body) document.body.classList.remove('filter-modal-open');
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-modal');
+      openBtn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus !== false && typeof openBtn.focus === 'function') {
+        openBtn.focus();
+      }
+    }
+
+    openBtn.addEventListener('click', function () {
+      if (isOpen) closeModal(true);
+      else openModal();
+    });
+    if (backdrop) backdrop.addEventListener('click', function () { closeModal(true); });
+    if (closeBtn) closeBtn.addEventListener('click', function () { closeModal(true); });
+    if (doneBtn) doneBtn.addEventListener('click', function () { closeModal(true); });
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        var filterBar = document.getElementById('categoryFilter');
+        var allBtn = filterBar && filterBar.querySelector ? filterBar.querySelector('.filter-btn[data-category="all"]') : null;
+        if (allBtn) allBtn.click();
+        if (typeof window.__fasApplySort === 'function') window.__fasApplySort('newest');
+        syncFilterModalState();
+      });
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (!isOpen) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal(true);
+        return;
+      }
+      if (e.key === 'Tab') {
+        var focusable = getFocusable();
+        if (!focusable.length) return;
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    });
+
+    if (typeof window.matchMedia === 'function') {
+      var desktopQuery = window.matchMedia('(min-width: 768px)');
+      var onMediaChange = function (e) {
+        if (e.matches) closeModal(false);
+      };
+      if (typeof desktopQuery.addEventListener === 'function') {
+        desktopQuery.addEventListener('change', onMediaChange);
+      } else if (typeof desktopQuery.addListener === 'function') {
+        desktopQuery.addListener(onMediaChange);
+      }
+    }
+
+    syncFilterModalState();
   })();
 
   // ---------- Vote counts (load on page open, populate data-votes + counts) ----------
