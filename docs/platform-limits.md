@@ -153,6 +153,11 @@ Deprecated for app data (ADR-004); existing apps only.
 | Rows per user per day (across all apps) | 5,000 | `429` |
 | Retention | 7 days | Pruned daily |
 
+The SDK additionally bounds local account/guest queues to five partitions per app, 200 memory
+entries per partition, 64 KiB per stored partition and 256 KiB of stored values per app. Entries
+over 16 KiB or containing unserializable data are dropped; oldest entries/inactive partitions are
+evicted at the limits. Guest entries are local-only. These limits do not extend server retention.
+
 ## Shared infrastructure
 
 KV and document data (both deprecated for app data, ADR-004) share the platform D1 database. Its capacity is not a dedicated 10 GB allocation for each app. The routes enforce the value, key, document, and collection limits above; they do not implement a separate 100-active-users/day or 1,000-KV-operations/minute allowance. Operational fair-use controls may still apply.

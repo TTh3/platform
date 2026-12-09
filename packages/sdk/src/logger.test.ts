@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Auth } from './auth.js';
 import { Logger } from './logger.js';
+import { loggerAuth } from './logger-auth.setup.js';
 
-// Minimal Auth stub — Logger only reads `.token`.
-const auth = { token: 'test-token' } as unknown as Auth;
+const { auth } = loggerAuth();
 
 function bodies(fetchMock: ReturnType<typeof vi.fn>): Array<{ entries: unknown[] }> {
   return fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string));
@@ -129,22 +128,19 @@ describe('Logger upload watermark', () => {
 
   it('drops the session on a 401 and keeps the batch for after sign-in', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    const session = {
-      token: 'stale' as string | null,
-      handleUnauthorized: vi.fn(() => {
-        session.token = null;
-      }),
-    };
-    const log = new Logger('app6', 'https://api.test', session as unknown as Auth);
+    const { auth, session } = loggerAuth();
+    session.change('A', 'stale');
+    const unauthorized = vi.spyOn(session, 'handleUnauthorized');
+    const log = new Logger('app6', 'https://api.test', auth);
     log.clear();
 
     log.info('kept');
     await log.flush();
-    expect(session.handleUnauthorized).toHaveBeenCalledWith('stale');
+    expect(unauthorized).toHaveBeenCalledWith('stale');
     await log.flush(); // signed out: nothing sent
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    session.token = 'fresh';
+    session.change('A', 'fresh');
     await log.flush();
     log.destroy();
     const last = bodies(fetchMock).at(-1)!.entries as { message: string }[];
