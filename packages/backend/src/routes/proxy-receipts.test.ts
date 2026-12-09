@@ -214,7 +214,7 @@ describe.skipIf(!hasSqlite)('connected proxy diagnostic receipts', () => {
     s.db.prepare('UPDATE app_logs SET ingested_at = ?').run(Date.now() - 8 * 86400000);
     expect(((await (await s.read()).json()) as any).logs).toEqual([]);
   });
-  it('joins POST and poll by attempt without forwarding diagnostic headers or logging payloads', async () => {
+  it('joins POST and poll by trusted correlation without logging payloads', async () => {
     const s = await setup();
     const sent: Headers[] = [];
     vi.stubGlobal(
@@ -239,9 +239,12 @@ describe.skipIf(!hasSqlite)('connected proxy diagnostic receipts', () => {
     expect(first.headers.get('X-FAS-Receipt-State')).toBe('recorded');
     expect(second.headers.get('X-FAS-Request-Id')).not.toBe(first.headers.get('X-FAS-Request-Id'));
     expect(sent).toHaveLength(2);
-    for (const headers of sent) {
-      expect(headers.has('X-FAS-Request-Id')).toBe(false);
-      expect(headers.has('X-FAS-Attempt-Id')).toBe(false);
+    for (const [index, headers] of sent.entries()) {
+      const response = index === 0 ? first : second;
+      expect(headers.get('X-FAS-Request-Id')).toBe(response.headers.get('X-FAS-Request-Id'));
+      expect(headers.get('X-FAS-Request-Id')).not.toBe('spoofed');
+      expect(headers.get('X-FAS-Attempt-Id')).toBe(attempt);
+      expect(headers.has('X-FAS-Receipt-State')).toBe(false);
     }
     const data = (await (await s.read(`&attempt_id=${attempt}`)).json()) as any;
     expect(data.logs).toHaveLength(2);
