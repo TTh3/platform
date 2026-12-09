@@ -55,7 +55,7 @@ export interface BuildMeta {
 
 // Must track package.json version — bumped on release. Guarded by version.test.ts
 // so a forgotten bump fails CI instead of silently misattributing telemetry.
-export const SDK_VERSION = '0.22.4';
+export const SDK_VERSION = '0.22.5';
 const UPLOAD_BATCH_SIZE = 50;
 const UPLOAD_INTERVAL_MS = 30_000;
 
