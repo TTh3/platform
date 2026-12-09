@@ -171,6 +171,10 @@ Pricing references (check again when accepting a report):
 [provider metrics](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/).
 The assistant's model subscription/token charges are separate.
 
+Current assessment: [2026-12-10 cost evidence and rollout report](app-runtime-cost-2026-12-10.md).
+It records partial hosted measurements and unresolved attribution/billing gaps;
+cost acceptance remains blocked and both production flags stay disabled.
+
 ## Stop and rollback
 
 Users stop immediately with the app's control, close the page or sign out.
@@ -188,10 +192,10 @@ and operator response in the cost acceptance report.
 
 The global admission gate emits only bounded, content-free threshold events at
 50%, 75% and 100% of its daily budget, at most three per UTC day. These events are
-signal sources, not a claim that an external alert destination is already wired.
-They must be connected to the existing operational alert tooling before public
-activation. The gate caps admitted-session work; it does not cap public OAuth,
-denied traffic or unrelated platform charges.
+diagnostic signal sources. The configured GitHub monitor below independently
+reads aggregate admission usage; it does not subscribe to these console events.
+The gate caps admitted-session work; it does not cap public OAuth, denied traffic
+or unrelated platform charges.
 
 ## Client compatibility
 
@@ -200,3 +204,45 @@ Grok Bot and Muse must be tested separately for OAuth, explicit scope requests,
 session discovery and mutation rendering. Known related connection work is #912
 (Grok Bot) and #879/#880 (Muse). A physical iPhone test is separate from WebKit
 mobile emulation. Record untested or blocked clients honestly in #963.
+
+## Operational activation-budget alerts
+
+The configured operational destination is one open platform issue titled **Live
+app runtime budget alert**, labelled `runtime-budget`, maintained by
+`.github/workflows/runtime-budget-monitor.yml`. The workflow runs on a best-effort
+15-minute GitHub schedule and on manual dispatch. It reads only the protected
+`GET /v1/runtime-monitor/budget` aggregate metadata endpoint; it cannot discover
+app sessions or execute app tools. No Cloudflare token or new stored credential is
+needed: GitHub Actions OIDC is restricted to this repository's immutable id, the
+org's immutable id, this exact workflow on `main`, and scheduled/manual events.
+
+When runtime is disabled, the endpoint reports `enabled: false` and unknown
+(`null`) counters without waking or reading the admission object. Runtime stays
+disabled until its separate functional and measured-cost gates are accepted.
+
+When enabled, the monitor posts the highest observed threshold: **50%, 75%, or
+100%** of the global daily activation cap (currently eight). Threshold notices
+are deduplicated per UTC day and level. Exhaustion or an unavailable monitor also
+fails the workflow; repeated identical observation failures are suppressed for
+six hours using the latest notice. Reset, recovery or disabling the feature
+comments on and closes the open alert. Issue bodies contain only aggregate
+counts/limits, UTC budget date, fixed reason codes and the workflow run link.
+
+This polls the aggregate status; the server's threshold console events are not
+an event stream wired to GitHub. GitHub schedules can run late and polling can
+miss a last-minute threshold burst before the UTC counter resets. The server's
+hard admission stop remains immediate and independent of notification delivery.
+The monitor's status read is a bounded metadata read and never creates an app
+session, reserves an activation or writes a per-message usage record.
+
+Operators review #963 and the measured cost report before changing the cap. To
+stop access, set `RUNTIME_ENABLED` to `0` in both backend and MCP configuration,
+commit to `main`, and verify deployment. Do not raise limits or alter global
+Cloudflare billing automatically in response to an alert. This is an
+**activation-budget alert**, not a Cloudflare invoice or whole-account spending
+limit; provider usage/headroom evidence remains a separate release requirement.
+
+After deployment, verify the configured read path with
+`gh workflow run runtime-budget-monitor.yml --ref main` and inspect its run. A
+green disabled-mode run proves the protected metadata observation path; it does
+not claim a real threshold was reached or a notification was delivered.

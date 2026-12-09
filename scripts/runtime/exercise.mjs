@@ -174,23 +174,31 @@ const fixture = (
 <script type="module">
 import { Runtime } from '/sdk/runtime.js';
 let session;
+let relaySocket;
+let socketCreations = 0;
+const NativeWebSocket = window.WebSocket;
+window.WebSocket = class extends NativeWebSocket { constructor(...args) { super(...args); relaySocket=this; socketCreations++; } };
 const authListeners = new Set();
 const auth = { user: { id: 'gh:963' }, token: ${JSON.stringify(token)}, onChange(fn) { authListeners.add(fn); fn(this.user); return () => authListeners.delete(fn); } };
 const runtime = new Runtime('e2e', ${JSON.stringify(api)}, auth);
 let items = [];
 let handlerCalls = 0;
+const heldReads = [];
 function save() { localStorage.setItem('items', JSON.stringify(items)); document.querySelector('#items').textContent = JSON.stringify(items); }
 const tools = [
   {name:'read_items',description:'Read pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:true,destructive:false,handler:()=>items},
   {name:'add_item',description:'Add a pantry item.',inputSchema:{type:'object',properties:{name:{type:'string',minLength:1,maxLength:64}},required:['name'],additionalProperties:false},readOnly:false,destructive:false,handler:({name})=>{items.push(name);save();return {count:items.length};}},
   {name:'clear_items',description:'Remove all pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:true,handler:()=>{items=[];save();return {count:0};}},
+  {name:'held_read',description:'Validation-only read awaiting explicit test release.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:true,destructive:false,handler:()=>new Promise(resolve=>heldReads.push(resolve))},
   {name:'slow_write',description:'Validation-only delayed acknowledgement.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:false,handler:async(_,ctx)=>{items.push('delayed');save();await new Promise(r=>setTimeout(r,11000));return {count:items.length};}}
 ];
 const exposedTools=tools.map(tool=>({...tool,handler:(...args)=>{handlerCalls++;return tool.handler(...args);}}));
 document.querySelector('#activate').onclick=()=>{session?.stop();session=runtime.expose({label:${JSON.stringify(label)},tools:exposedTools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
 document.querySelector('#stop').onclick=()=>session?.stop();
-window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code,handlerCalls});
+window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code,handlerCalls,socketCreations,heldReads:heldReads.length});
 window.runtimeSignOut=()=>{auth.user=null;auth.token=null;for(const listener of authListeners)listener(null);};
+window.runtimeReleaseReads=()=>{for(const release of heldReads.splice(0))release({released:true});};
+window.runtimeDisconnect=()=>relaySocket?.close(1000,'Validation transport disconnect');
 </script></body></html>`;
 
 export async function exercise({ api, mcp, secret, key, remote = false }) {
@@ -204,12 +212,18 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     checks: [],
     browsers: [],
     browserNetwork: [],
+    limitations: [
+      'Chromium CDP page freezing tests suspended JavaScript, not physical iOS background suspension.',
+      'True slow-consumer streaming backpressure remains unverified: a bounded 12 KiB result can be buffered without blocking the server. No inference is made from simply leaving a fetch body unread.',
+    ],
   };
   const client = new Client({ name: 'fas-runtime-canary', version: '1.0.0' });
   const readClient = new Client({ name: 'fas-runtime-read-canary', version: '1.0.0' });
   const writeClient = new Client({ name: 'fas-runtime-write-canary', version: '1.0.0' });
   const legacyClient = new Client({ name: 'fas-runtime-legacy-canary', version: '1.0.0' });
   const resources = [];
+  const pageNetwork = new WeakMap();
+  let admittedActivations = 0;
   const check = (name) => {
     report.checks.push(name);
     console.log(`PASS ${name}`);
@@ -265,6 +279,13 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       if (!remote && browserType.browserType().name() === 'chromium')
         await context.grantPermissions(['local-network-access'], { origin: fixtureOrigin });
       const page = await context.newPage();
+      const attempts = { ticketRequests: 0, webSockets: 0 };
+      pageNetwork.set(page, attempts);
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.origin === new URL(api).origin && url.pathname === '/v1/apps/e2e/runtime/ticket')
+          attempts.ticketRequests++;
+      });
       const network = (kind, value) => {
         if (report.browserNetwork.length >= 20) return;
         const detail = String(value)
@@ -277,6 +298,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         report.browserNetwork.push({ kind, detail });
       };
       page.on('websocket', (socket) => {
+        attempts.webSockets++;
         report.browserNetwork.push({ kind: 'websocket_created' });
         socket.on('socketerror', (error) => network('websocket_error', error));
       });
@@ -305,6 +327,12 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       await page.goto(`${fixtureOrigin}/`);
       await page.waitForFunction(() => typeof window.runtimeSession === 'function');
       assert.equal(await page.locator('#status').textContent(), 'off');
+      await delay(150);
+      assert.deepEqual(
+        attempts,
+        { ticketRequests: 0, webSockets: 0 },
+        'constructing the SDK opens no background runtime connection',
+      );
       return page;
     }
     async function waitUntilOpen(page) {
@@ -319,6 +347,11 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         'open',
         `SDK activation ended with ${state.status}: ${state.error ?? 'no reason'}`,
       );
+    }
+    async function activate(page) {
+      await page.click('#activate');
+      await waitUntilOpen(page);
+      admittedActivations++;
     }
     const phone = await pageFor(browser, 'Canary phone');
     // Check the exact backend boundary separately so the MCP's deliberately
@@ -344,8 +377,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     assert.deepEqual(runtimeProbeBody, { sessions: [] });
     check('signed console backend discovery boundary');
     assert.equal(unpack(await call(client, 'list_open_apps')).sessions.length, 0);
-    await phone.click('#activate');
-    await waitUntilOpen(phone);
+    await activate(phone);
     let sessions = unpack(await call(client, 'list_open_apps')).sessions;
     assert.equal(sessions.length, 1);
     const target = { app_id: 'e2e', session_id: sessions[0].session_id };
@@ -398,14 +430,165 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     check('read-only and non-destructive grants enforce their boundaries');
     check('input validation prevents invalid mutations');
     const second = await pageFor(browser, 'Second phone');
-    await second.click('#activate');
-    await waitUntilOpen(second);
+    await activate(second);
+    const secondTarget = {
+      app_id: 'e2e',
+      session_id: await second.evaluate(() => window.runtimeSession().id),
+    };
     sessions = unpack(await call(client, 'list_open_apps')).sessions;
     assert.equal(sessions.length, 2);
     unpack(await call(client, 'app_call', { ...target, tool: 'add_item', args: { name: 'rice' } }));
     assert.equal(await second.locator('#items').textContent(), '[]');
-    await second.click('#stop');
     check('explicit session targeting leaves another local copy unchanged');
+    await phase('concurrent_account_calls', async () => {
+      const pending = [
+        call(client, 'app_call', { ...target, tool: 'held_read', args: {} }),
+        call(readClient, 'app_call', { ...secondTarget, tool: 'held_read', args: {} }),
+      ];
+      let results;
+      try {
+        await Promise.all(
+          [phone, second].map((page) =>
+            page.waitForFunction(() => window.runtimeSession().heldReads === 1, null, {
+              timeout: 5000,
+            }),
+          ),
+        );
+        const prior = await phone.evaluate(() => window.runtimeSession().handlerCalls);
+        const busy = await call(writeClient, 'app_call', {
+          ...target,
+          tool: 'read_items',
+          args: {},
+        });
+        assert.equal(busy.isError, true);
+        assert(busy.content[0].text.includes('runtime_busy_wait_for_pending_call'));
+        assert.equal(
+          await phone.evaluate(() => window.runtimeSession().handlerCalls),
+          prior,
+          'third in-flight account call reaches no handler',
+        );
+      } finally {
+        await Promise.allSettled(
+          [phone, second].map((page) => page.evaluate(() => window.runtimeReleaseReads())),
+        );
+        results = await Promise.allSettled(pending);
+      }
+      assert(results.every((result) => result.status === 'fulfilled'));
+      for (const result of results)
+        assert.deepEqual(unpack(result.value).result, { released: true });
+    });
+    check('two device calls share the account concurrency cap and a third executes no handler');
+    await phase('suspended_phone', async () => {
+      const before = await second.evaluate(() => window.runtimeSession().handlerCalls);
+      const lifecycle = await second.context().newCDPSession(second);
+      const started = Date.now();
+      try {
+        await lifecycle.send('Page.setWebLifecycleState', { state: 'frozen' });
+        const unavailable = await call(client, 'app_call', {
+          ...secondTarget,
+          tool: 'add_item',
+          args: { name: 'must-not-run-after-thaw' },
+        });
+        assert.equal(unavailable.isError, true);
+        const unknown = /unknown|may already/i.test(unavailable.content[0].text);
+        assert(
+          unknown || /No app operation was executed/i.test(unavailable.content[0].text),
+          'unavailable phone reports an honest outcome',
+        );
+        assert(Date.now() - started <= 20000, 'suspended phone response wait is bounded');
+        report.suspendedPhone = {
+          mechanism: 'Chromium CDP page freeze',
+          outcome: unknown ? 'unknown' : 'not_executed',
+          waitMs: Date.now() - started,
+        };
+        // Let the server's absolute deadline become stale on the browser clock
+        // before thawing; a response timeout alone is not clock synchronization.
+        await delay(1000);
+      } finally {
+        await lifecycle.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+        await lifecycle.detach();
+      }
+      await delay(250);
+      assert.equal(
+        await second.evaluate(() => window.runtimeSession().handlerCalls),
+        before,
+        'expired frozen-page command never starts after thaw',
+      );
+      assert.equal(await second.locator('#items').textContent(), '[]');
+    });
+    check(
+      'a frozen phone fails within its response bound and executes no expired command after thaw',
+    );
+    await phase('transport_disconnect', async () => {
+      const before = await second.evaluate(() => window.runtimeSession());
+      const attempts = { ...pageNetwork.get(second) };
+      await second.evaluate(() => window.runtimeDisconnect());
+      await second.waitForFunction(() => window.runtimeSession().status === 'closed', null, {
+        timeout: 5000,
+      });
+      const started = Date.now();
+      const disconnected = await call(client, 'app_call', {
+        ...secondTarget,
+        tool: 'add_item',
+        args: { name: 'must-not-queue-on-reconnect' },
+      });
+      assert.equal(disconnected.isError, true);
+      assert(Date.now() - started <= 15000, 'disconnected phone response wait is bounded');
+      await second.context().setOffline(true);
+      await delay(100);
+      await second.context().setOffline(false);
+      await delay(1500);
+      assert.deepEqual(
+        pageNetwork.get(second),
+        attempts,
+        'network restoration creates no automatic activation or WebSocket',
+      );
+      const closed = await second.evaluate(() => window.runtimeSession());
+      assert.equal(closed.status, 'closed');
+      assert.equal(closed.socketCreations, before.socketCreations);
+      assert.equal(closed.handlerCalls, before.handlerCalls);
+      await activate(second);
+      const reactivated = await second.evaluate(() => window.runtimeSession());
+      assert.notEqual(
+        reactivated.id,
+        secondTarget.session_id,
+        'manual activation has a new session identity',
+      );
+      assert.equal(
+        reactivated.handlerCalls,
+        before.handlerCalls,
+        'reactivation replays no queued operation',
+      );
+      assert.equal(await second.locator('#items').textContent(), '[]');
+      const stale = await call(client, 'app_call', {
+        ...secondTarget,
+        tool: 'read_items',
+        args: {},
+      });
+      assert.equal(
+        stale.isError,
+        true,
+        'the former session is not redirected to the newly activated local copy',
+      );
+      assert.deepEqual(
+        unpack(
+          await call(client, 'app_call', {
+            app_id: 'e2e',
+            session_id: reactivated.id,
+            tool: 'read_items',
+            args: {},
+          }),
+        ).result,
+        [],
+      );
+      await second.click('#stop');
+    });
+    check(
+      'transport loss closes access, restores no background connection and requires a new explicit activation',
+    );
+    check(
+      'disconnected commands neither queue nor replay or redirect to a newly activated session',
+    );
     await phase('connected_idle', () => delay(remote ? 65000 : 1500));
     unpack(await call(client, 'app_call', { ...target, tool: 'read_items', args: {} }));
     check('idle connection resumes without polling or replay');
@@ -427,8 +610,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     const safari = await webkit.launch();
     resources.push(safari);
     const safariPhone = await pageFor(safari, 'WebKit phone');
-    await safariPhone.click('#activate');
-    await waitUntilOpen(safariPhone);
+    await activate(safariPhone);
     const safariTarget = {
       app_id: 'e2e',
       session_id: await safariPhone.evaluate(() => window.runtimeSession().id),
@@ -461,11 +643,15 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         }
       };
       await waitForNoSessions();
-      // The functional phases consumed three activations in this fresh canary.
-      // Five explicit activate/stop actions fill its eight-admission UTC budget.
-      for (let activation = 0; activation < 5; activation++) {
-        await phone.click('#activate');
-        await waitUntilOpen(phone);
+      // Earlier phases, including explicit reconnect, share this same bounded
+      // admission budget. Only enough additional activations to fill it are sent.
+      const remaining = 8 - admittedActivations;
+      assert(
+        remaining > 0 && remaining <= 5,
+        'functional phases stay within the eight-admission canary budget',
+      );
+      for (let activation = 0; activation < remaining; activation++) {
+        await activate(phone);
         lastAdmittedSession = await phone.evaluate(() => window.runtimeSession().id);
         await phone.click('#stop');
         await phone.waitForFunction(() => window.runtimeSession().status === 'closed', null, {
@@ -500,6 +686,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     });
     check('explicit activation burst stops at the global eight-per-day budget');
     check('over-budget activation neither exposes tools nor executes or queues an app operation');
+    report.activationBudget = { limit: 8, admitted: admittedActivations };
     report.finishedAt = new Date().toISOString();
     return report;
   } catch (error) {

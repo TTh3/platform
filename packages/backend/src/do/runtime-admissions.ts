@@ -40,7 +40,8 @@ export class RuntimeAdmissions {
     const limit = this.limit();
     if (!limit) return fail('runtime_budget_configuration_invalid', 503);
     const path = new URL(request.url).pathname;
-    // Binding-only operator status; no public backend route exposes this object.
+    // Binding-only status; the separate operator route verifies exact GitHub
+    // workflow OIDC and returns only an aggregate metadata allowlist.
     if (request.method === 'GET' && path === '/status') {
       const day = Math.floor(Date.now() / DAY);
       const budget = await this.state.storage.get<Budget>(key);

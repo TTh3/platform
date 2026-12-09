@@ -77,3 +77,23 @@ route; a FAS session is refused by the audit endpoint. Details:
 `docs/architecture.md`, "Fleet audit endpoint". If the workflow file is renamed or
 the repo is recreated, update `AUDIT_WORKFLOW_REF` and `PLATFORM_REPO_ID` in
 `packages/backend/src/routes/fleet-audit.ts` with it.
+
+
+## Live app runtime budget monitor (#963)
+
+`runtime-budget-monitor.yml` uses the existing keyless GitHub Actions OIDC
+verifier with audience `freeappstore-runtime-budget`.
+`GET /v1/runtime-monitor/budget` accepts only this platform repository and org
+(immutable ids), `workflow_ref` exactly
+`freeappstore-online/platform/.github/workflows/runtime-budget-monitor.yml@refs/heads/main`,
+`ref: refs/heads/main`, and `schedule` or `workflow_dispatch`. If GitHub includes
+`job_workflow_ref`, it must name the same workflow; an unrelated reusable workflow
+is refused. FAS sessions, other audiences, forks and pull-request jobs are refused.
+The route returns only enabled state, UTC day/reset, cap, aggregate usage and
+threshold bits; disabled counters are unknown, not zero. It exposes no identities,
+session ids, tool arguments or results and cannot reserve budget or run tools.
+
+The workflow needs only `contents: read`, `id-token: write` and `issues: write`;
+no stored monitor secret exists. Alerts use the platform's `runtime-budget` issue
+label. The hard activation cap is independent of GitHub schedule/notification
+delivery. See `docs/app-runtime.md` for deduplication, limits and operator response.
