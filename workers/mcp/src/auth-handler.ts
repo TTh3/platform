@@ -196,8 +196,7 @@ app.get("/callback", async (c) => {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${formActionTarget(pending.req.redirectUri)}; frame-ancestors 'none'; base-uri 'none'`,
       "X-Frame-Options": "DENY",
       // no-referrer would make the browser send `Origin: null` on the form POST,
       // which the origin check refuses; same-origin still hides it cross-site.
@@ -205,6 +204,17 @@ app.get("/callback", async (c) => {
     },
   });
 });
+
+/** Browsers apply form-action to the redirect that follows the consent POST, so the
+ *  client's (provider-validated) redirect target must be allowed too, or Allow does nothing. */
+function formActionTarget(redirectUri: string): string {
+  try {
+    const url = new URL(redirectUri);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : url.protocol;
+  } catch {
+    return "";
+  }
+}
 
 /** POST /callback — the user's decision on the consent page. The parked grant
  *  is single-use and still bound to this browser's flow cookie, which a

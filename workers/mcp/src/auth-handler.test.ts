@@ -537,6 +537,8 @@ describe("consent step", () => {
     expect(res.headers.get("Content-Type")).toContain("text/html");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    // Allow's redirect back to the client must not be blocked by form-action.
+    expect(res.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://client.example;");
     expect(res.headers.get("X-Frame-Options")).toBe("DENY");
     const html = await res.text();
     expect(html).toContain("Allow Claude to use your FreeAppStore account?");
