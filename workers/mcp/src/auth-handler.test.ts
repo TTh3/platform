@@ -9,6 +9,7 @@
 import type { AuthRequest, CompleteAuthorizationOptions } from "@cloudflare/workers-oauth-provider";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthHandler } from "./auth-handler.js";
+import { withOriginCheck } from "./origin.js";
 import { s256Challenge, sha256Hex } from "./pkce.js";
 
 const HTTPS = "https://mcp.test";
@@ -46,18 +47,19 @@ function fakeKv() {
   return { kv: kv as unknown as KVNamespace, store, ttls };
 }
 
-function makeEnv(overrides: { parseThrows?: boolean; clientName?: string } = {}) {
+function makeEnv(overrides: { parseThrows?: boolean; clientName?: string; authRequest?: AuthRequest } = {}) {
   const { kv, store, ttls } = fakeKv();
+  const authRequest = overrides.authRequest ?? AUTH_REQUEST;
   const completeAuthorization = vi.fn(async (_opts: CompleteAuthorizationOptions) => ({
-    redirectTo: CLIENT_REDIRECT,
+    redirectTo: `${authRequest.redirectUri}?code=provider-code`,
   }));
   const parseAuthRequest = vi.fn(async () => {
     if (overrides.parseThrows) throw new Error("Invalid code_challenge_method");
-    return AUTH_REQUEST;
+    return authRequest;
   });
   const lookupClient = vi.fn(async (clientId: string) => ({
     clientId,
-    redirectUris: [AUTH_REQUEST.redirectUri],
+    redirectUris: [authRequest.redirectUri],
     clientName: overrides.clientName ?? "Claude",
     tokenEndpointAuthMethod: "none",
   }));
@@ -202,6 +204,33 @@ describe("GET /callback", () => {
     expect(opts.userId).toBe("gh_2824906");
     expect(opts.props).toMatchObject({ userId: "gh:2824906", token });
     expect(opts.props.scopes).toEqual(opts.scope);
+  });
+
+  it("allows a hosted DCR browser Origin when it matches the pending registered redirect", async () => {
+    const hostedRequest: AuthRequest = { ...AUTH_REQUEST, redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect" };
+    const { env, completeAuthorization } = makeEnv({ authRequest: hostedRequest });
+    stubExchange(() => Response.json({ fas_session: SESSION }));
+    const flow = await startFlow(env);
+    await callback(env, callbackUrl(flow), flow.cookie);
+    await env.OAUTH_KV.put(`client:${hostedRequest.clientId}`, JSON.stringify({ redirectUris: [hostedRequest.redirectUri] }));
+
+    const url = new URL("/callback", flow.callback).toString();
+    const request = new Request(url, {
+      method: "POST",
+      headers: {
+        Origin: "https://chatgpt.com",
+        Cookie: flow.cookie,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ nonce: flow.nonce, decision: "allow" }),
+    });
+    const res = await withOriginCheck((req) => AuthHandler.fetch(req, env))(request, env, {} as ExecutionContext);
+
+    expect(res.status).toBe(302);
+    const destination = new URL(res.headers.get("Location") ?? "");
+    expect(destination.origin + destination.pathname).toBe(hostedRequest.redirectUri);
+    expect(destination.searchParams.get("code")).toBe("provider-code");
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a callback with no flow cookie, before redeeming anything", async () => {
