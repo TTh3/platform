@@ -34,6 +34,7 @@ export async function deleteAccount(env: Env, userId: string): Promise<void> {
     db.prepare('DELETE FROM app_roles WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM documents WHERE owner_id = ?').bind(userId),
     db.prepare('DELETE FROM app_logs WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM proxy_receipt_gaps WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM push_schedules WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM app_votes WHERE user_id = ?').bind(userId),

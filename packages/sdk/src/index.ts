@@ -113,7 +113,7 @@ export {
 export type { NativeCursor, NativePoint, NativeStatus } from './native.js';
 export type { Photo } from './photos.js';
 export { PHOTO_LIMITS, Photos, preparePhoto } from './photos.js';
-export { ProxyNoGrantError } from './proxy.js';
+export { type ProxyDiagnostics, ProxyNoGrantError, ProxyRequestError } from './proxy.js';
 export type {
   PushIsSupported,
   PushReminder,

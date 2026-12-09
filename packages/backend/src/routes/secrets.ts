@@ -28,6 +28,16 @@ import {
 } from '../lib/proxy-allowlist.js';
 import { getOAuth2Token } from '../lib/proxy-oauth2.js';
 import { checkAndBump, d1UsageStore } from '../lib/proxy-rate-limit.js';
+import {
+  proxyDiagnosticHeaders,
+  proxyFailure,
+  proxyPrincipal,
+  proxyProvider,
+  proxyReceiptMiddleware,
+  proxyRefresh,
+  proxyStage,
+  proxyUpstream,
+} from '../lib/proxy-receipts.js';
 import { privateUrlReason } from '../lib/public-host.js';
 import { CONSOLE_AUD } from '../lib/session.js';
 import type { Env } from '../types.js';
@@ -378,9 +388,15 @@ const PROXY_FORWARD_SKIP_HEADERS = new Set([
   'x-real-ip',
   'true-client-ip',
   'forwarded',
+  'x-fas-request-id',
+  'x-fas-attempt-id',
+  'x-fas-receipt-state',
 ]);
 
 const PROXY_RESPONSE_SKIP_HEADERS = new Set([
+  'x-fas-request-id',
+  'x-fas-attempt-id',
+  'x-fas-receipt-state',
   // Set-Cookie from upstream is meaningless to the browser (different origin)
   // and risks leaking upstream session state. Drop it.
   'set-cookie',
@@ -395,14 +411,18 @@ const PROXY_RESPONSE_SKIP_HEADERS = new Set([
   'content-length',
 ]);
 
+secretsRoutes.use('/apps/:appId/proxy/*', proxyReceiptMiddleware);
 secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
   try {
     // Auth: a session delivered to THIS app (or a first-party one) — #495.
     // The app's owner pays the quota, not the caller.
     const appId = c.req.param('appId')!;
     const user = await requireAppUser(c, appId);
+    proxyPrincipal(c, user.id);
+    proxyStage(c, 'configuration');
     const kek = requireKek(c);
     const host = c.req.param('host')!;
+    proxyStage(c, 'path');
 
     // Reconstruct upstream URL: /v1/apps/:appId/proxy/<host>/<rest...>
     // A path that ends at the host (`…/proxy/<host>?q=1`) is the host root (#746).
@@ -435,6 +455,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     }
 
     // Look up rules for the app, then pick the best match.
+    proxyStage(c, 'allowlist');
     const ruleRows = await c.env.DB.prepare(
       `SELECT pattern, inject_kind, inject_name, secret_name, secret_name_2, token_url, methods, created_at
        FROM app_proxy_allowlist WHERE app_id = ?`,
@@ -448,6 +469,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
 
     // The app must declare every host it calls (#466): no rule, no request.
     if (!rule) {
+      proxyFailure(c, 'allowlist_missing');
       return c.json(
         {
           error: `no allowlist match for ${c.req.method} ${upstreamUrl}. The app owner must allow this host with \`fas proxy allow https://${host}/ --secret <NAME> --inject <how>\`, or \`fas proxy allow https://${host}/ --user-key\` for a user key-vault provider (see docs/proxy-and-keys.md).`,
@@ -466,12 +488,14 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     } | null = null;
 
     if (rule.injectKind === 'user_key') {
+      proxyStage(c, 'grant');
       // AI providers (OpenAI, Anthropic, etc.) where users store their own
       // keys on the platform.
       const provider = HOST_TO_PROVIDER[host.toLowerCase()];
       if (!provider) {
         return c.json({ error: `no key-vault provider for ${host}` }, 403);
       }
+      proxyProvider(c, provider);
 
       // Connected providers already carry explicit consent bound to this user
       // and app (#942); load that grant below. Pasted vault keys still need
@@ -484,6 +508,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
           .bind(appId)
           .first<{ owner_id: string | null }>();
         if (!owner || !isAppOwner(user, owner.owner_id)) {
+          proxyFailure(c, 'no_grant');
           return c.json(
             {
               error: 'no_grant',
@@ -496,7 +521,9 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
 
       // A connected provider forwards only the paths its contract allows (#942).
+      proxyStage(c, 'path');
       if (connectedProvider && !connectedProvider.allows(c.req.method, parsedUpstream.pathname)) {
+        proxyFailure(c, 'path_not_allowed');
         return c.json(
           {
             error: 'path_not_allowed',
@@ -506,15 +533,18 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
           403,
         );
       }
+      proxyStage(c, 'grant');
 
       // Rate-limit user-key proxy calls (1k/day per user, across all apps)
       const userId = (user as CurrentUser).id;
+      proxyStage(c, 'quota');
       const userUsage = await checkAndBump(d1UsageStore(c.env.DB), {
         appId: `userkey:${userId}`,
         dailyLimit: DAILY_USER_KEY_REQUESTS,
         nowMs: Date.now(),
       });
       if (!userUsage.allowed) {
+        proxyFailure(c, 'user_key_quota');
         return c.json(
           { error: `daily key usage limit reached (${DAILY_USER_KEY_REQUESTS} requests/day)` },
           429,
@@ -522,11 +552,13 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
 
       let userKey: string | null;
+      proxyStage(c, 'grant');
       if (connectedProvider) {
         // The OAuth grant for this user and app: refresh an expired access token first.
         const who = { userId, provider, appId };
         let tokens = await loadGrant(c.env.DB, kek, who);
         if (tokens && tokens.expiresAt - TOKEN_EXPIRY_SKEW_MS < Date.now()) {
+          proxyRefresh(c);
           try {
             tokens = await refreshGrant(c.env, kek, connectedProvider, who, tokens);
           } catch (err) {
@@ -540,6 +572,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
       if (!userKey) {
         if (connectedProvider) {
+          proxyFailure(c, 'not_connected');
           return c.json(
             {
               error: 'not_connected',
@@ -549,6 +582,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
             403,
           );
         }
+        proxyFailure(c, 'no_key');
         return c.json(
           {
             error: `no_key`,
@@ -569,7 +603,12 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
       forwardHeaders.set(...userKeyHeader(provider, plaintext));
       // The provider ties the grant to one app: set it here, over anything the app sent.
-      if (connected) forwardHeaders.set(APP_HEADER, appId);
+      if (connected) {
+        forwardHeaders.set(APP_HEADER, appId);
+        if (connected.provider.diagnosticHeaders)
+          for (const [key, value] of Object.entries(proxyDiagnosticHeaders(c)))
+            forwardHeaders.set(key, value);
+      }
       // A server-to-server call with the key injected here. A forwarded Origin
       // makes Anthropic treat it as a direct browser call and answer 401 (#911).
       forwardHeaders.delete('origin');
@@ -581,12 +620,15 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       injectedUrl = upstreamUrl;
       injectedHeaders = forwardHeaders;
     } else {
+      proxyProvider(c, 'app_secret');
+      proxyStage(c, 'quota');
       const perUser = await checkAndBump(d1UsageStore(c.env.DB), {
         appId: `proxyuser:${user.id}`,
         dailyLimit: DAILY_PROXY_REQUESTS_PER_USER,
         nowMs: Date.now(),
       });
       if (!perUser.allowed) {
+        proxyFailure(c, 'user_proxy_quota');
         return c.json(
           { error: `daily proxy limit reached (${DAILY_PROXY_REQUESTS_PER_USER} requests/day)` },
           429,
@@ -600,6 +642,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         nowMs: Date.now(),
       });
       if (!usage.allowed) {
+        proxyFailure(c, 'app_proxy_quota');
         return c.json(
           { error: `app daily quota exceeded (${DAILY_PROXY_REQUESTS} requests/day)` },
           429,
@@ -607,6 +650,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
 
       // Look up + decrypt the app secret.
+      proxyStage(c, 'secret');
       const secretRow = await c.env.DB.prepare(
         `SELECT key_ciphertext, dek_wrapped, iv FROM app_secrets
          WHERE app_id = ? AND name = ?`,
@@ -632,6 +676,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       }
 
       if (rule.injectKind === 'oauth2_cc') {
+        proxyRefresh(c);
         // OAuth2 client_credentials: plaintext is client_id, decrypt secret2 for client_secret
         const secret2Row = await c.env.DB.prepare(
           `SELECT key_ciphertext, dek_wrapped, iv FROM app_secrets
@@ -672,9 +717,11 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     // Body: cap at 100 KB. Pull into memory once so we can both measure
     // and forward without re-streaming a hostile body.
     let forwardBody: BodyInit | null = null;
+    proxyStage(c, 'request_size');
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const buf = await c.req.arrayBuffer();
       if (buf.byteLength > MAX_REQUEST_BODY_BYTES) {
+        proxyFailure(c, 'request_too_large');
         return c.json(
           { error: `request body too large (max ${MAX_REQUEST_BODY_BYTES} bytes)` },
           413,
@@ -693,9 +740,12 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         body: forwardBody,
         redirect: 'manual',
       });
+    proxyStage(c, 'upstream');
     let upstreamRes = await send();
+    proxyUpstream(c, upstreamRes.status);
     // An expired connected-provider token reads as 401: refresh once and retry (#942).
     if (connected && upstreamRes.status === 401) {
+      proxyRefresh(c);
       await upstreamRes.body?.cancel();
       try {
         const fresh = await refreshGrant(
@@ -709,13 +759,17 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       } catch (err) {
         return connectFailure(c, err, connected.who.provider);
       }
+      proxyStage(c, 'upstream');
       upstreamRes = await send();
+      proxyUpstream(c, upstreamRes.status);
     }
 
     // Cap response size by reading bytes ourselves; a streaming passthrough
     // would let a hostile upstream chew our CPU minutes.
     const respBuf = await upstreamRes.arrayBuffer();
     if (respBuf.byteLength > MAX_RESPONSE_BODY_BYTES) {
+      proxyStage(c, 'response_size');
+      proxyFailure(c, 'response_too_large');
       return c.json({ error: 'upstream response too large' }, 502);
     }
 
@@ -757,6 +811,15 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
 /** A connected-provider token failure, as a JSON error the app can act on. Never carries a token. */
 function connectFailure(c: Ctx, err: unknown, provider: string): Response {
   if (!(err instanceof ConnectError)) throw err;
+  const code = [
+    'grant_revoked',
+    'not_configured',
+    'temporarily_unavailable',
+    'invalid_client',
+  ].includes(err.code)
+    ? err.code
+    : 'refresh_failed';
+  proxyFailure(c, code);
   const status = err.status === 403 || err.status === 503 ? err.status : 502;
   return c.json({ error: err.code, provider }, status);
 }

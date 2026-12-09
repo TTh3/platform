@@ -110,3 +110,57 @@ Many useful APIs require no key at all. Prefer these first:
 | Markdown | react-markdown |
 | Forms | React Hook Form |
 | State | Zustand |
+## Diagnosing a connected proxy request
+
+Each proxy HTTP response includes `X-FAS-Request-Id`, an opaque server-issued UUID,
+and `X-FAS-Receipt-State`: `recorded`, `quota_limited`, `unavailable` or
+`unattributed`. These headers are browser-readable through CORS, including on
+denials. A request that never reaches the API has no server receipt.
+
+An app may send `X-FAS-Attempt-Id`, a UUID shared by one logical operation's POST,
+polls and explicit retries. Invalid attempt IDs are ignored. Each HTTP call still
+gets a different receipt. Neither ID is an authorization or idempotency key, and
+receipts add no task retries. The existing connected-provider OAuth refresh may
+retry one upstream 401; the single receipt lists those inner statuses and refresh
+attempt count separately. Existing request/response size and redirect rules remain.
+
+Authenticated, app-scoped requests to real apps retain a transport receipt in the
+existing owner-readable log store for seven days. The receipt contains the
+platform-known provider, method, route template, stage/status and elapsed time,
+not raw paths/queries, credentials, bodies, lyrics or provider error text. Server
+provenance is stored outside client JSON and cannot be forged through log ingestion.
+Transport completion establishes no AI validation, review or save result.
+
+Receipts share the existing 5,000 rows/account/day log quota. At the cap, requests
+still proceed and the owner read reports counted quota gaps. Storage failures are
+best effort and may be uncounted. Invalid/absent sessions receive a response ID
+without a durable user-attributed log. Missing history is unknown, possibly expired,
+rather than proof that no request happened. The daily cleanup removes expired rows;
+structured reads exclude expired payloads even before cleanup runs.
+
+Owner REST reads use `/v1/apps/:appId/logs?structured=1`, with optional
+`receipt_id`, `attempt_id`, `level`, `limit` and the preceding page's `cursor`.
+`logs` contains complete bounded JSON and explicit `client` versus `proxy`
+provenance. `page` includes `count`, `hasMore` and `nextCursor`; `coverage` describes
+retention and recording gaps. Pages use server row IDs, so new events do not move
+an older cursor. Oversized historical rows expose an explicit size/omission marker,
+never a partial JSON body. Client events remain client observations.
+
+The MCP `app_logs` tool accepts `structured: true`, `receipt_id`, `attempt_id` and
+`cursor` for the same complete structured read. The legacy text preview remains
+compatible. Continue while `hasMore` is true; a page is not the whole history.
+
+SDK `fas.proxy.fetch` still returns Responses for normal results, with these headers
+available through `response.headers`. `ProxyRequestError` and the existing
+`ProxyNoGrantError` retain optional `proxyReceiptId`, `attemptId`, `status` and
+`recordingState` when a response causes an exception. Offline errors have no
+invented receipt. Apps must preserve their own originating-account guards before
+logging delayed callbacks; the SDK logger binds ownership at enqueue time.
+
+Diagnostic headers are stripped from generic upstream requests and responses.
+Provider receipt forwarding requires explicit support in the registered provider
+contract after that provider's compatible deployment; adding a receipt does not
+widen provider paths, OAuth scopes or task JSON.
+The registry's `diagnosticHeaders` flag controls that adoption. When enabled, the
+proxy replaces caller receipt headers with its own request ID and forwards only
+the validated optional attempt UUID; receipt-state headers are never forwarded.

@@ -245,15 +245,27 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
           app_id: z.string().describe("App ID"),
           level: z.enum(["debug", "info", "warn", "error"]).optional().describe("Filter by log level"),
           limit: z.number().int().min(1).max(500).optional().describe("Max entries to return (default 50, max 500)"),
+          structured: z
+            .boolean()
+            .optional()
+            .describe("Return complete bounded JSON log data with provenance, retention, and cursor pagination"),
+          receipt_id: z.string().max(36).optional().describe("Exact server proxy receipt ID; implies structured output"),
+          attempt_id: z.string().max(36).optional().describe("App attempt UUID; implies structured output; client claims remain untrusted"),
+          cursor: z.string().max(15).optional().describe("Previous structured page nextCursor; implies structured output"),
         },
       },
-      async ({ app_id, level, limit }) => {
+      async ({ app_id, level, limit, structured, receipt_id, attempt_id, cursor }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
         if (!isRepoName(app_id)) return badAppId(app_id);
         const params = new URLSearchParams();
         if (level) params.set("level", level);
         params.set("limit", String(limit ?? 50));
+        const structuredRead = structured || receipt_id !== undefined || attempt_id !== undefined || cursor !== undefined;
+        if (structuredRead) params.set("structured", "1");
+        if (receipt_id !== undefined) params.set("receipt_id", receipt_id);
+        if (attempt_id !== undefined) params.set("attempt_id", attempt_id);
+        if (cursor !== undefined) params.set("cursor", cursor);
         const data = (await fasApi(this.env.API_BASE, `/v1/apps/${encodeURIComponent(app_id)}/logs?${params}`, token)) as {
           logs?: Array<{
             ts: number;
@@ -267,6 +279,15 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
           error?: string;
         };
         if (data.error) return toolError(`Could not read logs for ${app_id}: ${data.error}`);
+        // The backend budgets the JSON page. Duplicating it into text would
+        // double the wire size and can overflow a host's 64 KiB reply limit.
+        if (structuredRead)
+          return {
+            ...txt(
+              `Structured logs for ${app_id}: ${data.logs?.length ?? 0} entries. Complete data and continuation are in structuredContent.`,
+            ),
+            structuredContent: data,
+          };
         const logs = data.logs ?? [];
         if (logs.length === 0) return txt(`No logs found for ${app_id}.`);
         const lines = logs.map((l) => {

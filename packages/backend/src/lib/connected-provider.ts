@@ -17,6 +17,8 @@ export interface ConnectedProvider {
   /** The one redirect URI registered with the provider. */
   redirectUri: string;
   scope: string;
+  /** Enable only after this provider's receipt-header contract is deployed. */
+  diagnosticHeaders?: boolean;
   /** The proxy forwards only these (method + path); everything else is 403. */
   allows(method: string, pathname: string): boolean;
 }
@@ -33,6 +35,7 @@ export const CONNECTED_PROVIDERS: Record<string, ConnectedProvider> = {
     clientId: 'freeappstore-backend',
     redirectUri: 'https://api.freeappstore.online/v1/keys/proagentstore/callback',
     scope: 'web.extract',
+    diagnosticHeaders: false,
     allows: (method, pathname) =>
       (method === 'POST' && PAGS_TASKS.test(pathname)) ||
       (method === 'GET' && PAGS_TASK.test(pathname)),

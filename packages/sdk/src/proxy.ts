@@ -21,9 +21,35 @@ import type { Auth } from './auth.js';
  * Anthropic, …) for an app they do not own. Their key is spent only in their
  * own apps for now; per-app consent is tracked in platform#504.
  */
-export class ProxyNoGrantError extends Error {
-  constructor(readonly provider: string) {
-    super(`This app can't use your ${provider} key: only apps you own may use your keys for now.`);
+export interface ProxyDiagnostics {
+  proxyReceiptId?: string;
+  attemptId?: string;
+  recordingState?: string;
+  status?: number;
+}
+
+/** A receipt is correlation evidence, never an idempotency key or authorization. */
+export class ProxyRequestError extends Error {
+  readonly proxyReceiptId?: string;
+  readonly attemptId?: string;
+  readonly recordingState?: string;
+  readonly status?: number;
+  constructor(message: string, diagnostics: ProxyDiagnostics = {}) {
+    super(message);
+    this.name = 'ProxyRequestError';
+    Object.assign(this, diagnostics);
+  }
+}
+
+export class ProxyNoGrantError extends ProxyRequestError {
+  constructor(
+    readonly provider: string,
+    diagnostics: ProxyDiagnostics = {},
+  ) {
+    super(
+      `This app can't use your ${provider} key: only apps you own may use your keys for now.`,
+      diagnostics,
+    );
     this.name = 'ProxyNoGrantError';
   }
 }
@@ -41,24 +67,48 @@ export class ApiProxy {
    *   - a full "https://host/path?query" URL (we strip the scheme)
    */
   async fetch(target: string, init?: RequestInit): Promise<Response> {
+    const headers = new Headers(init?.headers);
+    const attempt = headers.get('X-FAS-Attempt-Id');
+    const diagnostics: ProxyDiagnostics =
+      attempt && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(attempt)
+        ? { attemptId: attempt.toLowerCase() }
+        : {};
     const token = this.auth.token;
     if (!token) {
-      throw new Error('proxy.fetch: not signed in. Call fas.auth.signIn() first.');
+      throw new ProxyRequestError(
+        'proxy.fetch: not signed in. Call fas.auth.signIn() first.',
+        diagnostics,
+      );
     }
     const url = `${this.apiBase}/v1/apps/${encodeURIComponent(this.appId)}/proxy/${normalizeTarget(target)}`;
-    const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${token}`);
-    const proxyResponse = await fetch(url, { ...init, headers });
+    let proxyResponse: Response;
+    try {
+      proxyResponse = await fetch(url, { ...init, headers });
+    } catch {
+      throw new ProxyRequestError('proxy.fetch: network request failed.', diagnostics);
+    }
+    const receipt = proxyResponse.headers.get('X-FAS-Request-Id');
+    if (receipt && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(receipt))
+      diagnostics.proxyReceiptId = receipt;
+    const recording = proxyResponse.headers.get('X-FAS-Receipt-State');
+    if (
+      recording &&
+      ['recorded', 'quota_limited', 'unavailable', 'unattributed'].includes(recording)
+    )
+      diagnostics.recordingState = recording;
+    diagnostics.status = proxyResponse.status;
     if (proxyResponse.status === 401) {
       this.auth.handleUnauthorized(token);
-      throw new Error('proxy.fetch: request was unauthorized.');
+      throw new ProxyRequestError('proxy.fetch: request was unauthorized.', diagnostics);
     }
     if (proxyResponse.status === 403) {
       const body = (await proxyResponse
         .clone()
         .json()
         .catch(() => null)) as { error?: unknown; provider?: unknown } | null;
-      if (body?.error === 'no_grant') throw new ProxyNoGrantError(String(body.provider ?? ''));
+      if (body?.error === 'no_grant')
+        throw new ProxyNoGrantError(String(body.provider ?? ''), diagnostics);
     }
     return proxyResponse;
   }

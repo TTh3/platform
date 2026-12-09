@@ -87,7 +87,9 @@ app.use(
       'X-Lease-Token',
       'X-Attestation',
       'X-Runner-Id',
+      'X-FAS-Attempt-Id',
     ],
+    exposeHeaders: ['X-FAS-Request-Id', 'X-FAS-Receipt-State'],
     maxAge: 600,
   }),
 );
@@ -215,6 +217,9 @@ export default {
             ),
           ),
         pruneUsage(env.DB, now),
+        env.DB.prepare('DELETE FROM proxy_receipt_gaps WHERE day < ?')
+          .bind(new Date(cutoff).toISOString().slice(0, 10))
+          .run(),
         // Expired magic-link tokens (replay prevention table).
         env.DB.prepare('DELETE FROM consumed_tokens WHERE expires_at < ?').bind(nowEpoch).run(),
         // Expired one-time auth codes. Redemption deletes them, so these are
