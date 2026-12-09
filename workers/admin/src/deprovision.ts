@@ -127,6 +127,7 @@ export const APP_DATA_TABLES = [
   "app_votes",
   "app_analytics",
   "app_logs",
+  "proxy_receipt_gaps", // 0073 (#961): transport recording-gap counters belong to this app.
   "auth_codes",
   "app_oauth_grants", // 0071 (#942): connected-provider tokens per user and app
   "oauth_connect_states", // 0071
