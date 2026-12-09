@@ -156,8 +156,15 @@ async function ready(url) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
       status = response.status;
-      await response.body?.cancel();
-      if (response.ok) return;
+      const data = await response.json().catch(() => null);
+      if (
+        response.ok &&
+        (new URL(url).pathname === '/health'
+          ? data?.ok === true
+          : data?.issuer === new URL(url).origin &&
+            data?.token_endpoint === `${new URL(url).origin}/token`)
+      )
+        return;
     } catch {
       status = 'unreachable';
     }
@@ -609,6 +616,8 @@ try {
   );
 } catch (error) {
   if (error.runtimeEvidence) report.functional = error.runtimeEvidence;
+  // Let asynchronous wrangler stdout flush the failed request's diagnostic.
+  await new Promise((resolve) => setTimeout(resolve, 150));
   report.localDiagnostics = localDiagnostics.map((get) => get());
   for (const diagnostic of report.localDiagnostics)
     console.error(`Canary ${diagnostic.component} diagnostics:\n${diagnostic.log}`);

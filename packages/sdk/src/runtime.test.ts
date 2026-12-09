@@ -216,6 +216,26 @@ describe('hosted runtime activation', () => {
     expect(TestSocket.all).toHaveLength(0);
   });
 
+  it('distinguishes a WebSocket constructor refusal from a socket transport error', async () => {
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor() {
+          throw new DOMException('private transport details', 'SecurityError');
+        }
+      },
+    );
+    const creationFailed = expose();
+    await flush();
+    expect(creationFailed.error?.code).toBe('socket_creation_failed');
+    vi.stubGlobal('WebSocket', TestSocket);
+    const transportFailed = expose();
+    await flush();
+    socket().onerror?.();
+    expect(transportFailed.error?.code).toBe('socket_connection_failed');
+    expect(transportFailed.error?.message).not.toContain('private');
+  });
+
   it('reports known server activation quota failures without accepting arbitrary error text', async () => {
     const rejected = expose();
     await flush();

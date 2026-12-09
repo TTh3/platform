@@ -256,6 +256,7 @@ export class RuntimeSession {
   }
 
   private async connect(): Promise<void> {
+    let phase: 'activation' | 'socket' = 'activation';
     try {
       const base = new URL(this.apiBase);
       if (
@@ -303,17 +304,26 @@ export class RuntimeSession {
       const url = new URL(path, base);
       url.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
       url.searchParams.set('ticket', data.ticket);
+      phase = 'socket';
       const socket = new WebSocket(url);
       this.socket = socket;
       socket.onmessage = (event) => void this.receive(event.data);
-      socket.onerror = () => this.finish('error', 'connection_failed');
+      socket.onerror = () => this.finish('error', 'socket_connection_failed');
       socket.onclose = (event) =>
         this.finish(
           'closed',
           SERVER_ERRORS.has(event?.reason) ? event.reason : 'disconnected_reactivate',
         );
-    } catch {
-      if (!this.closed) this.finish('error', 'connection_failed');
+    } catch (error) {
+      if (!this.closed)
+        this.finish(
+          'error',
+          error instanceof RuntimeError
+            ? error.code
+            : phase === 'socket'
+              ? 'socket_creation_failed'
+              : 'connection_failed',
+        );
     }
   }
 

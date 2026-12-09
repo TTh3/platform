@@ -24,6 +24,24 @@ const CALLBACK_ERRORS = new Set([
   'could not reach FreeAppStore to finish signing in — try connecting again in a moment',
   'invalid session',
 ]);
+const responseClass = (body) =>
+  body.trim() === '404 Not Found'
+    ? 'Hono404NotFound'
+    : /\b1042\b/.test(body)
+      ? 'Cloudflare1042'
+      : `unknown(${new TextEncoder().encode(body).length} bytes)`;
+
+async function propagationGet(url, init, label) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(url, init);
+    if (response.status !== 404) return response;
+    const body = await response.text();
+    if (attempt === 3) assert.fail(`${label} HTTP 404 ${responseClass(body)}`);
+    // A GET returning404 did not enter the OAuth callback handler. Never retry
+    // app operations, consumed OAuth codes, consent decisions or token exchanges.
+    await delay(2000 * (attempt + 1));
+  }
+}
 
 export async function sessionToken(key, aud, uid = 'gh:963') {
   const now = Math.floor(Date.now() / 1000);
@@ -69,7 +87,7 @@ async function oauth(api, mcp, secret, scope) {
     }
     assert(
       registration.ok,
-      `client registration HTTP ${registration.status}${/\b1042\b/.test(body) ? ' Cloudflare error 1042' : ''}`,
+      `client registration HTTP ${registration.status} ${responseClass(body)}`,
     );
     client = JSON.parse(body);
     break;
@@ -89,7 +107,11 @@ async function oauth(api, mcp, secret, scope) {
     state: 'runtime-validation',
     resource: `${mcp}/mcp`,
   });
-  const auth = await fetch(`${mcp}/authorize?${query}`, { redirect: 'manual' });
+  const auth = await propagationGet(
+    `${mcp}/authorize?${query}`,
+    { redirect: 'manual' },
+    'authorization',
+  );
   assert.equal(auth.status, 302, 'authorization redirects to sign-in');
   const cookie = auth.headers.get('set-cookie')?.split(';')[0];
   assert(cookie, 'flow cookie exists');
@@ -106,7 +128,11 @@ async function oauth(api, mcp, secret, scope) {
   assert(signedIn.ok, `canary identity HTTP ${signedIn.status}`);
   const delivery = await signedIn.json();
   assert.equal(delivery.ok, true);
-  const consent = await fetch(delivery.url, { headers: { Cookie: cookie }, redirect: 'manual' });
+  const consent = await propagationGet(
+    delivery.url,
+    { headers: { Cookie: cookie }, redirect: 'manual' },
+    'consent callback',
+  );
   const html = await consent.text();
   assert.equal(
     consent.status,
@@ -170,7 +196,13 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
   // content policy interfering with the SDK test. Only HTML/modules are mocked;
   // every /v1 request and WebSocket reaches the real Worker unchanged.
   const fixtureOrigin = remote ? 'https://e2e.freeappstore.online' : new URL(api).origin;
-  const report = { startedAt: new Date().toISOString(), phases: [], checks: [], browsers: [] };
+  const report = {
+    startedAt: new Date().toISOString(),
+    phases: [],
+    checks: [],
+    browsers: [],
+    browserNetwork: [],
+  };
   const client = new Client({ name: 'fas-runtime-canary', version: '1.0.0' });
   const readClient = new Client({ name: 'fas-runtime-read-canary', version: '1.0.0' });
   const writeClient = new Client({ name: 'fas-runtime-write-canary', version: '1.0.0' });
@@ -228,7 +260,28 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         hasTouch: true,
       });
       resources.push(context);
+      if (!remote && browserType.browserType().name() === 'chromium')
+        await context.grantPermissions(['local-network-access'], { origin: fixtureOrigin });
       const page = await context.newPage();
+      const network = (kind, value) => {
+        if (report.browserNetwork.length >= 20) return;
+        const detail = String(value)
+          .replace(/(?:https?|wss?):\/\/[^\s'"<>]+/gi, '[url]')
+          .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+          .replaceAll(token, '[redacted]')
+          .replace(/\b[A-Za-z0-9_-]{32,}\.[A-Za-z0-9_-]{20,}\b/g, '[redacted]')
+          .replace(/\s+/g, ' ')
+          .slice(0, 300);
+        report.browserNetwork.push({ kind, detail });
+      };
+      page.on('websocket', (socket) => {
+        report.browserNetwork.push({ kind: 'websocket_created' });
+        socket.on('socketerror', (error) => network('websocket_error', error));
+      });
+      page.on('console', (message) => {
+        if (message.type() === 'error') network('console_error', message.text());
+      });
+      page.on('pageerror', (error) => network('page_error', `${error.name}: ${error.message}`));
       page.on('requestfailed', (request) => {
         const reason = request.failure()?.errorText;
         const code = typeof reason === 'string' ? /^net::ERR_[A-Z_]+$/.exec(reason)?.[0] : null;
