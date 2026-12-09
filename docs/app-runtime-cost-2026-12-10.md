@@ -9,24 +9,29 @@ are UTC; this report was prepared on 2026-12-10 in Australia/Melbourne.
 
 | Evidence | Source | What it establishes |
 | --- | --- | --- |
+| [Ten-minute hosted recheck 48315119178](https://github.com/freeappstore-online/platform/actions/runs/48315119178) | `2de7c09beb1e093c5551ff7d7e928b0af7675b7f` | 16 behavior checks passed; resources retained for ten-minute ingestion wait; DO/KV cost evidence still missing |
 | [Hosted canary 48307359458](https://github.com/freeappstore-online/platform/actions/runs/48307359458) | Workload source `fcc3c40c7ce398b65d3bb374685bd5b13725be8a` | Reference MCP client, real OAuth/PKCE/consent/provider and app runtime, synthetic browser app, partial provider metrics |
 | [Collector run 48311534555](https://github.com/freeappstore-online/platform/actions/runs/48311534555) | Same workload; collector `f8ef15ab5bc96167c61f2e695e379b8ca71590cb` | A later query of the original resource IDs/windows; not another execution of the workload |
 | [Schema inspection 48307352856](https://github.com/freeappstore-online/platform/actions/runs/48307352856) | Provider schema inspection | Available fields/units only; not a workload measurement |
 | [Billing metadata collection 48315699808](https://github.com/freeappstore-online/platform/actions/runs/48315699808) | Collector `dbacf5760c329b9e5f650f0892dda052f43570ed` | Read-only subscription lookup failed; no account plan or billing period was verified |
+| Read-only account reconciliation, collected 2026-12-09 13:51:55.344 UTC | Collector `dbacf5760c329b9e5f650f0892dda052f43570ed`; account identity checked against FAS configuration | Existing read-only access resolved the plan/period lookup; no credential or account setting changed |
 
-The primary artifact is `runtime-evidence-48307359458/runtime-evidence.json`.
+The original artifact is `runtime-evidence-48307359458/runtime-evidence.json`.
 Its workload ran from **2026-12-09 13:01:22.863 to 13:03:02.193 UTC**. The first
 analytics snapshot was collected at 13:04:02.281 UTC; the later snapshot at
 13:24:32.593 UTC. Both report `analytics.complete: false` and
 `releaseReady: false`.
 
-These source revisions precede later implementation and authorization changes.
-Their results cannot certify the current source. Record a fresh exact SHA and
-its Actions results when replacing this report's provisional measurements.
+The original source predates later authorization changes. The ten-minute recheck
+uses `2de7c09b`, which includes the renewed effective-scope authorization boundary,
+but it does not certify later source changes. The expanded `8ed5bc02` validation,
+[run 48316589168](https://github.com/freeappstore-online/platform/actions/runs/48316589168),
+was cancelled and supplies no accepted final evidence. Record the exact source
+of further transport fixes and rerun their relevant expanded hosted gates.
 
 ## Functional observations
 
-The primary artifact records 16 successful checks with a reference MCP client,
+The original artifact records 16 successful checks with a reference MCP client,
 Chromium mobile emulation and WebKit mobile emulation. It includes live UI and
 local-persistence updates, account isolation, read-only and destructive scope
 boundaries, validation, explicit selection between two device sessions, Stop and
@@ -45,6 +50,37 @@ session. It exercises bounded deliberate reactivation, not an unbounded reconnec
 storm. Neither this run nor its mobile emulation verifies a physical iPhone,
 Dot/ChatGPT, Grok Bot, Muse, or adoption by an existing Pantry app. Slow consumer
 streams and sustained concurrent load still need separate cost evidence.
+
+### Ten-minute hosted recheck
+
+[Run 48315119178](https://github.com/freeappstore-online/platform/actions/runs/48315119178)
+completed successfully. Its workload ran **13:43:52.503–13:45:33.831 UTC on
+2026-12-09** and repeated all 16 checks in Chromium/WebKit emulation. The recorded
+phases were active commands 1.369 s, connected idle 65.001 s, slow mutation
+10.194 s and activation burst 3.646 s. Analytics were collected at
+**13:55:34.111 UTC**, after keeping the disposable resources available for
+approximately ten minutes. The run finished at 13:56:07.986 UTC.
+
+| Feature meter in this recheck | Observation |
+| --- | --- |
+| Worker requests / CPU | 116 requests / 379,369 microseconds (379.369 ms); provisional `__unknown__` script dimension under recorded-name filter |
+| D1 analytics rows read / written | 100 / 27, filtered to the canary database |
+| D1 query rows read / written | 106 / 34, a separately sampled overlapping dataset |
+| DO invocations, active duration and SQLite storage | No samples under the three recorded namespace IDs, including compact/UUID variants |
+| KV operations and stored bytes | No samples under the recorded canary namespace |
+| D1 stored bytes | No samples under the recorded database |
+
+The collector records **six missing-meter errors**, `analytics.complete: false`
+and `releaseReady: false`. The legacy KV-backed DO storage dataset is not an
+additional missing cost meter for these SQLite classes. Ten minutes improved
+neither DO nor KV attribution; it is no longer reasonable to describe a longer
+ingestion wait alone as sufficient evidence. Periodic records may still span
+phase boundaries. The idle window's Worker row reports two requests; it does not
+prove a zero-cost idle session. The four cleanup operations report success, but
+this artifact contains no separate namespace-removal proof.
+
+The hosted functional success therefore closes a behavior gate for `2de7c09b`,
+not the complete cost gate or later slow-consumer/source validation.
 
 ## Measurements and attribution limits
 
@@ -99,29 +135,66 @@ Official pricing checked on **2026-12-10**, in USD:
   operation and storage meters. OAuth traffic is part of this cost model.
 
 If the provisional Worker attribution is confirmed, applying only the paid
-Workers overage rates to the first snapshot would give the unrounded arithmetic
-`116 × $0.30 / 1,000,000 + 443.919 × $0.02 / 1,000,000 = $0.00004367838`.
+Workers overage rates to the ten-minute recheck would give the unrounded arithmetic
+`116 × $0.30 / 1,000,000 + 379.369 × $0.02 / 1,000,000 = $0.00004238738`.
 This excludes DO, KV, D1, storage, observability, setup/cleanup, subscription and
 billing rounding. It is **not a total feature estimate or an invoice** and is not
 a basis for activation while its attribution remains provisional.
 
-Shared-account snapshots include many other services. For example, the later
-collector's trailing 30-day Worker telemetry sums to approximately 15.322 million
-requests and 109.297 million CPU-ms. This is a rolling analytics window, not the
-actual subscription billing cycle or invoice. The account plan, billing-period
-usage and remaining paid/free entitlements were not reconciled here. Consequently
-**remaining shared billing headroom is unknown**; do not subtract these totals
-from published allowances or infer that the pilot will fit for free.
+Shared-account snapshots include many other services. The earlier trailing
+30-day snapshot is superseded for period comparisons by the read-only
+reconciliation collected at **2026-12-09 13:51:55.344 UTC**. Subscription metadata
+identifies **Workers Paid** (`workers_paid`), state `Paid`, monthly USD, with no
+custom-contract marker. Its current billing period is **2026-11-11 00:00:00 UTC
+through 2026-12-11 00:00:00 UTC**. The account identity was checked against FAS
+configuration. No credential names, values or other services' identifiers are
+included in this report. The [sanitized billing evidence](runtime-evidence/billing-2026-12-10.json)
+records the aggregate meters, plan/period, collector revision and raw-evidence
+hash without publishing resource identities or credentials.
 
-The [read-only billing metadata run 48315699808](https://github.com/freeappstore-online/platform/actions/runs/48315699808),
+The collector's `currentBillingPeriod` query uses that actual subscription
+window, rather than a rolling 30 days:
+
+| Shared-account meter | Observed current-period usage | Interpretation |
+| --- | ---: | --- |
+| Worker requests | 14,673,310 | Already above the published 10-million request allocation |
+| Worker CPU | 102,844,196.42 ms | Already above the published 30-million CPU-ms allocation |
+| DO invocation requests | 5,938,132 raw requests | Not a billable request total; request types and WebSocket billing ratio require reconciliation |
+| DO duration | 68,239.395452 GB-s | Observed below the published 400,000 GB-s allocation; not an invoice/headroom guarantee |
+| D1 rows read / written | 5,073,264,035 / 44,580,126 | D1 analytics dataset only; do not add the overlapping query dataset |
+| KV reads | 8,101,600 | Action-specific telemetry across namespaces |
+| KV writes / deletes / lists | 489,240 / 304,090 / 173,690 | Distinct operation meters, not one interchangeable request allowance |
+
+**Free Worker request/CPU headroom must not be assumed.** The observed paid-plan
+period already exceeds both published included allocations, so an estimate must
+budget additional Worker usage at the applicable marginal rates. Other meters
+remain sampled or incomplete; no total remaining billing headroom or exact
+incremental invoice is established. The billing reconciliation retains ten
+feature analytics errors; the separate ten-minute hosted recheck retains six.
+Neither collection establishes a total runtime cost estimate.
+
+Historically, the [Actions billing metadata run 48315699808](https://github.com/freeappstore-online/platform/actions/runs/48315699808),
 collected at **2026-12-09 13:44:56.448 UTC**, records the exact access blocker:
 Cloudflare `GET /subscriptions` returned **HTTP 403**, error **10000,
 "Authentication error"**. Its `subscriptionEvidence.status` is `unknown`, with
-no verified plan and `currentPeriod: null`. The current Actions credential cannot
-read this account's subscription/period metadata. The collector also retains
-nine analytics errors, so resolving billing metadata alone would not complete
-cost acceptance. This report does not request a permission change or treat a
-successful analytics query as proof of billing access.
+no verified plan and `currentPeriod: null`. That Actions credential cannot read
+this account's subscription/period metadata. **The later read-only reconciliation
+resolved this metadata blocker using existing access**, without changing
+credentials, permissions or billing settings. It did not resolve missing
+feature-meter evidence. A successful analytics query is not itself proof of
+billing access.
+
+## Verified operational gates
+
+| Gate | Evidence | What remains unproven |
+| --- | --- | --- |
+| Backend deployment | [48317308348](https://github.com/freeappstore-online/platform/actions/runs/48317308348), source `32644debe64373698b694e38361142411d5ed46a`, succeeded | Deployment is not production activation or complete cost acceptance |
+| Disabled budget monitor using real GitHub OIDC | [48317699926](https://github.com/freeappstore-online/platform/actions/runs/48317699926), source `f50abf75bf42d1e14a4367368301b5bbd05a44ce`, succeeded | Disabled branch correctly performs no DO usage read and creates no alert; it does not prove a live threshold notification |
+
+Threshold and deduplication behavior has unit coverage. Live non-disabled
+threshold routing and operator response are not demonstrated by the disabled
+monitor run. Production switches remain off. The operational monitor polls
+aggregate admission metadata; it does not poll app state or retain app content.
 
 ## Conditions for accepting a pilot
 
@@ -141,9 +214,10 @@ Before enabling it, attach updated evidence to #963 and amend this report:
 3. Attribute Workers, every involved DO namespace, OAuth KV, D1 and storage to
    those resources. Include idle baseline, in-flight wait, timeouts, stopped or
    suspended phone, concurrent sessions, burst, slow consumer and cleanup costs.
-4. Reconcile the account plan and actual billing period separately, then publish
-   a conservative monthly workload estimate, rounding and a numeric incremental
-   feature budget. If a required meter remains unknown, keep activation blocked.
+4. Use the verified paid plan and actual billing-period window above, refresh
+   its usage at acceptance time, then publish a conservative monthly workload
+   estimate, rounding and a numeric incremental feature budget. If a required
+   meter remains unknown, keep activation blocked.
 5. Verify the configured GitHub activation-budget monitor and operational issue
    destination, including threshold/deduplication and failure behavior. This
    polls aggregate usage rather than subscribing to console events. Record who
