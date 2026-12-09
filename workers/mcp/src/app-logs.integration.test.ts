@@ -1,10 +1,7 @@
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HttpError } from "../../../packages/backend/src/lib/auth.js";
 import { signSession } from "../../../packages/backend/src/lib/session.js";
 import { hasSqlite, sqliteD1 } from "../../../packages/backend/src/lib/sqlite-d1.testutil.js";
-import { logsRoutes } from "../../../packages/backend/src/routes/logs.js";
-import type { Env } from "../../../packages/backend/src/types.js";
 
 // Capture the callbacks actually registered by init(), rather than testing a
 // parallel formatter that the live tool might never call.
@@ -32,10 +29,15 @@ import { FasMcpAgent } from "./index.js";
 
 // Exercise the production log route, authorization and SQL, without importing
 // unrelated backend routes or requiring their packages to be built in MCP CI.
-const app = new Hono<{ Bindings: Env }>();
+// Resolve these runtime modules by URL so the isolated MCP TypeScript project
+// does not compile backend routes against that package's absent node_modules.
+const logRouteModule = new URL("../../../packages/backend/src/routes/logs.ts", import.meta.url).href;
+const authModule = new URL("../../../packages/backend/src/lib/auth.ts", import.meta.url).href;
+const [{ logsRoutes }, { HttpError }] = await Promise.all([import(logRouteModule), import(authModule)]);
+const app = new Hono<{ Bindings: { DB: D1Database; SESSION_SIGNING_KEY: string } }>();
 app.route("/v1", logsRoutes);
 app.onError((error, context) => {
-  if (error instanceof HttpError) return context.json({ error: error.message }, error.status as 401);
+  if (error instanceof HttpError) return context.json({ error: error.message }, (error as Error & { status: number }).status as 401);
   return context.json({ error: "Internal server error" }, 500);
 });
 
@@ -62,7 +64,7 @@ describe.skipIf(!hasSqlite)("registered app_logs through backend SQL read", () =
       "fetch",
       vi.fn(async (url, init) => {
         seen.push(String(url));
-        return app.request(String(url), init, { DB: d1, SESSION_SIGNING_KEY: signing } as Env);
+        return app.request(String(url), init, { DB: d1, SESSION_SIGNING_KEY: signing });
       }),
     );
     const agent = new FasMcpAgent({} as DurableObjectState, {} as never);
