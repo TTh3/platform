@@ -7,6 +7,14 @@ on:
         description: Run a disposable Cloudflare canary and collect cost evidence
         type: boolean
         default: false
+      analytics_only:
+        description: Inspect provider metric schema without deploying or building
+        type: boolean
+        default: false
+      measurement_run:
+        description: Prior runtime canary run to remeasure (requires analytics_only)
+        type: string
+        default: ''
   push:
     branches: [main]
     paths:
@@ -18,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: runtime-validation-${{ github.event.inputs.remote || 'false' }}
@@ -35,19 +44,38 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Install and build on runner
+        if: ${{ !inputs.analytics_only }}
         run: |
           pnpm install --frozen-lockfile
           pnpm -r --filter './packages/*' build
           pnpm --dir workers/mcp install --frozen-lockfile
           pnpm --dir packages/e2e exec playwright install --with-deps chromium webkit
       - name: Validate real MCP OAuth, browser SDK and relay
+        if: ${{ !inputs.analytics_only }}
         env:
           RUNTIME_REMOTE: ${{ inputs.remote && '1' || '0' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/runtime/validate.mjs
+      - name: Inspect Cloudflare analytics schema
+        if: inputs.analytics_only && inputs.measurement_run == ''
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/runtime/schema.mjs
+      - name: Remeasure prior canary without deployment
+        if: inputs.analytics_only && inputs.measurement_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEASUREMENT_RUN: ${{ inputs.measurement_run }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [[ "$MEASUREMENT_RUN" =~ ^[0-9]+$ ]] || exit 1
+          gh run download "$MEASUREMENT_RUN" --repo "$GITHUB_REPOSITORY" --name "runtime-evidence-$MEASUREMENT_RUN" --dir "$RUNNER_TEMP/runtime-prior"
+          node scripts/runtime/measure.mjs "$RUNNER_TEMP/runtime-prior/runtime-evidence.json"
       - name: Reap disposable Cloudflare resources even after failure
-        if: always() && inputs.remote
+        if: always() && inputs.remote && !inputs.analytics_only
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
