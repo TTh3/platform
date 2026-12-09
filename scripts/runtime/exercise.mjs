@@ -47,19 +47,33 @@ export async function sessionToken(key, aud, uid = 'gh:963') {
 // GitHub sign-in is replaced by the isolated canary identity provider.
 async function oauth(api, mcp, secret, scope) {
   const redirect = 'http://127.0.0.1:9876/callback';
-  const registration = await fetch(`${mcp}/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_name: 'FAS runtime validation',
-      redirect_uris: [redirect],
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-      token_endpoint_auth_method: 'none',
-    }),
-  });
-  assert(registration.ok, `client registration HTTP ${registration.status}`);
-  const client = await registration.json();
+  let client;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const registration = await fetch(`${mcp}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'FAS runtime validation',
+        redirect_uris: [redirect],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      }),
+    });
+    const body = await registration.text();
+    if (registration.status === 404 && attempt < 2) {
+      // Newly deployed workers.dev routes can propagate after discovery is up.
+      // Retry registration only: no app operation or OAuth code is replayed.
+      await delay(2000 * (attempt + 1));
+      continue;
+    }
+    assert(
+      registration.ok,
+      `client registration HTTP ${registration.status}${/\b1042\b/.test(body) ? ' Cloudflare error 1042' : ''}`,
+    );
+    client = JSON.parse(body);
+    break;
+  }
   const verifier =
     crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
   const challenge = Buffer.from(
@@ -152,9 +166,10 @@ window.runtimeSignOut=()=>{auth.user=null;auth.token=null;for(const listener of 
 </script></body></html>`;
 
 export async function exercise({ api, mcp, secret, key, remote = false }) {
-  // Match transport security in local workerd mode. Both origins are intercepted
-  // by Playwright; the real phone-to-relay HTTP/WebSocket traffic is not mocked.
-  const fixtureOrigin = remote ? 'https://e2e.freeappstore.online' : 'http://127.0.0.1:5199';
+  // Local mode uses the real API origin to avoid browser local-network/mixed-
+  // content policy interfering with the SDK test. Only HTML/modules are mocked;
+  // every /v1 request and WebSocket reaches the real Worker unchanged.
+  const fixtureOrigin = remote ? 'https://e2e.freeappstore.online' : new URL(api).origin;
   const report = { startedAt: new Date().toISOString(), phases: [], checks: [], browsers: [] };
   const client = new Client({ name: 'fas-runtime-canary', version: '1.0.0' });
   const readClient = new Client({ name: 'fas-runtime-read-canary', version: '1.0.0' });
@@ -214,8 +229,14 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       });
       resources.push(context);
       const page = await context.newPage();
+      page.on('requestfailed', (request) => {
+        const reason = request.failure()?.errorText;
+        const code = typeof reason === 'string' ? /^net::ERR_[A-Z_]+$/.exec(reason)?.[0] : null;
+        if (code) report.checks.push(`browser request failed: ${code}`);
+      });
       await page.route(`${fixtureOrigin}/**`, async (route) => {
         const path = new URL(route.request().url()).pathname;
+        if (path.startsWith('/v1/')) return route.continue();
         if (path.startsWith('/sdk/')) {
           const name = path.slice(5);
           assert(/^[a-z-]+\.js$/.test(name));

@@ -16,13 +16,18 @@ export { RuntimeRelay } from '../../packages/backend/src/do/runtime-relay.js';
 
 type CanaryEnv = Env & { BENCH_SECRET: string; MCP_ORIGIN: string; BENCH_LOCAL?: string };
 const APP_ORIGIN = 'https://e2e.freeappstore.online';
-const LOCAL_FIXTURE_ORIGIN = 'http://127.0.0.1:5199';
+function isLocalFixture(origin: string, requestUrl: string): boolean {
+  const request = new URL(requestUrl);
+  return (
+    request.protocol === 'http:' && request.hostname === '127.0.0.1' && origin === request.origin
+  );
+}
 const app = new Hono<{ Bindings: CanaryEnv }>();
 app.use(
   '*',
   cors({
     origin: (origin, c) =>
-      origin === APP_ORIGIN || (c.env.BENCH_LOCAL === '1' && origin === LOCAL_FIXTURE_ORIGIN)
+      origin === APP_ORIGIN || (c.env.BENCH_LOCAL === '1' && isLocalFixture(origin, c.req.url))
         ? origin
         : null,
     allowMethods: ['GET', 'POST', 'OPTIONS'],
@@ -76,7 +81,7 @@ export default {
     // the production backend. Remote canary runs do not enable BENCH_LOCAL.
     if (
       env.BENCH_LOCAL === '1' &&
-      request.headers.get('Origin') === LOCAL_FIXTURE_ORIGIN &&
+      isLocalFixture(request.headers.get('Origin') ?? '', request.url) &&
       request.headers.get('Upgrade')?.toLowerCase() === 'websocket' &&
       new URL(request.url).pathname === '/v1/apps/e2e/runtime'
     ) {
