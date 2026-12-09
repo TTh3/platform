@@ -106,6 +106,7 @@ enforcement. The desktop loopback bridge and `fas.live` retain their own limits.
 | Tool catalog | 16 tools, 8 KiB total metadata |
 | Arguments / result / frame | 8 KiB / 12 KiB / 16 KiB |
 | Tool response deadline | 10 seconds; MCP upstream request 12 seconds |
+| MCP response delivery | 64 KiB transient edge buffer; 15-second absolute bound |
 | Pending calls | 2/account; SDK also bounds unresolved handlers |
 | Call budget | 100/session; 30/account/minute |
 | Discovery and dispatch requests | 60/account/minute, with session request budget |
@@ -135,6 +136,14 @@ app state and handler errors never enter FAS durable storage or content logs. Th
 MCP library's default durable response event store is disabled; lost streams cannot
 be replayed. Daily admissions and bounded lifecycle quota checkpoints may write
 metadata; each tool message does not write a storage record.
+
+Runtime tool replies drain into a bounded transient edge buffer before reaching
+the external client. A slow reader therefore cannot keep the internal response
+writer or its heartbeat waiting. Runtime calls must be individual MCP requests,
+with request ids no larger than 128 UTF-8 bytes; batches containing runtime calls
+are rejected before dispatch. Response-limit failures report an unknown outcome
+without automatically retrying the operation. This bounds delivery behavior; it
+does not replace provider measurements of billed duration.
 
 `App runtime validation` runs a real OAuth/PKCE/consent and MCP reference-client
 exchange, backed by the actual runtime handlers and SDK. Its mobile browser fixture

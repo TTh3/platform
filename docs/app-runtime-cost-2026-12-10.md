@@ -196,6 +196,12 @@ threshold routing and operator response are not demonstrated by the disabled
 monitor run. Production switches remain off. The operational monitor polls
 aggregate admission metadata; it does not poll app state or retain app content.
 
+The schedule nominally adds 96 metadata observations per day, plus manual runs
+and retries. Each reaches the API Worker; enabled observations also make one
+admission-object status request and metadata read. Disabled observations skip
+that object entirely. Monitoring CPU, duration, metadata storage and provider
+rounding must be included in the estimate; no zero-cost assumption is made.
+
 ## Conditions for accepting a pilot
 
 Production stays at `RUNTIME_ENABLED=0` in both Workers. The existing configured

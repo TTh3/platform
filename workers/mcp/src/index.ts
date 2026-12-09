@@ -16,6 +16,7 @@ import { createAppProblems, preflightUpdate } from "./preflight.js";
 import { type RateLimiter, withRateLimit } from "./ratelimit.js";
 import { MAX_TOOL_INPUT_ELEMENTS, withBoundedBody } from "./request-limits.js";
 import { registerRuntimeTools } from "./runtime.js";
+import { withRuntimeResponseBuffer } from "./runtime-response.js";
 import { audit, hasScope, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
@@ -150,7 +151,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
   server = new McpServer(
     {
       name: "FreeAppStore",
-      version: "0.2.1",
+      version: "0.2.2",
     },
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
@@ -864,7 +865,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
 // wrong for a public MCP client (#876, #877). Path-specific documents stay.
 const oauthProvider = new OAuthProvider({
   apiRoute: "/mcp",
-  apiHandler: withSessionContext(FasMcpAgent.serve("/mcp")),
+  apiHandler: withSessionContext(withRuntimeResponseBuffer(FasMcpAgent.serve("/mcp"))),
   tokenExchangeCallback: restrictTokenScopes,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   defaultHandler: AuthHandler as any,

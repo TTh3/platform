@@ -1,6 +1,7 @@
 // Local-only harness. Never deployed; identities and credentials are fixed fakes.
 import { FasMcpAgent, type McpProps } from '../../src/index.js';
 import { withBoundedBody } from '../../src/request-limits.js';
+import { withRuntimeResponseBuffer } from '../../src/runtime-response.js';
 import { withSessionContext } from '../../src/session-context.js';
 
 export class RuntimeHarnessAgent extends FasMcpAgent {
@@ -19,7 +20,7 @@ export class RuntimeHarnessAgent extends FasMcpAgent {
     }) }] }));
   }
 }
-const route = withSessionContext(RuntimeHarnessAgent.serve('/mcp'));
+const route = withSessionContext(withRuntimeResponseBuffer(RuntimeHarnessAgent.serve('/mcp')));
 const baseline: McpProps = {
   userId: 'runtime-test', token: 'fixed-test-session-not-a-credential',
   authorizationId: 'fixed-test-authorization', clientId: 'fixed-test-client',

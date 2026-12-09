@@ -213,7 +213,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     browsers: [],
     browserNetwork: [],
     limitations: [
-      'Chromium CDP page freezing tests suspended JavaScript, not physical iOS background suspension.',
+      'Chromium DevTools debugger suspension tests paused JavaScript, not physical iOS background suspension.',
       'True slow-consumer streaming backpressure remains unverified: a bounded 12 KiB result can be buffered without blocking the server. No inference is made from simply leaving a fetch body unread.',
     ],
   };
@@ -482,8 +482,20 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       const before = await second.evaluate(() => window.runtimeSession().handlerCalls);
       const lifecycle = await second.context().newCDPSession(second);
       const started = Date.now();
+      let pauseTimer;
       try {
-        await lifecycle.send('Page.setWebLifecycleState', { state: 'frozen' });
+        await lifecycle.send('Debugger.enable');
+        const paused = new Promise((resolve, reject) => {
+          lifecycle.once('Debugger.paused', () => resolve());
+          pauseTimer = setTimeout(
+            () => reject(new Error('The canary page did not enter debugger suspension')),
+            5000,
+          );
+        });
+        // Page lifecycle freezing does not necessarily stop WebSocket callbacks.
+        // Confirm the JS engine is paused before sending the real relay call.
+        await Promise.all([paused, lifecycle.send('Debugger.pause')]);
+        clearTimeout(pauseTimer);
         const unavailable = await call(client, 'app_call', {
           ...secondTarget,
           tool: 'add_item',
@@ -497,7 +509,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         );
         assert(Date.now() - started <= 20000, 'suspended phone response wait is bounded');
         report.suspendedPhone = {
-          mechanism: 'Chromium CDP page freeze',
+          mechanism: 'Chromium DevTools debugger suspension',
           outcome: unknown ? 'unknown' : 'not_executed',
           waitMs: Date.now() - started,
         };
@@ -505,19 +517,21 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         // before thawing; a response timeout alone is not clock synchronization.
         await delay(1000);
       } finally {
-        await lifecycle.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {});
+        clearTimeout(pauseTimer);
+        await lifecycle.send('Debugger.resume').catch(() => {});
+        await lifecycle.send('Debugger.disable').catch(() => {});
         await lifecycle.detach();
       }
       await delay(250);
       assert.equal(
         await second.evaluate(() => window.runtimeSession().handlerCalls),
         before,
-        'expired frozen-page command never starts after thaw',
+        'expired suspended-page command never starts after execution resumes',
       );
       assert.equal(await second.locator('#items').textContent(), '[]');
     });
     check(
-      'a frozen phone fails within its response bound and executes no expired command after thaw',
+      'a debugger-suspended phone fails within its response bound and executes no expired command after resume',
     );
     await phase('transport_disconnect', async () => {
       const before = await second.evaluate(() => window.runtimeSession());

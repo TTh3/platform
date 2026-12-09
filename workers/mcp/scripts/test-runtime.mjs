@@ -104,6 +104,15 @@ try {
   assert.equal(oversized.status, 413);
   const beforeCold = await inspected(await direct(session));
   assert.equal(beforeCold.userId, 'runtime-test');
+  const buffered = await direct(session, '', 'POST', url, { jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'list_open_apps', arguments: {} } });
+  assert.equal(buffered.status, 200);
+  assert.equal(buffered.headers.get('cache-control'), 'no-store', 'runtime responses use the bounded edge buffer');
+  assert.equal(buffered.headers.get('mcp-session-id'), session, 'runtime buffering preserves the authorization-bound session');
+  assert(buffered.headers.get('content-type')?.includes('text/event-stream'), 'buffering preserves SSE protocol content type');
+  assert((await buffered.text()).includes('temporarily disabled'), 'the runtime feature remains disabled in this harness');
+  const batch = await direct(session, '', 'POST', url, [{ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'list_open_apps', arguments: {} } }]);
+  assert.equal(batch.status, 400, 'runtime batches are refused before actor dispatch');
+  await batch.body?.cancel();
   await rejectedContexts(session);
   assert.equal((await inspected(await direct(otherTransport.sessionId, 'other-account'))).userId, 'other-test-account');
   assert.equal((await inspected(await direct(session, 'refreshed'))).authorizationId, 'fixed-test-authorization');
