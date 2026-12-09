@@ -1,5 +1,6 @@
 /** Drain bounded runtime replies at the edge before handing them to an external
- * consumer. No stream, timer or app payload is retained after this operation.
+ * consumer. Adapter-owned timers and payload references have finite lifetimes;
+ * cancellation of upstream library work is best effort.
  */
 export const RUNTIME_REPLY_BYTES = 64 * 1024;
 export const RUNTIME_REPLY_DEADLINE_MS = 15_000;
@@ -59,7 +60,7 @@ function unknown(request: RuntimeRequest, response?: Response): Response {
         content: [
           {
             type: "text",
-            text: "The live app operation's outcome is unknown because its response could not be delivered within the response limits. It may already have completed. Inspect app state before deciding what to do; do not automatically retry a mutation.",
+            text: "The live app operation's outcome is unknown because its response could not be delivered within the response limits. It may already have completed or may still complete. Inspect app state before deciding what to do; do not automatically retry a mutation.",
           },
         ],
       },

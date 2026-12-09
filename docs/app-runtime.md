@@ -143,7 +143,8 @@ writer or its heartbeat waiting. Runtime calls must be individual MCP requests,
 with request ids no larger than 128 UTF-8 bytes; batches containing runtime calls
 are rejected before dispatch. Response-limit failures report an unknown outcome
 without automatically retrying the operation. This bounds delivery behavior; it
-does not replace provider measurements of billed duration.
+does not replace provider measurements of billed duration. Upstream cancellation
+is best effort: failed delivery cannot undo a mutation or prove all work stopped.
 
 `App runtime validation` runs a real OAuth/PKCE/consent and MCP reference-client
 exchange, backed by the actual runtime handlers and SDK. Its mobile browser fixture
