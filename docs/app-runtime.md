@@ -35,6 +35,18 @@ Call `fas.runtime.expose` in response to an explicit user action. Display connec
 status and a stop control. Explain that the connected assistant/provider receives
 tool results. This is encrypted transport, not end-to-end encryption.
 
+Also tell the user how to connect, next to the control: add FreeAppStore to their
+assistant once (`https://mcp.freeappstore.online/mcp`, allowing live app access),
+tap Connect, then ask the assistant to "list my open FreeAppStore apps". Link to
+the user guide, <https://freeappstore.online/connect-ai>, for per-assistant steps
+rather than repeating them. Name the control **Connect remote AI** under **AI
+access** so the guide's wording matches every app.
+
+Return a handler's instructive errors as an `{ error }` result: the relay passes a
+thrown error on only as `tool_failed` (or `unknown_outcome` for a mutation), so the
+assistant would not learn what to fix. Do the same when a result would pass the
+12 KiB limit.
+
 ```ts
 // The application's existing state/persistence functions.
 let session: ReturnType<typeof fas.runtime.expose> | undefined;

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Let an AI Assistant Use Your Open App | FreeAppStore</title>
+  <meta name="description" content="Connect Claude, ChatGPT or another assistant to FreeAppStore so it can read and change the app you have open, on your phone or computer, while you watch." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Let an AI Assistant Use Your Open App | FreeAppStore" />
+  <meta property="og:description" content="Connect Claude, ChatGPT or another assistant to FreeAppStore so it can read and change the app you have open, on your phone or computer, while you watch." />
+  <meta property="og:url" content="https://freeappstore.online/connect-ai" />
+  <meta property="og:image" content="https://freeappstore.online/og-image.png?v=2026-11-18" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="FreeAppStore: everyday apps, rebuilt for the web. Nothing to download, no ads, no trials, no subscriptions." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="canonical" href="https://freeappstore.online/connect-ai" />
+  <script type="application/ld+json">{
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": "https://freeappstore.online/connect-ai#page",
+    "url": "https://freeappstore.online/connect-ai",
+    "name": "Connect an AI assistant",
+    "description": "Connect Claude, ChatGPT or another assistant to FreeAppStore so it can read and change the app you have open, on your phone or computer, while you watch.",
+    "isPartOf": {
+      "@id": "https://freeappstore.online/#website"
+    },
+    "about": {
+      "@id": "https://freeappstore.online/#org"
+    }
+  }</script>
+  <link rel="icon" href="/favicon.svg?v=2026-11-18" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2026-11-18" />
+  {{SETTINGS_BOOTSTRAP}}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{STYLE_CSS_URL}}" />
+</head>
+<body>
+
+  {{HEADER}}
+
+
+  <main class="container">
+    <div class="page-header">
+      <h1>Connect an AI assistant to an open app</h1>
+      <p>Ask Claude, ChatGPT or another assistant to read and change an app you have open, and watch it happen.</p>
+    </div>
+    <div class="page-content">
+      <p>Some FreeAppStore apps let an AI assistant use them while they are open, on your phone or a computer. For example: "log a flat white and a chicken salad for lunch" in Calories, or "add a budget to Sheet 5" in Spreadsheet. The assistant works on the app's data on your device, and the change shows up in the app straight away. Apps that support this have <strong>Connect remote AI</strong> under <strong>AI access</strong>.</p>
+      <p>Jump to: <a href="#once">Once: add FreeAppStore to your assistant</a> · <a href="#each">Each time: connect the app</a> · <a href="#ask">What to ask</a> · <a href="#limits">Limits and privacy</a></p>
+
+      <h2 id="once">1. Once: add FreeAppStore to your assistant</h2>
+      <p>The address is <code>https://mcp.freeappstore.online/mcp</code>.</p>
+      <ul>
+        <li><strong>Claude (claude.ai and the Claude apps):</strong> Settings, Connectors, <strong>Add custom connector</strong>. Name it FreeAppStore and paste the address.</li>
+        <li><strong>ChatGPT:</strong> Settings, Apps &amp; Connectors, Advanced settings: turn on <strong>Developer mode</strong> (without it ChatGPT only offers tools that read). Then <strong>Create</strong>, name it FreeAppStore and paste the address.</li>
+        <li><strong>Claude Code:</strong> run <code>claude mcp add --transport http freeappstore https://mcp.freeappstore.online/mcp</code>, then <code>/mcp</code> to sign in.</li>
+        <li><strong>Other assistants:</strong> add a remote MCP server (HTTP) with the address above. It signs in with OAuth.</li>
+      </ul>
+      <p>When you connect, you sign in with your FreeAppStore account and see a page asking what the assistant may do. Check it lists <strong>"Discover your activated phone/browser app sessions"</strong> and, to make changes, <strong>"Change data in your activated phone/browser app sessions"</strong>, then click <strong>Allow</strong>. If those lines are missing, the assistant did not ask for live app access: remove the connector and add it again.</p>
+
+      <h2 id="each">2. Each time: connect the app</h2>
+      <ol>
+        <li>Open the app and sign in with the same FreeAppStore account.</li>
+        <li>Go to <strong>AI access</strong> (in the app's settings or top bar), turn on <strong>Allow AI access</strong> and tap <strong>Connect remote AI</strong>.</li>
+        <li>Wait for <strong>Connected</strong>. Keep the app open while the assistant works.</li>
+      </ol>
+
+      <h2 id="ask">3. What to ask</h2>
+      <p>Start with <em>"List my open FreeAppStore apps"</em>, then ask for what you want in plain words. The assistant sees only the tools the app offers, for example reading your food log or writing cells.</p>
+
+      <h2 id="limits">Limits and privacy</h2>
+      <ul>
+        <li><strong>You start it, every time.</strong> Nothing connects until you tap Connect remote AI. Tap <strong>Stop</strong>, close the app or sign out to end it. It also ends after two minutes without use; tap <strong>Connect again</strong>.</li>
+        <li><strong>What the assistant reads goes to its provider</strong> (for example Anthropic or OpenAI). FreeAppStore passes it through and does not store it.</li>
+        <li><strong>Only your own sessions.</strong> An assistant signed in as you sees only apps you opened and connected, never anyone else's.</li>
+        <li><strong>It is a pilot.</strong> The number of connections per day is limited. If the app says the limit is reached, try again after 00:00 UTC.</li>
+        <li>On a computer you can also use the <a href="/download">FreeAppStore desktop app</a>, which connects local assistants such as Claude Code without the internet relay.</li>
+      </ul>
+
+      <p><a href="/your-data">Your app data</a> · <a href="/privacy">Privacy</a> · <a href="/faq">FAQ</a></p>
+    </div>
+  </main>
+  {{FOOTER}}
+
+  <script src="/auth.js?v={{VER_AUTH_JS}}" integrity="{{SRI_AUTH_JS}}"></script>
+</body>
+</html>
