@@ -199,7 +199,9 @@ app.get("/callback", async (c) => {
       "Content-Security-Policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
+      // no-referrer would make the browser send `Origin: null` on the form POST,
+      // which the origin check refuses; same-origin still hides it cross-site.
+      "Referrer-Policy": "same-origin",
     },
   });
 });
