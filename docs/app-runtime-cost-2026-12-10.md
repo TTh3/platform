@@ -5,10 +5,58 @@ records partial evidence for #963. It does not approve a rollout, establish a
 total operating cost, or claim that the feature is free. Dates in the evidence
 are UTC; this report was prepared on 2026-12-10 in Australia/Melbourne.
 
+## Latest verified behavior and delivery
+
+The final expanded [hosted validation 48320883089](https://github.com/freeappstore-online/platform/actions/runs/48320883089)
+**succeeded** on source `dccbbf593a8f3b31d321088ef9b26ff2742a6cbc`. Its real
+Cloudflare/reference-MCP/browser workload ran **2026-12-09
+14:17:48.813–14:19:52.094 UTC**, with all **20 behavior checks passing**. The
+workflow finished at 14:31:12.508 UTC. Its
+`runtime-evidence-48320883089/runtime-evidence.json` artifact records the exact
+source, checks, phases and collection status.
+
+| Final scenario | Verified result |
+| --- | --- |
+| Foreground Chromium/WebKit app operations | Current local reads, immediate UI/persistence updates, permissions, account isolation and exact device targeting passed |
+| Concurrent device calls | Two calls share the account cap; a third invokes no handler |
+| Debugger-suspended phone | The dispatched operation returned an unknown outcome after 10.147 s; resuming JavaScript executed no expired command |
+| Transport loss and reactivation | Access closed; no background reconnect, queued command, replay or redirection to the new session ID occurred |
+| Connected idle | 64.999 s without app commands, then a successful current-state read; this is behavior evidence, not proof of zero idle billing |
+| Delayed mutation acknowledgement | Unknown outcome without automatic replay; Stop and sign-out prevent later dispatch |
+| Global activation budget | Eight admissions succeeded; overflow was rejected without an app handler or offline queue |
+| Cleanup | The artifact reports four successful resource removals; a separate independent cleanup check also succeeded |
+
+Debugger suspension pauses browser JavaScript; it is not physical iOS background
+suspension. The reference MCP client is not Dot/ChatGPT, Grok Bot or Muse. Actual
+consumer-client use, a physical phone, and adoption by an existing Pantry app
+remain unverified. True external slow-consumer streaming backpressure is also
+unverified: an unread fetch body can fit a bounded result in transport buffers
+and cannot establish that behavior by itself.
+
+The [MCP deployment 48319501568](https://github.com/freeappstore-online/platform/actions/runs/48319501568)
+succeeded for `89026d0127c389f8e53d5f4cf244a6388bc1bbdf`, which contains the bounded
+response-buffer implementation used by the expanded workload. Deployment and
+hosted behavior are complete for those revisions; **production activation is
+still withheld**. A read-only live backend probe continues to return HTTP 503
+with `runtime_disabled`.
+
+Analytics collected at **14:29:52.313 UTC** still set `complete`,
+`billingTotalsComplete` and `idleDurationEvidenceComplete` to false. The remaining
+total-meter gaps are **DO SQLite storage, KV operations and KV storage**. A
+read-only application of the stricter attribution assessor from `60facc28` to
+this existing artifact confirms all three recorded DO namespaces in invocation
+and periodic totals. Worker attribution remains incomplete because its script
+dimension is `__unknown__`. The connected-idle window contains a periodic
+observation, but its required active-duration control has none; the idle cost
+comparison is therefore still incomplete. These are remaining cost blockers,
+not failed behavior tests. No complete monetary budget or rollout approval is
+inferred from the successful workflow.
+
 ## Evidence and source identity
 
 | Evidence | Source | What it establishes |
 | --- | --- | --- |
+| [Final expanded hosted validation 48320883089](https://github.com/freeappstore-online/platform/actions/runs/48320883089) | `dccbbf593a8f3b31d321088ef9b26ff2742a6cbc` | 20 behavior checks and cleanup passed; total billing and idle/control evidence still incomplete |
 | [Ten-minute hosted recheck 48315119178](https://github.com/freeappstore-online/platform/actions/runs/48315119178) | `2de7c09beb1e093c5551ff7d7e928b0af7675b7f` | 16 behavior checks passed; resources retained for ten-minute ingestion wait; DO/KV cost evidence still missing |
 | Late read-only recollection of run 48315119178, 2026-12-09 14:07:32.893 UTC | Same workload; collector `dbacf5760c329b9e5f650f0892dda052f43570ed` | Some DO and D1 storage measurements arrived after cleanup; four billing meters and exact idle duration remain unknown |
 | [Hosted canary 48307359458](https://github.com/freeappstore-online/platform/actions/runs/48307359458) | Workload source `fcc3c40c7ce398b65d3bb374685bd5b13725be8a` | Reference MCP client, real OAuth/PKCE/consent/provider and app runtime, synthetic browser app, partial provider metrics |
@@ -27,8 +75,9 @@ The original source predates later authorization changes. The ten-minute recheck
 uses `2de7c09b`, which includes the renewed effective-scope authorization boundary,
 but it does not certify later source changes. The expanded `8ed5bc02` validation,
 [run 48316589168](https://github.com/freeappstore-online/platform/actions/runs/48316589168),
-was cancelled and supplies no accepted final evidence. Record the exact source
-of further transport fixes and rerun their relevant expanded hosted gates.
+was cancelled and supplies no accepted final evidence. It is superseded for
+behavior by the successful `dccbbf59` expanded run above. The historical raw
+measurements below remain explicitly tied to their earlier sources.
 
 ## Functional observations
 
@@ -230,7 +279,9 @@ budget additional Worker usage at the applicable marginal rates. Other meters
 remain sampled or incomplete; no total remaining billing headroom or exact
 incremental invoice is established. The billing reconciliation retains ten
 feature analytics errors; the ten-minute hosted recheck retains six and its
-late recollection retains four. None establishes a total runtime cost estimate.
+late recollection retains four. The final expanded run retains three total-meter
+errors, incomplete Worker attribution and missing active-duration control.
+None establishes a total runtime cost estimate.
 
 Historically, the [Actions billing metadata run 48315699808](https://github.com/freeappstore-online/platform/actions/runs/48315699808),
 collected at **2026-12-09 13:44:56.448 UTC**, records the exact access blocker:
@@ -247,6 +298,8 @@ billing access.
 
 | Gate | Evidence | What remains unproven |
 | --- | --- | --- |
+| Expanded hosted behavior | [48320883089](https://github.com/freeappstore-online/platform/actions/runs/48320883089), source `dccbbf59`, succeeded with 20 checks | Consumer UIs, physical iOS suspension, true external slow-consumer backpressure and complete operating cost |
+| MCP deployment with bounded response handling | [48319501568](https://github.com/freeappstore-online/platform/actions/runs/48319501568), source `89026d01`, succeeded | Production remains disabled; deployment is not rollout approval |
 | Backend deployment | [48317308348](https://github.com/freeappstore-online/platform/actions/runs/48317308348), source `32644debe64373698b694e38361142411d5ed46a`, succeeded | Deployment is not production activation or complete cost acceptance |
 | Disabled budget monitor using real GitHub OIDC | [48317699926](https://github.com/freeappstore-online/platform/actions/runs/48317699926), source `f50abf75bf42d1e14a4367368301b5bbd05a44ce`, succeeded | Disabled branch correctly performs no DO usage read and creates no alert; it does not prove a live threshold notification |
 
