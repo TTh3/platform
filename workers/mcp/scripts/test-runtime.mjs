@@ -65,6 +65,13 @@ async function rejectedContexts(session) {
       assert.equal(response.status, 403, `${method} rejects mismatched authorization context`);
       await response.body?.cancel();
     }
+  for (const context of ['legacy-token', 'invalid-version'])
+    for (const method of ['POST', 'GET', 'DELETE'])
+      for (const candidate of [undefined, session]) {
+        const response = await direct(candidate, context, method);
+        assert.equal(response.status, 401, `${method} requires renewed effective-scope authorization`);
+        await response.body?.cancel();
+      }
 }
 try {
   launch();
@@ -122,8 +129,11 @@ try {
   assert.equal(afterCold.userId, 'runtime-test');
   assert.notEqual(afterCold.coldStartId, beforeCold.coldStartId, 'worker restart verifies a cold Durable Object activation');
   const ended = await direct(session, '', 'DELETE');
-  assert.equal(ended.status, 200, 'matching authorization can terminate its session');
+  assert(ended.ok, 'matching authorization can terminate its session');
   await ended.body?.cancel();
+  const resumed = await direct(session, '', 'GET');
+  assert.equal(resumed.status, 404, 'a terminated transport session cannot resume');
+  await resumed.body?.cancel();
   console.log('Real Worker MCP initialize, tool discovery, guide call, element limit and body limit passed.');
   console.log('Real Worker transport authorization isolation passed for warm and cold sessions, request methods and alternate addresses.');
 } finally {

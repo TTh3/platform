@@ -9,6 +9,7 @@ const props: SessionAuthorization = {
   authorizationId: "test-authorization-a",
   clientId: "test-client-a",
   readOnly: false,
+  tokenScopeVersion: 1,
 };
 const ctx = (context: SessionAuthorization = props) => ({ props: context }) as unknown as ExecutionContext;
 const incoming = (method = "POST", session?: string, url = "https://mcp.test/mcp") =>
@@ -26,6 +27,24 @@ function harness() {
 }
 
 describe("MCP authorization-bound transport sessions", () => {
+  it.each(["POST", "GET", "DELETE"])("rejects legacy or invalid effective-scope versions before %s dispatch", async (method) => {
+    const { handler, calls } = harness();
+    const session = (await handler.fetch(incoming(), {}, ctx())).headers.get("mcp-session-id")!;
+    for (const version of [undefined, null, 0, 2, "1", Number.NaN]) {
+      const legacy = { ...props, tokenScopeVersion: version } as SessionAuthorization;
+      for (const id of [undefined, session]) {
+        const response = await handler.fetch(incoming(method, id), {}, ctx(legacy));
+        expect(response.status).toBe(401);
+        expect(response.headers.get("WWW-Authenticate")).toBe(
+          'Bearer error="invalid_token", resource_metadata="https://mcp.test/.well-known/oauth-protected-resource/mcp"',
+        );
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.text()).toContain("Refresh or reconnect");
+      }
+    }
+    expect(calls).toHaveLength(1);
+  });
+
   it("wraps every outgoing session header and unwraps only for the same verified context", async () => {
     const { handler, calls } = harness();
     const initialized = await handler.fetch(incoming(), {}, ctx());
@@ -60,6 +79,7 @@ describe("MCP authorization-bound transport sessions", () => {
     for (const other of others) {
       const denied = await handler.fetch(incoming(method, session), {}, ctx(other));
       expect(denied.status).toBe(403);
+      expect(denied.headers.has("WWW-Authenticate")).toBe(false);
       expect(await denied.text()).not.toContain(props.token);
     }
     expect(calls).toHaveLength(1);

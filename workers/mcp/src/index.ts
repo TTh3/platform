@@ -16,7 +16,7 @@ import { createAppProblems, preflightUpdate } from "./preflight.js";
 import { type RateLimiter, withRateLimit } from "./ratelimit.js";
 import { MAX_TOOL_INPUT_ELEMENTS, withBoundedBody } from "./request-limits.js";
 import { registerRuntimeTools } from "./runtime.js";
-import { audit, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
+import { audit, hasScope, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
 import { withSessionContext } from "./session-context.js";
@@ -111,6 +111,7 @@ export interface McpProps extends Record<string, unknown> {
   readOnly?: boolean;
   authorizationId?: string;
   clientId?: string;
+  tokenScopeVersion?: number;
   /** MCP scopes granted by the OAuth token (null/undefined → read, write, runtime). */
   scopes?: string[] | null;
 }
@@ -208,6 +209,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       async () => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "list_apps");
+        if (denied) return denied;
         const data = (await fasApi(this.env.API_BASE, "/v1/apps/mine", token)) as {
           apps?: Array<{ id: string; store: string; category: string; oneliner: string; appUrl: string; repoUrl: string }>;
           error?: string;
@@ -306,6 +309,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       async ({ app_id, level, limit, structured, receipt_id, attempt_id, cursor }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "app_logs");
+        if (denied) return denied;
         if (!isRepoName(app_id)) return badAppId(app_id);
         const params = new URLSearchParams();
         if (level) params.set("level", level);
@@ -680,13 +685,19 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Check a VibeCode build",
         description:
-          "Check a VibeCode agent build session (started with agent_build): active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready.",
+          "Check a VibeCode agent build session (started with agent_build): active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready. Requires read or runtime permission; session ownership is still enforced.",
         annotations: READ,
         inputSchema: { session_id: z.string().describe("The session_id returned by agent_build") },
       },
       async ({ session_id }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        // Running a build includes following its result, but not reading the
+        // separate conversation-history capability exposed by agent_activity.
+        if (!hasScope(this.safety(), "runtime")) {
+          const denied = await requirePermission(this.safety(), "read", "agent_status");
+          if (denied) return denied;
+        }
         // Only let callers read sessions in their own namespace.
         if (!(await ownsSession(this.props.userId, session_id)))
           return txt(
@@ -712,7 +723,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Read a VibeCode session",
         description:
-          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Scoped to sessions you own — the backend rejects others. Get a session_id from agent_build, or from the Console URL /create/<id>.",
+          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Requires read permission and a session you own. Get a session_id from agent_build, or from the Console URL /create/<id>.",
         annotations: READ,
         inputSchema: {
           session_id: z.string().describe("Session id — from agent_build, or the Console /create/<id> URL"),
@@ -722,6 +733,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       async ({ session_id, limit }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "agent_activity");
+        if (denied) return denied;
         if (!(await ownsSession(this.props.userId, session_id)))
           return txt(
             "That session isn't one of yours — agent sessions are scoped to your account. Use the session_id returned by agent_build.",

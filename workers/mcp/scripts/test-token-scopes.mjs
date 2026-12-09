@@ -19,10 +19,10 @@ let exited = false;
 worker.once('exit', () => { exited = true; });
 const broad = 'read write runtime app_read app_write app_destructive';
 
-async function exchange(body) {
-  return fetch(`${origin}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+async function exchange(body, previous = false) {
+  return fetch(`${origin}/${previous ? 'previous-token' : 'token'}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
 }
-async function authorize(codeScope, legacy = false) {
+async function authorize(codeScope, legacy = false, previous = false) {
   const redirect = `${origin}/client-callback`;
   const registered = await fetch(`${origin}/register`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -36,7 +36,7 @@ async function authorize(codeScope, legacy = false) {
   const authorized = await fetch(`${origin}/authorize?${query}`, { redirect: 'manual' });
   assert.equal(authorized.status, 302);
   const code = new URL(authorized.headers.get('location')).searchParams.get('code');
-  const result = await exchange({ grant_type: 'authorization_code', client_id: client.client_id, redirect_uri: redirect, code_verifier: verifier, code, ...(codeScope === undefined ? {} : { scope: codeScope }) });
+  const result = await exchange({ grant_type: 'authorization_code', client_id: client.client_id, redirect_uri: redirect, code_verifier: verifier, code, ...(codeScope === undefined ? {} : { scope: codeScope }) }, previous);
   assert(result.ok, `authorization code exchange HTTP ${result.status}`);
   return { client: client.client_id, ...(await result.json()) };
 }
@@ -67,6 +67,7 @@ try {
   const initial = await authorize();
   const full = await props(initial.access_token);
   assert.equal(full.canWrite, true);
+  assert.equal(full.tokenScopeVersion, 1);
   assert(full.appPermissions.includes('app_write'));
   const narrowedCode = await authorize('read app_read');
   const codeProps = await props(narrowedCode.access_token);
@@ -81,6 +82,23 @@ try {
   assert.equal(refreshedProps.authorizationId, full.authorizationId);
   assert.equal(refreshedProps.clientId, full.clientId);
   await denied(refreshed.access_token);
+
+  // An old downscoped token still carries its original broad consent props.
+  // It must be refused before any resource handler, then recover through the
+  // fixed refresh callback rather than initializing a new broad actor session.
+  const previous = await authorize('read app_read', false, true);
+  for (const path of ['props', 'write', 'app-write']) {
+    const refused = await fetch(`${origin}/api/${path}`, { headers: { Authorization: `Bearer ${previous.access_token}` } });
+    assert.equal(refused.status, 401, 'pre-patch unmarked tokens must refresh before any protected handler');
+    await refused.body?.cancel();
+  }
+  const repaired = await exchange({ grant_type: 'refresh_token', client_id: previous.client, refresh_token: previous.refresh_token, scope: 'read app_read' });
+  assert(repaired.ok);
+  const repairedToken = (await repaired.json()).access_token;
+  const repairedProps = await props(repairedToken);
+  assert.equal(repairedProps.tokenScopeVersion, 1);
+  assert.deepEqual(repairedProps.scopes, ['read', 'app_read']);
+  await denied(repairedToken);
 
   const noScopes = await exchange({ grant_type: 'refresh_token', client_id: initial.client, refresh_token: refreshed.refresh_token, scope: 'not-granted' });
   assert(noScopes.ok);

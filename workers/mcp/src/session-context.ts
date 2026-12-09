@@ -1,6 +1,8 @@
 /** Stateless binding between an MCP transport session and its verified OAuth
  * authorization context. Only Streamable HTTP is served at this endpoint.
  */
+import { hasCurrentTokenScopeVersion } from "./token-scope-version.js";
+
 export interface SessionAuthorization {
   userId?: string;
   token?: string;
@@ -8,6 +10,7 @@ export interface SessionAuthorization {
   readOnly?: boolean;
   authorizationId?: string;
   clientId?: string;
+  tokenScopeVersion?: number;
 }
 
 type AuthorizedExecutionContext = ExecutionContext & { props?: SessionAuthorization };
@@ -55,6 +58,7 @@ async function contextKey(props?: SessionAuthorization): Promise<CryptoKey | nul
     props.token,
     props.authorizationId ?? null,
     props.clientId ?? null,
+    props.tokenScopeVersion,
     props.readOnly === true,
     scopes,
   ]);
@@ -64,6 +68,13 @@ async function contextKey(props?: SessionAuthorization): Promise<CryptoKey | nul
 
 const denied = (message: string, status = 403) =>
   Response.json({ jsonrpc: "2.0", id: null, error: { code: -32003, message } }, { status, headers: { "Cache-Control": "no-store" } });
+
+function unauthorized(request: Request, message: string): Response {
+  const response = denied(message, 401);
+  const metadata = `${new URL(request.url).origin}/.well-known/oauth-protected-resource/mcp`;
+  response.headers.set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="${metadata}"`);
+  return response;
+}
 
 /** Protect session headers before the handler can route to a Durable Object.
  * The envelope contains only an opaque session id and a MAC; no credentials,
@@ -77,8 +88,14 @@ export function withSessionContext<E>(inner: Handler<E>): Handler<E> {
       // Keeping the endpoint URL clean also keeps content out of socket URIs.
       if (url.pathname !== "/mcp" || url.search) return denied("Use the Streamable HTTP endpoint /mcp without query parameters.");
       if (request.method === "OPTIONS") return inner.fetch(request, env, ctx);
-      const key = await contextKey((ctx as AuthorizedExecutionContext).props);
-      if (!key) return denied("A verified FreeAppStore authorization context is required.", 401);
+      const props = (ctx as AuthorizedExecutionContext).props;
+      if (!hasCurrentTokenScopeVersion(props))
+        return unauthorized(
+          request,
+          "Refresh or reconnect the FreeAppStore connector to renew its access authorization before continuing.",
+        );
+      const key = await contextKey(props);
+      if (!key) return unauthorized(request, "A verified FreeAppStore authorization context is required.");
       let inbound = request;
       const session = request.headers.get("mcp-session-id");
       if (session !== null) {

@@ -293,6 +293,7 @@ try {
       scriptNames: [apiName, mcpName],
       db,
       kv,
+      storageBackend: 'sqlite', // All three classes use new_sqlite_classes above.
       namespaces: namespaces
         .filter((n) => [apiName, mcpName].includes(n.script))
         .map(({ id, script, class: className }) => ({ id, script, className })),
@@ -302,7 +303,11 @@ try {
   if (remote) {
     // Give provider analytics bounded ingestion time. This is a runner wait;
     // it adds no app polling or timers to either deployed relay.
-    await new Promise((r) => setTimeout(r, 60000));
+    report.ingestionWaitStartedAt = new Date().toISOString();
+    console.log(
+      'Browser and MCP sessions are closed; retaining isolated namespaces for 10 minutes of provider metric ingestion. No app traffic or keepalives are sent.',
+    );
+    await new Promise((r) => setTimeout(r, 10 * 60 * 1000));
     report.analytics = await collectMetrics({
       account,
       apiToken,
@@ -312,6 +317,7 @@ try {
       resources: {
         db,
         kv,
+        storageBackend: 'sqlite',
         ...(report.resources?.namespaces ? { namespaces: report.resources.namespaces } : {}),
       },
     });

@@ -14,7 +14,8 @@ vi.mock("@cloudflare/workers-oauth-provider", () => ({
   },
 }));
 
-import { restrictTokenScopes } from "./token-scopes.js";
+import { hasCurrentTokenScopeVersion } from "./token-scope-version.js";
+import { restrictTokenScopes, TOKEN_SCOPE_VERSION } from "./token-scopes.js";
 
 const broad = ["read", "write", "runtime", "app_read", "app_write", "app_destructive"];
 const props = {
@@ -46,7 +47,7 @@ describe("effective OAuth token scope props", () => {
         }),
       );
       expect(result.accessTokenScope).toEqual(["app_read", "read"]);
-      expect(result.accessTokenProps).toEqual({ ...props, scopes: ["app_read", "read"] });
+      expect(result.accessTokenProps).toEqual({ ...props, scopes: ["app_read", "read"], tokenScopeVersion: TOKEN_SCOPE_VERSION });
       expect(result.newProps).toBeUndefined();
       expect(props.scopes).toEqual(broad);
     },
@@ -84,6 +85,8 @@ describe("effective OAuth token scope props", () => {
     expect(result.accessTokenProps.scopes).toEqual(["read", "write", "runtime"]);
     expect(result.newProps.authorizationId).toMatch(/^[a-f0-9-]{36}$/);
     expect(result.newProps.clientId).toBe("client-1");
+    expect(result.newProps).not.toHaveProperty("tokenScopeVersion");
+    expect(result.accessTokenProps.tokenScopeVersion).toBe(TOKEN_SCOPE_VERSION);
     expect(legacy).not.toHaveProperty("authorizationId");
     const refreshed = restrictTokenScopes(options({ props: result.newProps, requestedScope: ["read"] }));
     expect(refreshed.accessTokenProps.authorizationId).toBe(result.newProps.authorizationId);
@@ -102,6 +105,27 @@ describe("effective OAuth token scope props", () => {
     const result = restrictTokenScopes(options({ props: legacy }));
     expect(result.newProps.authorizationId).toBe(props.authorizationId);
     expect(result.newProps.clientId).toBe(props.clientId);
+  });
+
+  it("keeps the version marker out of migrated grant props, even when stale grant metadata contains one", () => {
+    const original = { ...props, tokenScopeVersion: 0 };
+    const result = restrictTokenScopes(options({ props: original, requestedScope: ["read"] }));
+    expect(result.newProps).not.toHaveProperty("tokenScopeVersion");
+    expect(result.newProps.scopes).toEqual(broad);
+    expect(result.accessTokenProps.scopes).toEqual(["read"]);
+    expect(result.accessTokenProps.tokenScopeVersion).toBe(1);
+    expect(original.tokenScopeVersion).toBe(0);
+  });
+
+  it.each([undefined, null, {}, { tokenScopeVersion: 0 }, { tokenScopeVersion: "1" }, { tokenScopeVersion: true }])(
+    "rejects unmarked or stale token scope versions: %j",
+    (value) => {
+      expect(hasCurrentTokenScopeVersion(value)).toBe(false);
+    },
+  );
+
+  it("accepts only the current numeric token scope marker", () => {
+    expect(hasCurrentTokenScopeVersion({ tokenScopeVersion: TOKEN_SCOPE_VERSION })).toBe(true);
   });
 
   it.each([null, {}, { ...props, clientId: "other-client" }, { ...props, authorizationId: "" }, { ...props, authorizationId: false }])(

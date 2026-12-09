@@ -259,9 +259,9 @@ app.post("/callback", async (c) => {
 
 /** What each scope lets the client do, shown on the consent page. */
 const SCOPE_TEXT: Record<McpScope, string> = {
-  read: "Read your apps, their files, deploy status and logs",
+  read: "Read your apps, their files, deploy status, logs and your build-agent conversations",
   write: "Create apps and change the code of apps you own",
-  runtime: "Run the VibeCode build agent with the AI keys in your key vault",
+  runtime: "Run the VibeCode build agent with the AI keys in your key vault and check your build progress",
   destructive: "Make changes that cannot be undone",
   app_read:
     "Discover your activated phone/browser app sessions and read data through their exposed tools; results are sent to this AI client",

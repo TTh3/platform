@@ -24,6 +24,7 @@ const baseline: McpProps = {
   userId: 'runtime-test', token: 'fixed-test-session-not-a-credential',
   authorizationId: 'fixed-test-authorization', clientId: 'fixed-test-client',
   readOnly: false, scopes: ['read', 'app_read', 'app_write'],
+  tokenScopeVersion: 1,
 };
 function trustedContext(request: Request): McpProps {
   switch (request.headers.get('X-Test-Context')) {
@@ -32,6 +33,8 @@ function trustedContext(request: Request): McpProps {
     case 'scope-down': return { ...baseline, scopes: ['read'] };
     case 'empty-scope': return { ...baseline, scopes: [] };
     case 'read-only': return { ...baseline, readOnly: true };
+    case 'legacy-token': return { ...baseline, tokenScopeVersion: undefined };
+    case 'invalid-version': return { ...baseline, tokenScopeVersion: 2 };
     case 'refreshed': return { ...baseline, scopes: ['app_write', 'read', 'app_read'] };
     default: return { ...baseline };
   }

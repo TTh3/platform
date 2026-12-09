@@ -21,6 +21,7 @@ vi.mock("@cloudflare/workers-oauth-provider", () => ({ default: class {} }));
 vi.mock("./auth-handler.js", () => ({ AuthHandler: {} }));
 
 import { FasMcpAgent } from "./index.js";
+import { sessionPrefix } from "./lib.js";
 
 afterEach(() => {
   registered.clear();
@@ -28,6 +29,82 @@ afterEach(() => {
 });
 
 describe("production runtime tool wiring", () => {
+  async function withScopes(scopes: string[]) {
+    const userId = "gh:private-scope-test";
+    const agent = new FasMcpAgent({} as DurableObjectState, {} as never);
+    Object.assign(agent, {
+      env: { API_BASE: "https://api.test", AGENT_BASE: "https://agent.test", GITHUB_ORG: "scope-test", RUNTIME_ENABLED: "1" },
+      props: { userId, token: "scope-test-session", scopes },
+    });
+    await agent.init();
+    return { sessionId: `${await sessionPrefix(userId)}session` };
+  }
+
+  it.each([["app_read"], [], ["write"]])("does not send private account reads to backend APIs for scopes %j", async (...granted) => {
+    const { sessionId } = await withScopes(granted);
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    for (const [name, input] of [
+      ["list_apps", {}],
+      ["app_logs", { app_id: "pantry" }],
+      ["agent_status", { session_id: sessionId }],
+      ["agent_activity", { session_id: sessionId }],
+      ["mcp_audit_log", {}],
+    ] as const) {
+      const response = await registered.get(name)!(input);
+      expect(response.isError).toBe(true);
+      expect(response.content[0].text).toContain('scope "read"');
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    const publicReference = await registered.get("sdk_reference")!({ feature: "forms" });
+    expect(publicReference.isError).not.toBe(true);
+    expect(publicReference.content[0].text).toContain("EditItemButton");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("permits explicitly authorized account reads while retaining the backend session identity", async () => {
+    const { sessionId } = await withScopes(["read"]);
+    const seen: string[] = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
+      seen.push(input);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer scope-test-session");
+      if (input.endsWith("/v1/apps/mine")) return Response.json({ apps: [] });
+      if (input.includes("/logs?")) return Response.json({ logs: [] });
+      if (input.endsWith("/status")) return Response.json({ appId: "pantry", devStatus: { state: "idle" } });
+      if (input.endsWith("/history")) return Response.json({ messages: [{ role: "user", content: "authorized build conversation" }] });
+      return Response.json({ error: "unexpected_route" }, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    for (const [name, input] of [
+      ["list_apps", {}],
+      ["app_logs", { app_id: "pantry" }],
+      ["agent_status", { session_id: sessionId }],
+      ["agent_activity", { session_id: sessionId }],
+    ] as const)
+      expect((await registered.get(name)!(input)).isError).not.toBe(true);
+    expect(seen).toHaveLength(4);
+    expect(seen.every((url) => url.startsWith("https://api.test/") || url.startsWith("https://agent.test/"))).toBe(true);
+  });
+
+  it("lets runtime-only grants follow owned build progress but not read history or account metadata", async () => {
+    const { sessionId } = await withScopes(["runtime"]);
+    const fetcher = vi.fn(async (_input: string) => Response.json({ appId: "pantry", devStatus: { state: "working" } }));
+    vi.stubGlobal("fetch", fetcher);
+    expect((await registered.get("agent_status")!({ session_id: sessionId })).isError).not.toBe(true);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(`https://agent.test/session/${sessionId}/status`);
+    for (const [name, input] of [
+      ["list_apps", {}],
+      ["app_logs", { app_id: "pantry" }],
+      ["agent_activity", { session_id: sessionId }],
+    ] as const)
+      expect((await registered.get(name)!(input)).isError).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await registered.get("agent_status")!({ session_id: "another-account-session" })).content[0].text).toContain(
+      "isn't one of yours",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("persists initial authentication metadata once and avoids identical cold-start rewrites", async () => {
     let saved: unknown;
     const storage = {

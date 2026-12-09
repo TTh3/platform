@@ -70,6 +70,9 @@ export async function collectMetrics({
   const result = {
     collectedAt: new Date().toISOString(),
     complete: false,
+    billingTotalsComplete: false,
+    idleDurationEvidenceComplete: false,
+    unknownMeasurements: [],
     errors: [],
     schemaTypes: {},
     datasets: {},
@@ -153,15 +156,27 @@ export async function collectMetrics({
   }
   const specs = [
     { name: 'workersInvocationsAdaptive', scope: 'worker', required: ['requests'], cpuTotal: true },
-    { name: 'durableObjectsInvocationsAdaptiveGroups', scope: 'object', required: ['requests'] },
+    {
+      name: 'durableObjectsInvocationsAdaptiveGroups',
+      scope: 'object',
+      required: ['requests'],
+      eventTypeRequired: true,
+    },
     {
       name: 'durableObjectsPeriodicGroups',
       scope: 'object',
-      required: ['duration', 'rowsRead', 'rowsWritten'],
+      required: [
+        'duration',
+        'rowsRead',
+        'rowsWritten',
+        'inboundWebsocketMsgCount',
+        'outboundWebsocketMsgCount',
+      ],
       phaseRequired: true,
     },
     {
       name: 'durableObjectsStorageGroups',
+      notApplicable: resources.storageBackend === 'sqlite',
       scope: 'object',
       storage: true,
       required: ['storedBytes'],
@@ -175,15 +190,25 @@ export async function collectMetrics({
     { name: 'd1AnalyticsAdaptiveGroups', scope: 'd1', required: ['rowsRead', 'rowsWritten'] },
     // Per-query metrics supply finer phase attribution where aggregate D1
     // analytics are date-only. This overlaps d1Analytics and is not additive.
-    { name: 'd1QueriesAdaptiveGroups', scope: 'd1', required: ['rowsRead', 'rowsWritten'] },
-    { name: 'd1StorageAdaptiveGroups', scope: 'd1', storage: true, required: [] },
+    {
+      name: 'd1QueriesAdaptiveGroups',
+      scope: 'd1',
+      required: ['rowsRead', 'rowsWritten'],
+      requiredForBilling: false,
+    },
+    {
+      name: 'd1StorageAdaptiveGroups',
+      scope: 'd1',
+      storage: true,
+      required: ['databaseSizeBytes'],
+    },
     {
       name: 'kvOperationsAdaptiveGroups',
       scope: 'kv',
       required: ['requests'],
       actionRequired: true,
     },
-    { name: 'kvStorageAdaptiveGroups', scope: 'kv', storage: true, required: [] },
+    { name: 'kvStorageAdaptiveGroups', scope: 'kv', storage: true, required: ['byteCount'] },
   ];
   const earliest = startedAt;
   const latest = new Date().toISOString();
@@ -225,9 +250,22 @@ export async function collectMetrics({
       fieldDefinitions: [],
       phaseAttributionSupported: false,
       available: false,
+      status: 'unknown',
+      requiredForBilling: !spec.notApplicable && spec.requiredForBilling !== false,
+      billingTotalComplete: false,
+      availability: Object.fromEntries([
+        ['total', 'unknown'],
+        ...phases.map((phase) => [phase.name, 'unknown']),
+      ]),
     };
     result.datasets[dataset] = evidence;
     result.sharedAccount[dataset] = { last24Hours: null, last30Days: null };
+    if (spec.notApplicable) {
+      evidence.status = 'not_applicable';
+      evidence.notApplicableReason =
+        'The recorded canary resources explicitly attest storageBackend=sqlite. Legacy KV-backed Durable Object storage is not used; no numerical zero is inferred from absent samples.';
+      continue;
+    }
     if (Date.now() >= deadline) {
       recordError(dataset, 'collection', 'Analytics collection deadline reached');
       continue;
@@ -253,8 +291,12 @@ export async function collectMetrics({
       const quantiles = (await fieldsFor('quantiles')).filter((f) =>
         /^(cpuTimeP50|cpuTimeP99|queryDurationMsP50|queryDurationMsP99)$/.test(f.name),
       );
-      const dimensions = (await fieldsFor('dimensions')).filter((f) =>
-        ['scriptName', 'namespaceId', 'namespaceIds', 'databaseId', 'actionType'].includes(f.name),
+      const dimensions = (await fieldsFor('dimensions')).filter(
+        (f) =>
+          ['scriptName', 'namespaceId', 'namespaceIds', 'databaseId', 'actionType'].includes(
+            f.name,
+          ) ||
+          (spec.eventTypeRequired && f.name === 'type'),
       );
       assert(sums.length || maxima.length, `${dataset} has no recognized measurements`);
       const select = { sum: sums, max: maxima, avg: averages, quantiles, dimensions };
@@ -279,6 +321,12 @@ export async function collectMetrics({
           dataset,
           field: 'actionType',
           note: 'KV read/write/delete/list rates require distinct operation counts.',
+        });
+      if (spec.eventTypeRequired && !dimensions.some((field) => field.name === 'type'))
+        result.missingMeasurements.push({
+          dataset,
+          field: 'invocation type',
+          note: 'HTTP, alarm and WebSocket-message request counts have different billing treatment; preserve provider event types.',
         });
       // Namespace UUID representation differs between the REST API and some
       // analytics datasets (notably KV storage). Both spellings refer to the
@@ -350,6 +398,7 @@ export async function collectMetrics({
         result.missingMeasurements.push({
           dataset,
           field: 'phase-level duration',
+          kind: 'idle_duration',
           note: evidence.phaseLimitation,
         });
       const endOperator =
@@ -391,12 +440,16 @@ export async function collectMetrics({
           )
             evidence.attributionCaveat =
               'Provider returned scriptName __unknown__ under the explicit recorded script-name filter. Retain the selector and treat name attribution as provisional; never add unknown account traffic to feature totals.';
-          if (!rows.length)
-            recordError(
-              dataset,
-              window,
-              'No analytics samples available; this is not evidence of zero usage.',
-            );
+          evidence.availability[window] = rows.length ? 'observed' : 'unknown';
+          if (!rows.length) {
+            const message = 'No analytics samples available; this is not evidence of zero usage.';
+            // A quiet phase need not contain a sample for every billing meter.
+            // Preserve the unknown value; only totals establish billing totals,
+            // and periodic idle/control duration is checked independently below.
+            if (phases.some((phase) => phase.name === window))
+              result.unknownMeasurements.push({ dataset, window, message });
+            else recordError(dataset, window, message);
+          }
           if (rows.length >= 1000)
             recordError(
               dataset,
@@ -405,11 +458,34 @@ export async function collectMetrics({
             );
           return rows;
         } catch (error) {
+          evidence.availability[window] = 'unknown';
           return recordError(dataset, window, error);
         }
       };
       evidence.total = await fetchWindow(earliest, latest, true, 'total');
       evidence.available = Array.isArray(evidence.total) && evidence.total.length > 0;
+      evidence.status = evidence.available ? 'observed' : 'unknown';
+      const numeric = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+      const totalRowsValid =
+        evidence.available &&
+        evidence.total.every((row) => {
+          if (spec.required.some((field) => !numeric((spec.storage ? row.max : row.sum)?.[field])))
+            return false;
+          if (spec.cpuTotal && !['cpuTimeUs', 'cpuTime'].some((field) => numeric(row.sum?.[field])))
+            return false;
+          if (
+            spec.actionRequired &&
+            !['read', 'write', 'delete', 'list'].includes(row.dimensions?.actionType)
+          )
+            return false;
+          if (spec.eventTypeRequired && typeof row.dimensions?.type !== 'string') return false;
+          return true;
+        });
+      const missingFields = result.missingMeasurements.some(
+        (measurement) => measurement.dataset === dataset && measurement.kind !== 'idle_duration',
+      );
+      evidence.billingTotalComplete =
+        evidence.requiredForBilling && totalRowsValid && !missingFields;
       if (evidence.phaseAttributionSupported)
         for (const phase of phases)
           evidence.phases[phase.name] = await fetchWindow(phase.start, phase.end, true, phase.name);
@@ -430,9 +506,51 @@ export async function collectMetrics({
       recordError(dataset, 'schema-or-scope', error);
     }
   }
-  result.complete =
-    !result.errors.length &&
-    !result.missingMeasurements.length &&
-    Object.values(result.datasets).every((dataset) => dataset.available);
+  const billingDatasets = Object.values(result.datasets).filter(
+    (dataset) => dataset.requiredForBilling,
+  );
+  result.billingTotalsComplete =
+    billingDatasets.length > 0 && billingDatasets.every((dataset) => dataset.billingTotalComplete);
+  const periodic = result.datasets.durableObjectsPeriodicGroups;
+  const idlePhases = phases.filter((phase) => /idle/i.test(phase.name));
+  const controls = phases.filter((phase) => ['active', 'slow_mutation'].includes(phase.name));
+  const requiredDurationPhases = [...idlePhases, ...controls];
+  const durationUnitsKnown = periodic?.fieldDefinitions.some(
+    (field) =>
+      field.aggregation === 'sum' &&
+      field.name === 'duration' &&
+      /GB\s*\*?\s*s/.test(field.description ?? ''),
+  );
+  const measuredDuration = (phase) => {
+    const rows = periodic?.phases?.[phase.name];
+    return (
+      Array.isArray(rows) &&
+      rows.length > 0 &&
+      rows.every(
+        (row) =>
+          typeof row.sum?.duration === 'number' &&
+          Number.isFinite(row.sum.duration) &&
+          row.sum.duration >= 0,
+      )
+    );
+  };
+  result.idleDurationEvidence = {
+    dataset: 'durableObjectsPeriodicGroups',
+    units: durationUnitsKnown ? 'GB-s' : 'unknown',
+    idlePhases: idlePhases.map((phase) => phase.name),
+    controlPhases: controls.map((phase) => phase.name),
+    unknownPhases: requiredDurationPhases
+      .filter((phase) => !measuredDuration(phase))
+      .map((phase) => phase.name),
+    caveat:
+      'Requires actual numeric provider periodic-duration observations in idle and active/slow control windows. Missing samples are unknown. Provider sampling/period boundaries and ingestion freshness must also be reviewed; Worker duration and CPU quantiles are not substitutes.',
+  };
+  result.idleDurationEvidenceComplete =
+    !!periodic?.phaseAttributionSupported &&
+    !!durationUnitsKnown &&
+    idlePhases.length > 0 &&
+    controls.length > 0 &&
+    requiredDurationPhases.every(measuredDuration);
+  result.complete = result.billingTotalsComplete && result.idleDurationEvidenceComplete;
   return result;
 }
