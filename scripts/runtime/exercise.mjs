@@ -1,0 +1,350 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const requireMcp = createRequire(new URL('../../workers/mcp/package.json', import.meta.url));
+const { Client } = await import(
+  pathToFileURL(requireMcp.resolve('@modelcontextprotocol/sdk/client/index.js'))
+);
+const { StreamableHTTPClientTransport } = await import(
+  pathToFileURL(requireMcp.resolve('@modelcontextprotocol/sdk/client/streamableHttp.js'))
+);
+const requireBrowser = createRequire(new URL('../../packages/e2e/package.json', import.meta.url));
+const { chromium, webkit } = requireBrowser('@playwright/test');
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function sessionToken(key, aud, uid = 'gh:963') {
+  const now = Math.floor(Date.now() / 1000);
+  const body = Buffer.from(
+    JSON.stringify({ uid, aud, iss: 'fas', iat: now, exp: now + 1800 }),
+  ).toString('base64url');
+  const signing = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = Buffer.from(
+    await crypto.subtle.sign('HMAC', signing, new TextEncoder().encode(body)),
+  ).toString('base64url');
+  return `${body}.${sig}`;
+}
+
+// Exercises the production OAuth provider, PKCE and consent. Only external
+// GitHub sign-in is replaced by the isolated canary identity provider.
+async function oauth(api, mcp, secret, scope) {
+  const redirect = 'http://127.0.0.1:9876/callback';
+  const registration = await fetch(`${mcp}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'FAS runtime validation',
+      redirect_uris: [redirect],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
+  });
+  assert(registration.ok, `client registration HTTP ${registration.status}`);
+  const client = await registration.json();
+  const verifier =
+    crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+  const challenge = Buffer.from(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
+  ).toString('base64url');
+  const query = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirect,
+    response_type: 'code',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    scope,
+    state: 'runtime-validation',
+    resource: `${mcp}/mcp`,
+  });
+  const auth = await fetch(`${mcp}/authorize?${query}`, { redirect: 'manual' });
+  assert.equal(auth.status, 302, 'authorization redirects to sign-in');
+  const cookie = auth.headers.get('set-cookie')?.split(';')[0];
+  assert(cookie, 'flow cookie exists');
+  const login = new URL(auth.headers.get('location'));
+  assert.equal(login.origin, api);
+  const signedIn = await fetch(`${api}/canary/login`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      return_to: login.searchParams.get('return_to'),
+      code_challenge: login.searchParams.get('code_challenge'),
+    }),
+  });
+  assert(signedIn.ok, `canary identity HTTP ${signedIn.status}`);
+  const delivery = await signedIn.json();
+  assert.equal(delivery.ok, true);
+  const consent = await fetch(delivery.url, { headers: { Cookie: cookie }, redirect: 'manual' });
+  assert.equal(consent.status, 200, 'real OAuth consent page');
+  const html = await consent.text();
+  assert(html.includes('Allow access') || html.includes('Allow '), 'consent text exists');
+  const nonce = new URL(delivery.url).searchParams.get('nonce');
+  const allowed = await fetch(`${mcp}/callback`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ nonce, decision: 'allow' }),
+    redirect: 'manual',
+  });
+  assert.equal(allowed.status, 302, 'explicit consent accepted');
+  const target = new URL(allowed.headers.get('location'));
+  const response = await fetch(`${mcp}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: client.client_id,
+      redirect_uri: redirect,
+      code: target.searchParams.get('code'),
+      code_verifier: verifier,
+      resource: `${mcp}/mcp`,
+    }),
+  });
+  assert(response.ok, `OAuth token HTTP ${response.status}`);
+  return (await response.json()).access_token;
+}
+
+const fixture = (
+  api,
+  token,
+  label,
+) => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Runtime validation pantry</title>
+<body><h1>Pantry</h1><p>AI access shares selected tool results with your connected assistant.</p><button id="activate">Allow AI access</button><button id="stop">Stop AI access</button><p id="status">off</p><p id="items">[]</p>
+<script type="module">
+import { Runtime } from '/sdk/runtime.js';
+let session;
+const authListeners = new Set();
+const auth = { user: { id: 'gh:963' }, token: ${JSON.stringify(token)}, onChange(fn) { authListeners.add(fn); fn(this.user); return () => authListeners.delete(fn); } };
+const runtime = new Runtime('e2e', ${JSON.stringify(api)}, auth);
+let items = [];
+function save() { localStorage.setItem('items', JSON.stringify(items)); document.querySelector('#items').textContent = JSON.stringify(items); }
+const tools = [
+  {name:'read_items',description:'Read pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:true,destructive:false,handler:()=>items},
+  {name:'add_item',description:'Add a pantry item.',inputSchema:{type:'object',properties:{name:{type:'string',minLength:1,maxLength:64}},required:['name'],additionalProperties:false},readOnly:false,destructive:false,handler:({name})=>{items.push(name);save();return {count:items.length};}},
+  {name:'clear_items',description:'Remove all pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:true,handler:()=>{items=[];save();return {count:0};}},
+  {name:'slow_write',description:'Validation-only delayed acknowledgement.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:false,handler:async(_,ctx)=>{items.push('delayed');save();await new Promise(r=>setTimeout(r,11000));return {count:items.length};}}
+];
+document.querySelector('#activate').onclick=()=>{session?.stop();session=runtime.expose({label:${JSON.stringify(label)},tools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
+document.querySelector('#stop').onclick=()=>session?.stop();
+window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code});
+window.runtimeSignOut=()=>{auth.user=null;auth.token=null;for(const listener of authListeners)listener(null);};
+</script></body></html>`;
+
+export async function exercise({ api, mcp, secret, key, remote = false }) {
+  // Match transport security in local workerd mode. Both origins are intercepted
+  // by Playwright; the real phone-to-relay HTTP/WebSocket traffic is not mocked.
+  const fixtureOrigin = remote ? 'https://e2e.freeappstore.online' : 'http://127.0.0.1:5199';
+  const report = { startedAt: new Date().toISOString(), phases: [], checks: [], browsers: [] };
+  const client = new Client({ name: 'fas-runtime-canary', version: '1.0.0' });
+  const readClient = new Client({ name: 'fas-runtime-read-canary', version: '1.0.0' });
+  const writeClient = new Client({ name: 'fas-runtime-write-canary', version: '1.0.0' });
+  const legacyClient = new Client({ name: 'fas-runtime-legacy-canary', version: '1.0.0' });
+  const resources = [];
+  const check = (name) => {
+    report.checks.push(name);
+    console.log(`PASS ${name}`);
+  };
+  const phase = async (name, task) => {
+    const start = Date.now();
+    const result = await task();
+    report.phases.push({
+      name,
+      start: new Date(start).toISOString(),
+      end: new Date().toISOString(),
+      wallMs: Date.now() - start,
+    });
+    return result;
+  };
+  const call = (c, name, args = {}) => c.callTool({ name, arguments: args });
+  const unpack = (result) => {
+    assert(!result.isError, result.content?.[0]?.text ?? 'MCP error');
+    return JSON.parse(result.content[0].text);
+  };
+  try {
+    const access = await oauth(api, mcp, secret, 'app_read app_write app_destructive');
+    const readAccess = await oauth(api, mcp, secret, 'app_read');
+    const writeAccess = await oauth(api, mcp, secret, 'app_read app_write');
+    const legacyAccess = await oauth(api, mcp, secret, 'read write runtime');
+    for (const [c, token] of [
+      [client, access],
+      [readClient, readAccess],
+      [writeClient, writeAccess],
+      [legacyClient, legacyAccess],
+    ])
+      await c.connect(
+        new StreamableHTTPClientTransport(new URL(`${mcp}/mcp`), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      );
+    check('real remote MCP OAuth PKCE and consent');
+    assert.equal((await call(legacyClient, 'list_open_apps')).isError, true);
+    check('publishing scopes do not grant runtime access');
+    const tools = await client.listTools();
+    for (const name of ['list_open_apps', 'app_tools', 'app_call'])
+      assert(tools.tools.some((t) => t.name === name));
+    const browser = await chromium.launch();
+    resources.push(browser);
+    const token = await sessionToken(key, 'e2e');
+    async function pageFor(browserType, label) {
+      const context = await browserType.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      resources.push(context);
+      const page = await context.newPage();
+      await page.route(`${fixtureOrigin}/**`, async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.startsWith('/sdk/')) {
+          const name = path.slice(5);
+          assert(/^[a-z-]+\.js$/.test(name));
+          return route.fulfill({
+            contentType: 'text/javascript',
+            body: await readFile(resolve('packages/sdk/dist', name)),
+          });
+        }
+        return route.fulfill({ contentType: 'text/html', body: fixture(api, token, label) });
+      });
+      await page.goto(`${fixtureOrigin}/`);
+      await page.waitForFunction(() => typeof window.runtimeSession === 'function');
+      assert.equal(await page.locator('#status').textContent(), 'off');
+      return page;
+    }
+    async function waitUntilOpen(page) {
+      await page.waitForFunction(
+        () => ['open', 'closed', 'error'].includes(window.runtimeSession().status),
+        null,
+        { timeout: 20000 },
+      );
+      const state = await page.evaluate(() => window.runtimeSession());
+      assert.equal(
+        state.status,
+        'open',
+        `SDK activation ended with ${state.status}: ${state.error ?? 'no reason'}`,
+      );
+    }
+    const phone = await pageFor(browser, 'Canary phone');
+    assert.equal(unpack(await call(client, 'list_open_apps')).sessions.length, 0);
+    await phone.click('#activate');
+    await waitUntilOpen(phone);
+    let sessions = unpack(await call(client, 'list_open_apps')).sessions;
+    assert.equal(sessions.length, 1);
+    const target = { app_id: 'e2e', session_id: sessions[0].session_id };
+    report.browsers.push('Chromium mobile viewport');
+    check('explicit phone activation and authenticated discovery');
+    const isolated = await fetch(`${api}/v1/runtime/apps`, {
+      headers: { Authorization: `Bearer ${await sessionToken(key, 'console', 'gh:964')}` },
+    });
+    assert.equal((await isolated.json()).sessions.length, 0);
+    check('different account cannot discover the phone');
+    const catalog = unpack(await call(client, 'app_tools', target));
+    assert(catalog.tools.some((tool) => tool.name === 'add_item' && tool.readOnly === false));
+    await phase('active', async () => {
+      unpack(
+        await call(client, 'app_call', { ...target, tool: 'add_item', args: { name: 'milk' } }),
+      );
+      assert.equal(await phone.locator('#items').textContent(), '["milk"]');
+      assert.deepEqual(
+        unpack(await call(client, 'app_call', { ...target, tool: 'read_items', args: {} })).result,
+        ['milk'],
+      );
+      assert.equal(
+        (
+          await call(readClient, 'app_call', {
+            ...target,
+            tool: 'add_item',
+            args: { name: 'denied' },
+          })
+        ).isError,
+        true,
+      );
+      assert.deepEqual(
+        unpack(await call(readClient, 'app_call', { ...target, tool: 'read_items', args: {} }))
+          .result,
+        ['milk'],
+      );
+      assert.equal(
+        (await call(writeClient, 'app_call', { ...target, tool: 'clear_items', args: {} })).isError,
+        true,
+      );
+      assert.equal(
+        (await call(client, 'app_call', { ...target, tool: 'add_item', args: { name: 123 } }))
+          .isError,
+        true,
+      );
+      assert.equal(await phone.locator('#items').textContent(), '["milk"]');
+    });
+    check('mutation updates phone UI and local persistence immediately');
+    assert.equal(await phone.evaluate(() => localStorage.getItem('items')), '["milk"]');
+    check('read-only and non-destructive grants enforce their boundaries');
+    check('input validation prevents invalid mutations');
+    const second = await pageFor(browser, 'Second phone');
+    await second.click('#activate');
+    await waitUntilOpen(second);
+    sessions = unpack(await call(client, 'list_open_apps')).sessions;
+    assert.equal(sessions.length, 2);
+    unpack(await call(client, 'app_call', { ...target, tool: 'add_item', args: { name: 'rice' } }));
+    assert.equal(await second.locator('#items').textContent(), '[]');
+    await second.click('#stop');
+    check('explicit session targeting leaves another local copy unchanged');
+    await phase('connected_idle', () => delay(remote ? 65000 : 1500));
+    unpack(await call(client, 'app_call', { ...target, tool: 'read_items', args: {} }));
+    check('idle connection resumes without polling or replay');
+    await phase('slow_mutation', async () => {
+      const uncertain = await call(client, 'app_call', { ...target, tool: 'slow_write', args: {} });
+      assert.equal(uncertain.isError, true);
+      assert(/unknown|may already/i.test(uncertain.content[0].text));
+      assert((await phone.locator('#items').textContent()).includes('delayed'));
+    });
+    check('lost acknowledgement reports unknown outcome without replay');
+    await phone.click('#stop');
+    await delay(100);
+    assert.equal(
+      (await call(client, 'app_call', { ...target, tool: 'add_item', args: { name: 'stopped' } }))
+        .isError,
+      true,
+    );
+    check('stopping access prevents further dispatch');
+    const safari = await webkit.launch();
+    resources.push(safari);
+    const safariPhone = await pageFor(safari, 'WebKit phone');
+    await safariPhone.click('#activate');
+    await waitUntilOpen(safariPhone);
+    const safariTarget = {
+      app_id: 'e2e',
+      session_id: await safariPhone.evaluate(() => window.runtimeSession().id),
+    };
+    unpack(
+      await call(client, 'app_call', { ...safariTarget, tool: 'add_item', args: { name: 'oats' } }),
+    );
+    assert.equal(await safariPhone.locator('#items').textContent(), '["oats"]');
+    await safariPhone.evaluate(() => window.runtimeSignOut());
+    await safariPhone.waitForFunction(() => window.runtimeSession().status === 'closed', null, {
+      timeout: 1000,
+    });
+    assert.equal(
+      (await call(client, 'app_call', { ...safariTarget, tool: 'read_items', args: {} })).isError,
+      true,
+    );
+    report.browsers.push('WebKit mobile viewport');
+    check('WebKit phone UI updates via remote MCP');
+    check('phone sign-out revokes its live session');
+    report.finishedAt = new Date().toISOString();
+    return report;
+  } finally {
+    await Promise.allSettled([
+      client.close(),
+      readClient.close(),
+      writeClient.close(),
+      legacyClient.close(),
+    ]);
+    for (const resource of resources.reverse()) await resource.close().catch(() => {});
+  }
+}

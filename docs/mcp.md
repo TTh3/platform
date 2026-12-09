@@ -173,6 +173,12 @@ Write tools (`create_app`, `update_files`) additionally verify app ownership via
 
 ## Local AI access to app data (FreeAppStore desktop)
 
+Hosted access to a phone/browser app is a separate, opt-in capability under #963.
+Its initial rollout is disabled pending functional and cost validation. See
+[live app access through MCP](app-runtime.md) for SDK integration, dedicated OAuth
+scopes, operating limits and rollout status. Connecting the remote MCP endpoint
+alone does not expose a published app's device-local data.
+
 AI clients work on an app's data through the **FreeAppStore desktop app**, not through a FreeAppStore server
 ([download the desktop app](https://freeappstore.online/download)). The AI client still receives what the tools
 return, and a client using a cloud model sends it to its provider. The desktop app runs a loopback MCP server at `http://127.0.0.1:47821/mcp`,

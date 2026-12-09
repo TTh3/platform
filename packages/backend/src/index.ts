@@ -45,6 +45,7 @@ import { qualityRoutes } from './routes/quality.js';
 import { reportRoutes } from './routes/reports.js';
 import { rolesRoutes } from './routes/roles.js';
 import { roomRoutes } from './routes/rooms.js';
+import { runtimeRoutes } from './routes/runtime.js';
 import { secretsRoutes } from './routes/secrets.js';
 import { pruneSpeechRenditions, sharedSpeechRoutes } from './routes/shared-speech.js';
 import { uptimeRoutes } from './routes/uptime.js';
@@ -54,6 +55,7 @@ import type { Env } from './types.js';
 
 export { AccountLive } from './do/account-live.js';
 export { Room } from './do/room.js';
+export { RuntimeRelay } from './do/runtime-relay.js';
 
 export const app = new Hono<{ Bindings: Env }>();
 
@@ -143,6 +145,7 @@ v1.route('/', exchangeRoutes);
 v1.route('/', kvRoutes);
 v1.route('/', roomRoutes);
 v1.route('/', liveRoutes);
+v1.route('/', runtimeRoutes);
 v1.route('/', uptimeRoutes);
 v1.route('/', publishRoutes);
 v1.route('/', appsRoutes);

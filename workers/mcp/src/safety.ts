@@ -20,7 +20,7 @@ export const text = (value: string): TextResult => ({
 
 export const jsonText = (value: unknown): TextResult => text(JSON.stringify(value, null, 2));
 
-export const MCP_SCOPES = ["read", "write", "runtime", "destructive"] as const;
+export const MCP_SCOPES = ["read", "write", "runtime", "destructive", "app_read", "app_write", "app_destructive"] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 
 export interface SafetyContext {

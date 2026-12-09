@@ -15,6 +15,7 @@ import { ownershipGateText, ownsApp } from "./ownership.js";
 import { createAppProblems, preflightUpdate } from "./preflight.js";
 import { type RateLimiter, withRateLimit } from "./ratelimit.js";
 import { MAX_TOOL_INPUT_ELEMENTS, withBoundedBody } from "./request-limits.js";
+import { registerRuntimeTools } from "./runtime.js";
 import { audit, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
@@ -28,6 +29,8 @@ interface Env {
   OAUTH_KV?: KVNamespace;
   /** When "1", all non-read tools are disabled server-wide. */
   MCP_READ_ONLY?: string;
+  /** Explicit opt-in for hosted device runtime access; absent is disabled. */
+  RUNTIME_ENABLED?: string;
   /** Per-IP request limit, applied before routing (see ratelimit.ts). */
   MCP_RATE_LIMIT?: RateLimiter;
 }
@@ -106,6 +109,26 @@ export interface McpProps extends Record<string, unknown> {
 }
 
 export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
+  /** The library's default replay store persists complete tool results. Device
+   * content must remain ephemeral, including during interrupted SSE delivery.
+   * Clients must inspect state after a lost mutation result, never replay it.
+   */
+  protected override getEventStore(): undefined {
+    return undefined;
+  }
+
+  /** The nonpersistent transport never writes stream request-id rows. Its
+   * upstream final-response cleanup otherwise issues a storage delete per call.
+   */
+  override async deleteStreamRequestIds(_streamId: string): Promise<void> {}
+
+  /** Disconnected results are deliberately unreplayable; avoid a durable
+   * reverse-lookup scan when their originating stream has already gone away.
+   */
+  override async getStreamForRequestId(_requestId: string | number): Promise<undefined> {
+    return undefined;
+  }
+
   server = new McpServer(
     {
       name: "FreeAppStore",
@@ -130,6 +153,14 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
   }
 
   async init() {
+    registerRuntimeTools(this.server, () => ({
+      apiBase: this.env.API_BASE,
+      token: this.props.token,
+      scopes: this.props.scopes,
+      readOnly: this.props.readOnly || this.env.MCP_READ_ONLY === "1",
+      disabled: this.env.RUNTIME_ENABLED !== "1",
+    }));
+
     // ── mcp_audit_log ──────────────────────────────────────────
     this.server.registerTool(
       "mcp_audit_log",

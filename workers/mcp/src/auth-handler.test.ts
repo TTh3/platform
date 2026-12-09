@@ -477,6 +477,26 @@ describe("GET /callback", () => {
 // ── consent (#738) ──────────────────────────────────────────────
 
 describe("consent step", () => {
+  it("shows and grants explicit live app scopes independently of publishing permissions", async () => {
+    const { env, parseAuthRequest, completeAuthorization } = makeEnv();
+    const scopes = ["app_read", "app_write", "app_destructive"];
+    parseAuthRequest.mockResolvedValue({ ...AUTH_REQUEST, scope: scopes });
+    stubExchange(() => Response.json({ fas_session: SESSION }));
+    const flow = await startFlow(env);
+    const page = await callback(env, callbackUrl(flow), flow.cookie);
+    const html = await page.text();
+    expect(html).toContain("Discover your activated phone/browser app sessions");
+    expect(html).toContain("results are sent to this AI client");
+    expect(html).toContain("Change data in your activated phone/browser app sessions");
+    expect(html).toContain("Run destructive tools in your activated phone/browser app sessions");
+    expect(html).not.toContain("Create apps and change the code of apps you own");
+    expect(completeAuthorization).not.toHaveBeenCalled();
+    expect((await decide(env, flow, "allow", flow.cookie)).status).toBe(302);
+    const grant = completeAuthorization.mock.calls[0]?.[0];
+    expect(grant?.scope).toEqual(scopes);
+    expect(grant?.props?.scopes).toEqual(scopes);
+  });
+
   it("grants nothing on GET /callback: it shows who is asking, for which account and what", async () => {
     const { env, completeAuthorization } = makeEnv();
     stubExchange(() => Response.json({ fas_session: SESSION }));

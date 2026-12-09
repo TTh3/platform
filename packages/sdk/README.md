@@ -320,6 +320,46 @@ Building with Claude Code, Cursor, or another AI tool? Two options:
 https://freeappstore.online/skills.md
 ```
 
+## Live app access for remote AI clients
+
+`fas.runtime.expose()` lets a connected MCP client call deliberately exposed
+tools in the user's open phone or browser app. Invoke it only after the user
+turns on a visible **Allow AI access** control; call `session.stop()` when they
+turn it off or leave that screen. Constructing `fas` does not open a relay.
+
+```ts
+// Run from the app's explicit activation action after sign-in.
+const session = fas.runtime.expose({
+  label: 'My phone',
+  tools: [{
+    name: 'list_items',
+    description: 'Read the items currently shown in this pantry.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    readOnly: true,
+    destructive: false,
+    handler: () => pantry.getItems(),
+  }],
+  onStatus: (status) => setAiStatus(status),
+});
+// UI Stop action / screen cleanup:
+session.stop();
+```
+
+Mutating tools must set `readOnly: false`, use the same state/persistence methods
+as the app UI, and honor the handler's second argument `{ signal, deadline }`
+before committing asynchronous work. Mark destructive tools explicitly. The
+strict supported JSON Schema subset rejects unsupported constraints; local data
+is never scanned or exposed automatically. Tool errors are content-free; a
+mutation whose outcome cannot be confirmed is reported as `unknown_outcome`
+and must not be retried blindly.
+
+Sessions expire after 15 minutes or two minutes without a call and do not
+reconnect automatically. Sign-out, account/token change, page exit and Stop
+release the connection. The hosted relay forwards bounded calls/results to the
+connected AI provider; app data stays local and no content is stored by FAS.
+Availability is controlled by the platform rollout flag. See the
+[runtime setup, limits and rollout guide](../../docs/app-runtime.md).
+
 ## License
 
 MIT.

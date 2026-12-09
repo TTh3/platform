@@ -256,6 +256,10 @@ const SCOPE_TEXT: Record<McpScope, string> = {
   write: "Create apps and change the code of apps you own",
   runtime: "Run the VibeCode build agent with the AI keys in your key vault",
   destructive: "Make changes that cannot be undone",
+  app_read:
+    "Discover your activated phone/browser app sessions and read data through their exposed tools; results are sent to this AI client",
+  app_write: "Change data in your activated phone/browser app sessions through their exposed tools",
+  app_destructive: "Run destructive tools in your activated phone/browser app sessions (also requires app_write)",
 };
 
 function escapeHtml(value: string): string {

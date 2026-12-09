@@ -1,4 +1,8 @@
 export interface Env {
+  /** Hosted runtime relay is opt-in pending the cost and functional release gates. */
+  RUNTIME_ENABLED?: string;
+  RUNTIME_RATE?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  APP_RUNTIME?: DurableObjectNamespace;
   DB: D1Database;
   SPEECH_RATE?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   ROOM: DurableObjectNamespace;
