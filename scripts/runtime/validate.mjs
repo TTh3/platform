@@ -62,6 +62,25 @@ async function command(args, cwd = '.', capture = false) {
     );
   });
 }
+async function deploy(config, cwd) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const output = await command(['exec', 'wrangler', 'deploy', '--config', config], cwd, true);
+      console.log(
+        output.replace(
+          /^.*env\.(SESSION_SIGNING_KEY|BENCH_SECRET).*$/gm,
+          '[credential binding redacted]',
+        ),
+      );
+      return;
+    } catch (error) {
+      // A newly uploaded Worker can briefly be absent from the trigger API.
+      // Repeating this exact deploy is idempotent; app mutations never retry.
+      if (attempt === 2 || !/\[code: 10007\]/.test(error.message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+    }
+  }
+}
 async function cf(path, init = {}) {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${path}`, {
     ...init,
@@ -534,6 +553,7 @@ try {
       compatibility_date: '2025-04-01',
       vars: { API_BASE: api, GITHUB_ORG: 'runtime-canary', AGENT_BASE: api, RUNTIME_ENABLED: '1' },
       kv_namespaces: [{ binding: 'OAUTH_KV', id: kv }],
+      ...(remote ? { services: [{ binding: 'API_SERVICE', service: apiName }] } : {}),
       durable_objects: { bindings: [{ name: 'MCP_OBJECT', class_name: 'FasMcpAgent' }] },
       migrations: [{ tag: 'v1', new_sqlite_classes: ['FasMcpAgent'] }],
     }),
@@ -541,9 +561,9 @@ try {
   if (remote) {
     // Cleanup is registered before deployment so partial deploy failures are reaped.
     cleanup.push(() => cf(`/workers/scripts/${apiName}?force=true`, { method: 'DELETE' }));
-    await command(['exec', 'wrangler', 'deploy', '--config', backendConfig], 'packages/backend');
+    await deploy(backendConfig, 'packages/backend');
     cleanup.push(() => cf(`/workers/scripts/${mcpName}?force=true`, { method: 'DELETE' }));
-    await command(['exec', 'wrangler', 'deploy', '--config', mcpConfig], 'workers/mcp');
+    await deploy(mcpConfig, 'workers/mcp');
     // workers.dev routing can lag a successful deploy briefly.
     await ready(`${api}/health`);
     await ready(`${mcp}/.well-known/oauth-authorization-server`);

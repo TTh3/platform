@@ -15,7 +15,6 @@ import { s256Challenge, sha256Hex } from "./pkce.js";
 const HTTPS = "https://mcp.test";
 const API_BASE = "https://api.test";
 const SESSION = "fas-session-token";
-const CLIENT_REDIRECT = "https://client.example/callback?code=provider-code";
 
 const AUTH_REQUEST: AuthRequest = {
   responseType: "code",
@@ -47,7 +46,7 @@ function fakeKv() {
   return { kv: kv as unknown as KVNamespace, store, ttls };
 }
 
-function makeEnv(overrides: { parseThrows?: boolean; clientName?: string; authRequest?: AuthRequest } = {}) {
+function makeEnv(overrides: { parseThrows?: boolean; clientName?: string; authRequest?: AuthRequest; apiService?: Fetcher } = {}) {
   const { kv, store, ttls } = fakeKv();
   const authRequest = overrides.authRequest ?? AUTH_REQUEST;
   const completeAuthorization = vi.fn(async (_opts: CompleteAuthorizationOptions) => ({
@@ -66,6 +65,7 @@ function makeEnv(overrides: { parseThrows?: boolean; clientName?: string; authRe
   const env = {
     OAUTH_KV: kv,
     API_BASE,
+    API_SERVICE: overrides.apiService,
     OAUTH_PROVIDER: { parseAuthRequest, completeAuthorization, lookupClient },
   };
   return { env, store, ttls, completeAuthorization, parseAuthRequest };
@@ -477,6 +477,30 @@ describe("GET /callback", () => {
 // ── consent (#738) ──────────────────────────────────────────────
 
 describe("consent step", () => {
+  it("redeems PKCE and verifies identity through the optional backend service binding", async () => {
+    const publicFetch = vi.fn();
+    vi.stubGlobal("fetch", publicFetch);
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const service = {
+      async fetch(input: string, init?: RequestInit) {
+        expect(this).toBe(service);
+        requests.push({ url: input, init });
+        if (input.endsWith("/v1/auth/session/exchange")) return Response.json({ fas_session: SESSION });
+        if (input.endsWith("/v1/auth/me")) return ME_OK();
+        return new Response(null, { status: 404 });
+      },
+    };
+    const { env, completeAuthorization } = makeEnv({ apiService: service as unknown as Fetcher });
+    const flow = await startFlow(env);
+    expect((await signIn(env, flow)).status).toBe(302);
+    expect(requests.map((r) => r.url)).toEqual([`${API_BASE}/v1/auth/session/exchange`, `${API_BASE}/v1/auth/me`]);
+    expect(JSON.parse(String(requests[0]?.init?.body))).toEqual({ code: "one-time-code", code_verifier: expect.any(String) });
+    expect(new Headers(requests[1]?.init?.headers).get("Authorization")).toBe(`Bearer ${SESSION}`);
+    expect(requests.every((r) => r.init?.redirect === "manual")).toBe(true);
+    expect(completeAuthorization.mock.calls[0]?.[0]?.props?.token).toBe(SESSION);
+    expect(publicFetch).not.toHaveBeenCalled();
+  });
+
   it("shows and grants explicit live app scopes independently of publishing permissions", async () => {
     const { env, parseAuthRequest, completeAuthorization } = makeEnv();
     const scopes = ["app_read", "app_write", "app_destructive"];

@@ -13,6 +13,7 @@ export const RUNTIME_HTTP_TIMEOUT_MS = 12_000;
 
 export interface RuntimeContext {
   apiBase: string;
+  apiService?: Fetcher;
   token?: string;
   scopes?: string[] | null;
   readOnly?: boolean;
@@ -101,15 +102,26 @@ async function request(context: RuntimeContext, path: string, body?: unknown, is
   if (denied) return denied;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), RUNTIME_HTTP_TIMEOUT_MS);
+  let failureStage: "network" | "response_limit" | "invalid_json" = "network";
   try {
-    const response = await fetch(`${context.apiBase}${path}`, {
+    const url = `${context.apiBase}${path}`;
+    const init: RequestInit = {
       method: body === undefined ? "GET" : "POST",
       headers: { Authorization: `Bearer ${context.token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
-      redirect: "error",
-    });
+      // Workerd supports manual redirects; never forward the session bearer to
+      // a redirected destination, even when a backend route is misconfigured.
+      redirect: "manual",
+    };
+    const response = context.apiService ? await context.apiService.fetch(url, init) : await fetch(url, init);
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      return error(isCall ? uncertain : "Live app access refused a backend redirect. No request was forwarded to its destination.");
+    }
+    failureStage = "response_limit";
     const raw = await readBounded(response);
+    failureStage = "invalid_json";
     const result: unknown = JSON.parse(raw);
     if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("invalid_response");
     const data = result as Record<string, unknown>;
@@ -125,7 +137,7 @@ async function request(context: RuntimeContext, path: string, body?: unknown, is
     return error(
       isCall
         ? uncertain
-        : "Could not reach live app access within its response limits. Check the connection and activate AI access in the app, then discover sessions again.",
+        : `Could not reach live app access within its response limits (${failureStage}). Check the connection and activate AI access in the app, then discover sessions again.`,
     );
   } finally {
     clearTimeout(timeout);

@@ -58,6 +58,30 @@ describe("runtime scope isolation", () => {
 });
 
 describe("hosted runtime dispatch", () => {
+  it("uses the backend service binding with its receiver and configured URL, without public fetch", async () => {
+    const publicFetch = vi.fn();
+    vi.stubGlobal("fetch", publicFetch);
+    const seen: Array<{ url: string; init?: RequestInit }> = [];
+    const service = {
+      async fetch(input: string, init?: RequestInit) {
+        expect(this).toBe(service);
+        seen.push({ url: input, init });
+        return Response.json({ result: { quantity: 3 } });
+      },
+    };
+    const result = await createRuntimeHandlers(() => ({ ...base, apiService: service as unknown as Fetcher })).appCall({
+      ...target,
+      tool: "read",
+    });
+    expect(result.isError).toBeUndefined();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("https://api.test/v1/runtime/call");
+    expect(seen[0]?.init?.redirect).toBe("manual");
+    expect(new Headers(seen[0]?.init?.headers).get("Authorization")).toBe("Bearer session-secret");
+    expect(JSON.parse(String(seen[0]?.init?.body)).session_id).toBe(target.session_id);
+    expect(publicFetch).not.toHaveBeenCalled();
+  });
+
   it("discovers exact sessions and tools using only the current account session", async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ sessions: [] }));
     vi.stubGlobal("fetch", fetcher);
@@ -72,7 +96,7 @@ describe("hosted runtime dispatch", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual(target);
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer replacement-session");
-    expect(init.redirect).toBe("error");
+    expect(init.redirect).toBe("manual");
   });
 
   it("derives grants server-side and preserves the exact device target and local result", async () => {
@@ -111,6 +135,46 @@ describe("hosted runtime dispatch", () => {
     expect(result.isError).toBe(true);
     expect(body(result)).toContain("8 KiB");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([301, 302, 303, 307, 308])("does not follow a backend HTTP %s redirect or forward credentials", async (status) => {
+    const canceled = vi.fn();
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({ cancel: canceled });
+      return new Response(stream, { status, headers: { Location: "https://another-host.test/private-target" } });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const handlers = createRuntimeHandlers(() => base);
+    const discovery = await handlers.listOpenApps();
+    expect(discovery.isError).toBe(true);
+    expect(body(discovery)).toContain("refused a backend redirect");
+    const mutation = await handlers.appCall({ ...target, tool: "add" });
+    expect(mutation.isError).toBe(true);
+    expect(body(mutation)).toContain("outcome is unknown");
+    expect(body(mutation)).not.toContain("No app operation was executed");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    for (const [url, init] of fetcher.mock.calls) {
+      expect(url).toMatch(/^https:\/\/api\.test\/v1\/runtime\//);
+      expect(init?.redirect).toBe("manual");
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer session-secret");
+    }
+    expect(canceled).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["network", "response_limit", "invalid_json"] as const)("reports only a fixed discovery failure stage (%s)", async (stage) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        if (stage === "network") throw new Error("sensitive transport details");
+        if (stage === "response_limit")
+          return new Response("sensitive content", { headers: { "Content-Length": String(RUNTIME_RESPONSE_BYTES + 1) } });
+        return new Response("sensitive invalid JSON");
+      }),
+    );
+    const failure = await createRuntimeHandlers(() => base).listOpenApps();
+    expect(failure.isError).toBe(true);
+    expect(body(failure)).toContain(`(${stage})`);
+    expect(body(failure)).not.toContain("sensitive");
   });
 
   it("does not retry or log content on a transport error after possible dispatch", async () => {

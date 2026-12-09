@@ -22,6 +22,8 @@ import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuild
 
 interface Env {
   API_BASE: string;
+  /** Internal backend transport; ordinary backend session checks still apply. */
+  API_SERVICE?: Fetcher;
   GITHUB_ORG: string;
   AGENT_BASE: string;
   MCP_OBJECT: DurableObjectNamespace;
@@ -155,6 +157,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
   async init() {
     registerRuntimeTools(this.server, () => ({
       apiBase: this.env.API_BASE,
+      apiService: this.env.API_SERVICE,
       token: this.props.token,
       scopes: this.props.scopes,
       readOnly: this.props.readOnly || this.env.MCP_READ_ONLY === "1",

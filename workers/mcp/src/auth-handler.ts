@@ -40,6 +40,7 @@ import { type McpScope, parseScopes } from "./safety.js";
 type Bindings = {
   OAUTH_KV: KVNamespace;
   API_BASE: string;
+  API_SERVICE?: Fetcher;
   OAUTH_PROVIDER: OAuthHelpers;
 };
 
@@ -170,12 +171,12 @@ app.get("/callback", async (c) => {
   let fasSession: string | null;
   let me: SignedInUser | null = null;
   try {
-    fasSession = await exchangeCode(c.env.API_BASE, code, pending.codeVerifier);
+    fasSession = await exchangeCode(c.env.API_BASE, code, pending.codeVerifier, c.env.API_SERVICE);
     if (!fasSession) return c.text("could not redeem the sign-in code — start again", 400);
     // The backend is the only verifier: it checks signature, expiry and
     // revocation. The backend mints `aud: console` for app_id=mcp on this
     // worker's own origin (#495); anything else could not drive the tools below.
-    me = await fetchMe(c.env.API_BASE, fasSession);
+    me = await fetchMe(c.env.API_BASE, fasSession, c.env.API_SERVICE);
   } catch {
     return c.text("could not reach FreeAppStore to finish signing in — try connecting again in a moment", 502);
   }
@@ -299,10 +300,13 @@ h1{font-size:20px;margin:0 0 12px}.muted{color:#64748b;font-size:14px}ul{padding
 }
 
 /** Ask the backend who a session belongs to. Null when it refuses the token. */
-async function fetchMe(apiBase: string, session: string): Promise<SignedInUser | null> {
-  const res = await fetch(`${apiBase}/v1/auth/me`, {
+async function fetchMe(apiBase: string, session: string, apiService?: Fetcher): Promise<SignedInUser | null> {
+  const url = `${apiBase}/v1/auth/me`;
+  const init: RequestInit = {
     headers: { Authorization: `Bearer ${session}`, "User-Agent": "freeappstore-mcp" },
-  });
+    redirect: "manual",
+  };
+  const res = apiService ? await apiService.fetch(url, init) : await fetch(url, init);
   if (!res.ok) return null;
   const data = (await res.json().catch(() => null)) as { id?: unknown; aud?: unknown; login?: unknown } | null;
   if (typeof data?.id !== "string" || typeof data.aud !== "string") return null;
@@ -311,12 +315,15 @@ async function fetchMe(apiBase: string, session: string): Promise<SignedInUser |
 
 /** Trade the one-time code for the session, server to server. The verifier is
  *  the credential here — the code alone is not redeemable. */
-async function exchangeCode(apiBase: string, code: string, codeVerifier: string): Promise<string | null> {
-  const res = await fetch(`${apiBase}/v1/auth/session/exchange`, {
+async function exchangeCode(apiBase: string, code: string, codeVerifier: string, apiService?: Fetcher): Promise<string | null> {
+  const url = `${apiBase}/v1/auth/session/exchange`;
+  const init: RequestInit = {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": "freeappstore-mcp" },
     body: JSON.stringify({ code, code_verifier: codeVerifier }),
-  });
+    redirect: "manual",
+  };
+  const res = apiService ? await apiService.fetch(url, init) : await fetch(url, init);
   if (!res.ok) return null;
   const data = (await res.json().catch(() => null)) as { fas_session?: string } | null;
   return data?.fas_session ?? null;

@@ -70,6 +70,11 @@ ran. App content is relayed to the connected AI client/provider, without being
 stored in FAS application databases or per-call audit logs. See the
 [live app integration and operating guide](../../docs/app-runtime.md).
 
+OAuth identity/code exchange and live runtime requests use the `API_SERVICE`
+binding to `freeappstore-api`, preserving backend user authorization while
+avoiding public Worker-to-Worker routing. Local harnesses without the binding use
+the configured `API_BASE`. Redirects are handled manually and refused.
+
 MCP SSE response replay storage is disabled: the Agents library otherwise
 persists complete tool responses while they are in flight. An interrupted result
 cannot be recovered through `Last-Event-ID`; inspect current app state before
