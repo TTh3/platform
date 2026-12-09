@@ -1663,14 +1663,17 @@ async function serveArtifact(c: Ctx, meta: boolean) {
     return c.text('not found', 404);
   const object = await c.env.GENERATED!.get(meta ? row.meta_key! : row.object_key);
   if (!object) return c.text('not found', 404);
+  // Hono merges the prepared context headers into a returned Response. Replace
+  // the middleware's private default only after validating these public bytes;
+  // setting this solely on the new Response lets the prepared default win.
+  c.header(
+    'Cache-Control',
+    v === undefined ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+  );
   return new Response(object.body, {
     headers: {
       'Content-Type': meta ? 'application/json' : row.content_type,
       'Content-Length': String(object.size),
-      // A withdrawn artifact must not stay cached for long, unless the URL
-      // names the exact bytes (the manifest's ?v=).
-      'Cache-Control':
-        v === undefined ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'inline',
     },
