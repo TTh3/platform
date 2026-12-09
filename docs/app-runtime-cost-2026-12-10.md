@@ -10,6 +10,7 @@ are UTC; this report was prepared on 2026-12-10 in Australia/Melbourne.
 | Evidence | Source | What it establishes |
 | --- | --- | --- |
 | [Ten-minute hosted recheck 48315119178](https://github.com/freeappstore-online/platform/actions/runs/48315119178) | `2de7c09beb1e093c5551ff7d7e928b0af7675b7f` | 16 behavior checks passed; resources retained for ten-minute ingestion wait; DO/KV cost evidence still missing |
+| Late read-only recollection of run 48315119178, 2026-12-09 14:07:32.893 UTC | Same workload; collector `dbacf5760c329b9e5f650f0892dda052f43570ed` | Some DO and D1 storage measurements arrived after cleanup; four billing meters and exact idle duration remain unknown |
 | [Hosted canary 48307359458](https://github.com/freeappstore-online/platform/actions/runs/48307359458) | Workload source `fcc3c40c7ce398b65d3bb374685bd5b13725be8a` | Reference MCP client, real OAuth/PKCE/consent/provider and app runtime, synthetic browser app, partial provider metrics |
 | [Collector run 48311534555](https://github.com/freeappstore-online/platform/actions/runs/48311534555) | Same workload; collector `f8ef15ab5bc96167c61f2e695e379b8ca71590cb` | A later query of the original resource IDs/windows; not another execution of the workload |
 | [Schema inspection 48307352856](https://github.com/freeappstore-online/platform/actions/runs/48307352856) | Provider schema inspection | Available fields/units only; not a workload measurement |
@@ -81,6 +82,64 @@ this artifact contains no separate namespace-removal proof.
 
 The hosted functional success therefore closes a behavior gate for `2de7c09b`,
 not the complete cost gate or later slow-consumer/source validation.
+
+### Late-arriving object evidence
+
+A **read-only recollection at 2026-12-09 14:07:32.893 UTC** queried the same
+recorded resources and workload windows, without repeating operations or
+deploying. This is after the original canary's cleanup. The
+[sanitized feature evidence](runtime-evidence/feature-2026-12-10-late.json)
+preserves aggregates, per-phase observations, coverage and a raw-evidence hash;
+resource identifiers, credentials and app content are omitted.
+
+| Late feature meter | Observed aggregate | Qualification |
+| --- | ---: | --- |
+| DO invocation requests / reported errors | 87 / 23 | All three namespace classes observed; some rows sampled |
+| Invocation types | HTTP 34; JavaScript RPC 36; hibernation 17 | Raw categories, not one uniformly priced request meter |
+| DO active time / CPU | 23,836,948 / 209,423 microseconds | Returned periodic rows only |
+| DO duration | 3.051129344 GB-s | Periodic total covers relay and MCP classes, not the admission class |
+| DO SQLite rows read / written | 1,258 / 182 | Periodic rows; includes platform/session metadata work |
+| D1 analytics rows read / written | 100 / 27 | Database-scoped, overlapping query dataset excluded |
+| D1 maximum database size | 36,864 bytes | Observed maximum, not a GB-month invoice |
+
+Invocation totals include all three registered classes (`RuntimeRelay`,
+`RuntimeAdmissions`, `FasMcpAgent`). Their row sample intervals range from 1 to
+1.44. The periodic total includes only two classes, with returned sample interval
+1 for each. It omits `RuntimeAdmissions`, although an independent active-phase
+query contains that class. These separate observations do not establish a
+complete, reconciled all-class periodic total. The reported error count is also
+not independently classified into expected denials, stream closures and
+unexpected failures; do not silently equate it with 23 failed user operations.
+
+| Periodic-duration window | Returned duration | Status |
+| --- | ---: | --- |
+| Active commands | 0.026778496 GB-s | Two returned class rows, sample interval 1 |
+| Connected idle | Unknown | No returned periodic sample; not zero |
+| Slow mutation | 2.821259136 GB-s | Two returned class rows, sample interval 1 |
+| Activation burst | Unknown | No returned periodic sample; not zero |
+
+The earlier empty DO results were therefore affected by evidence freshness:
+measurements eventually appeared even after the ten-minute collection attempt.
+Independent diagnostic queries reported second-level periods in the workload's
+13:44–13:46 UTC interval. This does not confirm a coarse-bucket filter bug as
+the cause of every missing dataset. Different filters, sampling and ingestion
+freshness must remain explicit in comparisons.
+
+There is a useful conditional test, but it is **not established by this
+artifact**: if a complete unsampled all-class total covering the idle window were
+confirmed, its nonnegative total would bound idle duration from above. A single
+128 MB object billed awake for the entire 65.001-second idle interval would
+consume about 8.320128 GB-s. The present 3.051129344 GB-s aggregate lacks complete
+class/period coverage and cannot alone rule that behavior out or supply an exact
+idle cost. Worker CPU and duration are not substitutes for the missing idle DO
+observation.
+
+The late collector still reports `billingTotalsComplete: false` and
+`idleDurationEvidenceComplete: false`. Four billing datasets remain without
+samples: Worker usage after cleanup, DO SQLite storage, KV operations and KV
+storage. Earlier provisional Worker figures remain historical evidence; they
+must not be combined with this snapshot as a reconciled invoice. Production
+cost acceptance remains blocked.
 
 ## Measurements and attribution limits
 
@@ -170,8 +229,8 @@ period already exceeds both published included allocations, so an estimate must
 budget additional Worker usage at the applicable marginal rates. Other meters
 remain sampled or incomplete; no total remaining billing headroom or exact
 incremental invoice is established. The billing reconciliation retains ten
-feature analytics errors; the separate ten-minute hosted recheck retains six.
-Neither collection establishes a total runtime cost estimate.
+feature analytics errors; the ten-minute hosted recheck retains six and its
+late recollection retains four. None establishes a total runtime cost estimate.
 
 Historically, the [Actions billing metadata run 48315699808](https://github.com/freeappstore-online/platform/actions/runs/48315699808),
 collected at **2026-12-09 13:44:56.448 UTC**, records the exact access blocker:
