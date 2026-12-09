@@ -11,7 +11,8 @@ The final expanded [hosted validation 48320883089](https://github.com/freeappsto
 **succeeded** on source `dccbbf593a8f3b31d321088ef9b26ff2742a6cbc`. Its real
 Cloudflare/reference-MCP/browser workload ran **2026-12-09
 14:17:48.813–14:19:52.094 UTC**, with all **20 behavior checks passing**. The
-workflow finished at 14:31:12.508 UTC. Its
+validation report was finalized at 14:31:12.508 UTC; the independent cleanup job
+completed at 14:31:29 UTC. Its
 `runtime-evidence-48320883089/runtime-evidence.json` artifact records the exact
 source, checks, phases and collection status.
 
