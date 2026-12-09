@@ -523,6 +523,8 @@ describe("consent step", () => {
     const grant = completeAuthorization.mock.calls[0]?.[0];
     expect(grant?.scope).toEqual(scopes);
     expect(grant?.props?.scopes).toEqual(scopes);
+    // Another session or device of the same client keeps its own grant.
+    expect(grant?.revokeExistingGrants).toBe(false);
   });
 
   it("grants nothing on GET /callback: it shows who is asking, for which account and what", async () => {

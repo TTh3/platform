@@ -257,6 +257,10 @@ app.post("/callback", async (c) => {
     request: consent.req,
     userId: consent.userId.replace(/:/g, "_"),
     scope: consent.scopes,
+    // A client id is shared by every install of that client (CIMD: all Claude Code
+    // copies are one client), so the default "revoke this user's other grants for
+    // this client" signed out the user's other sessions and devices.
+    revokeExistingGrants: false,
     metadata: { label: consent.userId },
     props: {
       userId: consent.userId,
