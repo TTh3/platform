@@ -17,6 +17,8 @@ on:
       # backend itself doesn't change. Skipping these previously left
       # the deployed audit silently behind the source-of-truth fixes.
       - 'packages/compliance/**'
+      # Runtime limits/validation are bundled directly from the shared SDK source.
+      - 'packages/sdk/src/runtime-protocol.ts'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 

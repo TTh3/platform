@@ -178,6 +178,7 @@ const authListeners = new Set();
 const auth = { user: { id: 'gh:963' }, token: ${JSON.stringify(token)}, onChange(fn) { authListeners.add(fn); fn(this.user); return () => authListeners.delete(fn); } };
 const runtime = new Runtime('e2e', ${JSON.stringify(api)}, auth);
 let items = [];
+let handlerCalls = 0;
 function save() { localStorage.setItem('items', JSON.stringify(items)); document.querySelector('#items').textContent = JSON.stringify(items); }
 const tools = [
   {name:'read_items',description:'Read pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:true,destructive:false,handler:()=>items},
@@ -185,9 +186,10 @@ const tools = [
   {name:'clear_items',description:'Remove all pantry items.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:true,handler:()=>{items=[];save();return {count:0};}},
   {name:'slow_write',description:'Validation-only delayed acknowledgement.',inputSchema:{type:'object',properties:{},additionalProperties:false},readOnly:false,destructive:false,handler:async(_,ctx)=>{items.push('delayed');save();await new Promise(r=>setTimeout(r,11000));return {count:items.length};}}
 ];
-document.querySelector('#activate').onclick=()=>{session?.stop();session=runtime.expose({label:${JSON.stringify(label)},tools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
+const exposedTools=tools.map(tool=>({...tool,handler:(...args)=>{handlerCalls++;return tool.handler(...args);}}));
+document.querySelector('#activate').onclick=()=>{session?.stop();session=runtime.expose({label:${JSON.stringify(label)},tools:exposedTools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
 document.querySelector('#stop').onclick=()=>session?.stop();
-window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code});
+window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code,handlerCalls});
 window.runtimeSignOut=()=>{auth.user=null;auth.token=null;for(const listener of authListeners)listener(null);};
 </script></body></html>`;
 
@@ -446,6 +448,58 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     report.browsers.push('WebKit mobile viewport');
     check('WebKit phone UI updates via remote MCP');
     check('phone sign-out revokes its live session');
+    await phase('activation_burst', async () => {
+      const initialItems = await phone.locator('#items').textContent();
+      const initialHandlerCalls = await phone.evaluate(() => window.runtimeSession().handlerCalls);
+      let lastAdmittedSession;
+      const waitForNoSessions = async () => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const active = unpack(await call(client, 'list_open_apps')).sessions;
+          if (active.length === 0) return;
+          if (attempt === 2) assert.fail('stopped activation remains discoverable');
+          await delay(50);
+        }
+      };
+      await waitForNoSessions();
+      // The functional phases consumed three activations in this fresh canary.
+      // Five explicit activate/stop actions fill its eight-admission UTC budget.
+      for (let activation = 0; activation < 5; activation++) {
+        await phone.click('#activate');
+        await waitUntilOpen(phone);
+        lastAdmittedSession = await phone.evaluate(() => window.runtimeSession().id);
+        await phone.click('#stop');
+        await phone.waitForFunction(() => window.runtimeSession().status === 'closed', null, {
+          timeout: 1000,
+        });
+        await waitForNoSessions();
+      }
+      await phone.click('#activate');
+      await phone.waitForFunction(
+        () => ['error', 'closed'].includes(window.runtimeSession().status),
+        null,
+        { timeout: 20000 },
+      );
+      const denied = await phone.evaluate(() => window.runtimeSession());
+      assert.equal(denied.error, 'global_daily_activation_limit');
+      assert.equal(denied.id, null, 'over-budget activation never becomes addressable');
+      await waitForNoSessions();
+      const unavailable = await call(client, 'app_call', {
+        app_id: 'e2e',
+        session_id: lastAdmittedSession,
+        tool: 'add_item',
+        args: { name: 'must-not-queue' },
+      });
+      assert.equal(unavailable.isError, true);
+      await delay(100);
+      assert.equal(await phone.locator('#items').textContent(), initialItems);
+      assert.equal(
+        await phone.evaluate(() => window.runtimeSession().handlerCalls),
+        initialHandlerCalls,
+        'activation burst and denied operation execute no app handlers',
+      );
+    });
+    check('explicit activation burst stops at the global eight-per-day budget');
+    check('over-budget activation neither exposes tools nor executes or queues an app operation');
     report.finishedAt = new Date().toISOString();
     return report;
   } catch (error) {

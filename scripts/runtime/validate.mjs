@@ -574,6 +574,10 @@ try {
     // workers.dev routing can lag a successful deploy briefly.
     await ready(`${api}/health`);
     await ready(`${mcp}/.well-known/oauth-authorization-server`);
+    // Fresh workers.dev routes can return transient per-path 404s even after
+    // discovery is reachable. Let the control plane converge before starting
+    // one-time OAuth state/consent operations; never retry app operations.
+    await new Promise((resolve) => setTimeout(resolve, 45000));
   } else {
     await command(
       [
