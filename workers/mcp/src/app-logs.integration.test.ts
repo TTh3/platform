@@ -1,6 +1,10 @@
+import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HttpError } from "../../../packages/backend/src/lib/auth.js";
 import { signSession } from "../../../packages/backend/src/lib/session.js";
 import { hasSqlite, sqliteD1 } from "../../../packages/backend/src/lib/sqlite-d1.testutil.js";
+import { logsRoutes } from "../../../packages/backend/src/routes/logs.js";
+import type { Env } from "../../../packages/backend/src/types.js";
 
 // Capture the callbacks actually registered by init(), rather than testing a
 // parallel formatter that the live tool might never call.
@@ -26,10 +30,14 @@ vi.mock("./auth-handler.js", () => ({ AuthHandler: {} }));
 
 import { FasMcpAgent } from "./index.js";
 
-// This executes the backend under its own runtime without importing its entire
-// source graph into the MCP worker's differently configured TypeScript project.
-const backendModule = new URL("../../../packages/backend/src/index.ts", import.meta.url).href;
-const { app } = await import(backendModule);
+// Exercise the production log route, authorization and SQL, without importing
+// unrelated backend routes or requiring their packages to be built in MCP CI.
+const app = new Hono<{ Bindings: Env }>();
+app.route("/v1", logsRoutes);
+app.onError((error, context) => {
+  if (error instanceof HttpError) return context.json({ error: error.message }, error.status as 401);
+  return context.json({ error: "Internal server error" }, 500);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,7 +62,7 @@ describe.skipIf(!hasSqlite)("registered app_logs through backend SQL read", () =
       "fetch",
       vi.fn(async (url, init) => {
         seen.push(String(url));
-        return app.request(String(url), init, { DB: d1, SESSION_SIGNING_KEY: signing });
+        return app.request(String(url), init, { DB: d1, SESSION_SIGNING_KEY: signing } as Env);
       }),
     );
     const agent = new FasMcpAgent({} as DurableObjectState, {} as never);
