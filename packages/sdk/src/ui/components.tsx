@@ -915,7 +915,7 @@ export function KeyPrompt({ app, provider, providerName, message }: KeyPromptPro
   const name = providerName ?? provider;
   const msg =
     message ??
-    `This app uses ${name} and needs your API key. Your key is stored securely on the FreeAppStore platform and is never visible to the app.`;
+    `This app uses ${name}. Add your key or explicitly allow this app to use the key you already saved. Your key stays on the FreeAppStore platform and is never visible to the app.`;
   return (
     <div className="bg-panel border border-line rounded p-6 max-w-105 m-[2rem_auto] text-center">
       <div className="text-[1.5rem] mb-2">
@@ -933,7 +933,7 @@ export function KeyPrompt({ app, provider, providerName, message }: KeyPromptPro
           <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
         </svg>
       </div>
-      <div className="text-[1rem] font-bold text-ink mb-2">{name} API key required</div>
+      <div className="text-[1rem] font-bold text-ink mb-2">{name} API key access required</div>
       <p className="text-[0.85rem] text-muted m-[0_0_1rem] leading-[1.5]">{msg}</p>
       <button
         onClick={() => app.keys.manage(provider)}

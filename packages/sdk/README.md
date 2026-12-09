@@ -191,7 +191,8 @@ Users store their own API keys on the platform (encrypted AES-256-GCM). Apps nev
 const hasKey = await fas.keys.has('openai');
 
 // Redirect to platform key management page
-fas.keys.manage('openai');
+fas.keys.manage('openai'); // key management and explicit per-app permission
+const managementUrl = fas.keys.manageUrl('openai'); // native new-tab link preserves drafts
 
 // Check all configured providers
 const keys = await fas.keys.status();

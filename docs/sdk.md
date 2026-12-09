@@ -276,10 +276,11 @@ Users store their own API keys on the platform (encrypted AES-256-GCM). Keys are
 
 ```ts
 const hasKey = await fas.keys.has('openai');
-fas.keys.manage('openai');          // redirect to key management page
+fas.keys.manage('openai');          // redirect to key management and app consent
+const managementUrl = fas.keys.manageUrl('openai'); // native link; no navigation or grant
 await fas.keys.connect('proagentstore');    // OAuth-connected provider, per app (see proxy-and-keys.md)
 await fas.keys.disconnect('proagentstore'); // revoke it
-const keys = await fas.keys.status(); // check all configured providers
+const keys = await fas.keys.status(); // configured providers and granted:boolean for this app
 ```
 
 Supported providers: OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs.

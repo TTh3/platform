@@ -116,6 +116,7 @@ describe('DELETE /v1/auth/me', () => {
     const joined = (capture.batched ?? []).join(' | ');
     // Every user-scoped table must be swept, and the users row deleted last.
     for (const t of [
+      'DELETE FROM user_key_grants',
       'DELETE FROM user_api_keys',
       'DELETE FROM app_oauth_grants',
       'DELETE FROM kv',

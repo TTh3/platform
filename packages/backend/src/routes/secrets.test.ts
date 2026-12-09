@@ -95,6 +95,7 @@ function first(sql: string, bound: unknown[], d: FakeData): unknown | null {
   if (sql.startsWith('SELECT owner_id FROM apps')) {
     return d.apps.find((a) => a.id === bound[0]) ?? null;
   }
+  if (sql.startsWith('SELECT 1 FROM user_key_grants')) return null;
   if (sql.startsWith('SELECT 1 FROM app_secrets')) {
     const has = d.secrets.some((s) => s.app_id === bound[0] && s.name === bound[1]);
     return has ? { '1': 1 } : null;
@@ -1327,7 +1328,7 @@ describe('proxy: ANY /v1/apps/:appId/proxy/<host>/<path>', () => {
       },
     );
 
-    it("refuses a non-owner's key for an app session: no_grant (per-app grants are #504)", async () => {
+    it("refuses a non-owner's key for an app session: no_grant without explicit app consent (#504)", async () => {
       const res = await app.request(
         openai,
         { headers: { Authorization: await strangerAuth('weather') } },

@@ -49,8 +49,8 @@ For APIs that need an **end-user-owned** API key (OpenAI, Anthropic, etc.). User
 ### How it works
 
 1. User configures their API key on the platform key management page
-2. App checks if the user has a key: `await fas.keys.has('openai')`
-3. If not, prompt them: `<KeyPrompt app={fas} provider="openai" providerName="OpenAI" />`
+2. App checks whether its caller has usable access: `await fas.keys.has('openai')`. A configured key without this app's permission returns false.
+3. If not, let them add their key and explicitly approve this app on the platform page. Opening the page or saving a key never grants permission. Use the same account and sign-in method as in the app. Prompt them: `<KeyPrompt app={fas} provider="openai" providerName="OpenAI" />`
 4. The app owner declares the provider host once: `fas proxy allow "https://api.openai.com/" --user-key --methods POST`
 5. App calls `fas.proxy.fetch('api.openai.com/v1/...', options)` (or another supported provider host). The proxy maps the host to the user's provider key and injects it automatically. Without the `--user-key` rule from step 4 the proxy answers 403 and names `fas proxy allow`. For Anthropic the proxy also sends `anthropic-version: 2023-06-01`; browsers cannot send that header through CORS.
 
@@ -58,8 +58,9 @@ For APIs that need an **end-user-owned** API key (OpenAI, Anthropic, etc.). User
 
 ```ts
 const hasKey = await fas.keys.has('openai');
-fas.keys.manage('openai');            // redirect to key management
-const keys = await fas.keys.status(); // all configured providers
+fas.keys.manage('openai');            // redirect to key management and app consent
+const url = fas.keys.manageUrl('openai'); // native link; no navigation or grant
+const keys = await fas.keys.status(); // provider presence plus granted:boolean for this app
 ```
 
 ### Supported providers
@@ -85,7 +86,10 @@ The proxy sets `Authorization: Bearer <token>` (refreshing an expired token, and
 - Keys encrypted with AES-256-GCM
 - Per-user, per-provider isolation
 - Apps never see plaintext keys
-- A pasted vault key is spent only from a first-party (console) session or by the app's owner inside their own app; for everyone else the proxy answers 403 `no_grant` (the SDK throws `ProxyNoGrantError`, with `.provider`) until pasted-key per-app consent lands (#504). Connected OAuth providers use their existing per-user/app consent grants instead.
+- A pasted vault key is spent only from a first-party (console) session, by the app's owner, or after that user explicitly permits the exact provider/app pair on the platform key page. The app always uses the caller's own key. Other callers receive 403 `no_grant` (`ProxyNoGrantError` with `.provider`); this code alone does not establish whether a key is saved. Connected OAuth providers retain their separate grants.
+- On the first-party page, the signed-in identity and app are shown before Allow. Grant/revoke writes require console-audience bearer auth: `POST /v1/keys/:provider/grants/:appId` with `{confirm:"allow_user_key"}`, or `DELETE` at the same path. App-scoped tokens cannot grant themselves access. Unknown/connected providers and missing/non-FAS apps are refused.
+- Revocation blocks future requests; it cannot stop an upstream request already sent. Owner access remains implicit and is identified separately. Updating a saved key retains provider permissions; deleting the key revokes its grants, and re-adding it requires new consent. Account/app deletion removes grants.
+- To preserve an unsaved draft, render a native link to `fas.keys.manageUrl(provider)` with `target="_blank" rel="noopener noreferrer"`; keep the app mounted. Ask the user to return and retry explicitly. Do not automatically send a paid API request after granting access.
 - Users can revoke keys at any time
 - Provider usage and charges belong to the user's upstream account
 

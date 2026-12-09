@@ -26,6 +26,7 @@ export async function deleteAccount(env: Env, userId: string): Promise<void> {
   await revokeAppleTokens(env, userId);
   await db.batch([
     db.prepare('DELETE FROM apple_refresh_tokens WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM user_key_grants WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM user_api_keys WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM app_oauth_grants WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM oauth_connect_states WHERE user_id = ?').bind(userId),

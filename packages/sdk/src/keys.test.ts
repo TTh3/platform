@@ -23,6 +23,43 @@ describe('Keys.status', () => {
     expect(fetchMock.mock.calls[0]![1].headers.Authorization).toBe('Bearer tok');
   });
 
+  it('distinguishes configured-but-ungranted keys from usable keys and OAuth connections', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        keys: [
+          { provider: 'anthropic', granted: false },
+          { provider: 'openai', granted: true },
+          { provider: 'proagentstore', granted: true },
+        ],
+      }),
+    );
+    const keys = new Keys('chordbook', 'https://api.example', fakeAuth('tok'));
+    expect(await keys.has('anthropic')).toBe(false);
+    expect(await keys.has('openai')).toBe(true);
+    expect(await keys.has('proagentstore')).toBe(true);
+  });
+
+  it.each(['headers', 'body'])(
+    'discards status when the account changes during %s loading',
+    async (phase) => {
+      const auth = fakeAuth('A');
+      globalThis.fetch = vi.fn(async () => {
+        const data = { keys: [{ provider: 'anthropic', granted: true }] };
+        const response = Response.json(data);
+        if (phase === 'headers') auth.token = 'B';
+        else
+          Object.defineProperty(response, 'json', {
+            value: async () => {
+              auth.token = 'B';
+              return data;
+            },
+          });
+        return response;
+      });
+      expect(await new Keys('chordbook', 'https://api.example', auth).status()).toEqual([]);
+    },
+  );
+
   it('returns [] when signed out, without a request', async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
@@ -82,5 +119,28 @@ describe('Keys.connect / disconnect', () => {
       'https://api.example/v1/keys/proagentstore/connect?app=chordbook',
     );
     expect(fetchMock.mock.calls[0]![1].method).toBe('DELETE');
+  });
+});
+
+describe('Keys.manageUrl', () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).window;
+  });
+  it('returns the platform URL without navigating or spending a key; manage keeps its redirect', () => {
+    const href = 'https://chordbook.freeappstore.online/song/selected?source=saved';
+    const location = { href };
+    (globalThis as Record<string, unknown>).window = { location };
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+    const keys = new Keys('chordbook', 'https://api.example', fakeAuth('tok'));
+    const url = new URL(keys.manageUrl('anthropic'));
+    expect(url.origin + url.pathname).toBe('https://api.example/v1/keys');
+    expect(url.searchParams.get('app')).toBe('chordbook');
+    expect(url.searchParams.get('provider')).toBe('anthropic');
+    expect(url.searchParams.get('return')).toBe(href);
+    expect(location.href).toBe(href);
+    expect(fetchMock).not.toHaveBeenCalled();
+    keys.manage('anthropic');
+    expect(location.href).toBe(url.toString());
   });
 });

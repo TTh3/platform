@@ -3,7 +3,6 @@ import {
   type CurrentUser,
   FAS_APP_ROWS,
   HttpError,
-  isAppOwner,
   requireAppUser,
   requireConsoleAppOwner,
 } from '../lib/auth.js';
@@ -40,6 +39,7 @@ import {
 } from '../lib/proxy-receipts.js';
 import { privateUrlReason } from '../lib/public-host.js';
 import { CONSOLE_AUD } from '../lib/session.js';
+import { keyPermission } from '../lib/user-key-grants.js';
 import type { Env } from '../types.js';
 import { resolveUserKey } from './keys.js';
 
@@ -498,8 +498,8 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       proxyProvider(c, provider);
 
       // Connected providers already carry explicit consent bound to this user
-      // and app (#942); load that grant below. Pasted vault keys still need
-      // first-party/owner access until their per-app consent screen lands (#504).
+      // and app (#942); load that grant below. Pasted keys require first-party,
+      // owner or explicit per-user/provider/app permission (#504).
       const connectedProvider = CONNECTED_PROVIDERS[provider];
       if (!connectedProvider && user.aud !== CONSOLE_AUD) {
         const owner = await c.env.DB.prepare(
@@ -507,7 +507,15 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
         )
           .bind(appId)
           .first<{ owner_id: string | null }>();
-        if (!owner || !isAppOwner(user, owner.owner_id)) {
+        if (
+          !owner ||
+          !(
+            await keyPermission(c.env.DB, user.id, provider, {
+              id: appId,
+              owner_id: owner.owner_id,
+            })
+          ).granted
+        ) {
           proxyFailure(c, 'no_grant');
           return c.json(
             {
