@@ -35,7 +35,7 @@ export const CONNECTED_PROVIDERS: Record<string, ConnectedProvider> = {
     clientId: 'freeappstore-backend',
     redirectUri: 'https://api.freeappstore.online/v1/keys/proagentstore/callback',
     scope: 'web.extract',
-    diagnosticHeaders: false,
+    diagnosticHeaders: true, // PAGS #1773 API contract deployed and verified.
     allows: (method, pathname) =>
       (method === 'POST' && PAGS_TASKS.test(pathname)) ||
       (method === 'GET' && PAGS_TASK.test(pathname)),
