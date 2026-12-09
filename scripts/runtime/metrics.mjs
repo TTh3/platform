@@ -2,6 +2,65 @@
 // cleanup using its recorded namespace/database IDs, without creating resources.
 import assert from 'node:assert/strict';
 
+/** Exact resource coverage for billing totals; missing actors are unknown, not zero. */
+export function assessRuntimeAttribution({ scope, rows, resourceIds, attributionCaveat = false }) {
+  assert(['worker', 'object', 'kv'].includes(scope), 'Unsupported attribution scope');
+  const normalize = (value) => {
+    if (typeof value !== 'string' || !value || value === '__unknown__') return null;
+    if (scope === 'worker') return value;
+    if (
+      !/^[a-f0-9]{32}$/i.test(value) &&
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
+    )
+      return null;
+    return value.replaceAll('-', '').toLowerCase();
+  };
+  const expected = new Set(),
+    observed = new Set();
+  let invalidExpectedCount = 0,
+    unknownCount = 0;
+  for (const value of resourceIds ?? []) {
+    const id = normalize(value);
+    if (id) expected.add(id);
+    else invalidExpectedCount++;
+  }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const dimensions = row?.dimensions;
+    const values =
+      scope === 'worker'
+        ? [dimensions?.scriptName]
+        : Array.isArray(dimensions?.namespaceIds)
+          ? dimensions.namespaceIds
+          : [dimensions?.namespaceId];
+    if (!values.length) unknownCount++;
+    for (const value of values) {
+      const id = normalize(value);
+      if (id) observed.add(id);
+      else unknownCount++;
+    }
+  }
+  const missing = [...expected].filter((id) => !observed.has(id)).sort();
+  const foreign = [...observed].filter((id) => !expected.has(id)).sort();
+  return {
+    complete:
+      expected.size > 0 &&
+      Array.isArray(rows) &&
+      rows.length > 0 &&
+      !missing.length &&
+      !foreign.length &&
+      !unknownCount &&
+      !invalidExpectedCount &&
+      !attributionCaveat,
+    expected: [...expected].sort(),
+    observed: [...observed].sort(),
+    missing,
+    foreign,
+    unknownCount,
+    invalidExpectedCount,
+    attributionCaveat: !!attributionCaveat,
+  };
+}
+
 export async function collectMetrics({
   account,
   apiToken,
@@ -566,6 +625,32 @@ export async function collectMetrics({
     } catch (error) {
       recordError(dataset, 'schema-or-scope', error);
     }
+  }
+  for (const evidence of Object.values(result.datasets)) {
+    if (
+      evidence.status === 'not_applicable' ||
+      !['worker', 'object', 'kv'].includes(evidence.scope)
+    )
+      continue;
+    const resourceIds =
+      evidence.scope === 'worker'
+        ? scriptNames
+        : evidence.scope === 'object'
+          ? wantedNamespaces
+          : resources.kv
+            ? [resources.kv]
+            : [];
+    evidence.attributionCoverage = assessRuntimeAttribution({
+      scope: evidence.scope,
+      rows: evidence.total,
+      resourceIds,
+      attributionCaveat: !!evidence.attributionCaveat,
+    });
+    // Nonempty sums from two actors cannot establish the total cost of three
+    // actors used by this canary. Unknown script names cannot establish which
+    // isolated Worker was measured, even if the query selected those names.
+    evidence.billingTotalComplete =
+      evidence.billingTotalComplete && evidence.attributionCoverage.complete;
   }
   const billingDatasets = Object.values(result.datasets).filter(
     (dataset) => dataset.requiredForBilling,
