@@ -483,8 +483,10 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       const lifecycle = await second.context().newCDPSession(second);
       const started = Date.now();
       let pauseTimer;
+      let pauseEvaluation;
       try {
         await lifecycle.send('Debugger.enable');
+        await lifecycle.send('Debugger.setSkipAllPauses', { skip: false });
         const paused = new Promise((resolve, reject) => {
           lifecycle.once('Debugger.paused', () => resolve());
           pauseTimer = setTimeout(
@@ -492,9 +494,16 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
             5000,
           );
         });
-        // Page lifecycle freezing does not necessarily stop WebSocket callbacks.
-        // Confirm the JS engine is paused before sending the real relay call.
-        await Promise.all([paused, lifecycle.send('Debugger.pause')]);
+        // An idle page may execute no next statement for Debugger.pause to stop.
+        // Execute a real breakpoint, and await its event rather than the evaluate
+        // result (which intentionally cannot settle until execution resumes).
+        pauseEvaluation = lifecycle.send('Runtime.evaluate', {
+          expression: 'debugger; undefined',
+          returnByValue: true,
+          disableBreaks: false,
+        });
+        pauseEvaluation.catch(() => {});
+        await paused;
         clearTimeout(pauseTimer);
         const unavailable = await call(client, 'app_call', {
           ...secondTarget,
@@ -521,6 +530,7 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
         await lifecycle.send('Debugger.resume').catch(() => {});
         await lifecycle.send('Debugger.disable').catch(() => {});
         await lifecycle.detach();
+        await pauseEvaluation?.catch(() => {});
       }
       await delay(250);
       assert.equal(
