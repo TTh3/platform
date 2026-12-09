@@ -20,6 +20,7 @@ if (process.env.GITHUB_ACTIONS === 'true') {
   console.log(`::add-mask::${secret}`);
 }
 const backendConfig = resolve('packages/backend/runtime-validation.generated.json');
+const backendEntry = resolve('packages/backend/runtime-validation.generated.ts');
 const mcpConfig = resolve('workers/mcp/runtime-validation.generated.json');
 const processes = [];
 const cleanup = [];
@@ -87,7 +88,7 @@ async function port() {
 async function startLocal(config, cwd, chosen, healthPath = '/health') {
   const child = spawn(
     'pnpm',
-    ['exec', 'wrangler', 'dev', '--config', config, '--port', String(chosen)],
+    ['exec', 'wrangler', 'dev', '--config', config, '--ip', '127.0.0.1', '--port', String(chosen)],
     { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
   );
   processes.push(child);
@@ -113,7 +114,9 @@ async function startLocal(config, cwd, chosen, healthPath = '/health') {
       await new Promise((r) => setTimeout(r, 200));
     }
   }
-  throw new Error('canary Worker startup timed out');
+  throw new Error(
+    `canary Worker startup timed out (${cwd}): ${log.replaceAll(key, '[redacted]').replaceAll(secret, '[redacted]')}`,
+  );
 }
 async function graphql(query) {
   const r = await fetch('https://api.cloudflare.com/client/v4/graphql', {
@@ -270,12 +273,15 @@ try {
     observability: { enabled: false },
     limits: { cpu_ms: 50 },
   };
+  // Keep the entry inside the backend package so pnpm dependency resolution
+  // finds Hono. Its two-level relative repository imports remain unchanged.
+  await writeFile(backendEntry, await readFile('scripts/runtime/backend.ts', 'utf8'));
   await writeFile(
     backendConfig,
     JSON.stringify({
       ...base,
       name: apiName,
-      main: '../../scripts/runtime/backend.ts',
+      main: 'runtime-validation.generated.ts',
       vars: {
         SESSION_SIGNING_KEY: key,
         BENCH_SECRET: secret,
@@ -371,6 +377,7 @@ try {
     }
   }
   await rm(backendConfig, { force: true });
+  await rm(backendEntry, { force: true });
   await rm(mcpConfig, { force: true });
   report.finishedAt = new Date().toISOString();
   await writeFile('runtime-evidence.json', `${JSON.stringify(report, null, 2)}\n`);

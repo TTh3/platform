@@ -20,4 +20,5 @@ test-results/
 
 # Disposable runtime validation configs contain random per-run credentials.
 runtime-validation.generated.json
+runtime-validation.generated.ts
 /runtime-evidence.json
