@@ -14,6 +14,16 @@ const { StreamableHTTPClientTransport } = await import(
 const requireBrowser = createRequire(new URL('../../packages/e2e/package.json', import.meta.url));
 const { chromium, webkit } = requireBrowser('@playwright/test');
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const CALLBACK_ERRORS = new Set([
+  'missing nonce, state or code',
+  'invalid or expired nonce',
+  'invalid OAuth request',
+  'state mismatch',
+  'this sign-in was started in a different browser — start again',
+  'could not redeem the sign-in code — start again',
+  'could not reach FreeAppStore to finish signing in — try connecting again in a moment',
+  'invalid session',
+]);
 
 export async function sessionToken(key, aud, uid = 'gh:963') {
   const now = Math.floor(Date.now() / 1000);
@@ -83,8 +93,12 @@ async function oauth(api, mcp, secret, scope) {
   const delivery = await signedIn.json();
   assert.equal(delivery.ok, true);
   const consent = await fetch(delivery.url, { headers: { Cookie: cookie }, redirect: 'manual' });
-  assert.equal(consent.status, 200, 'real OAuth consent page');
   const html = await consent.text();
+  assert.equal(
+    consent.status,
+    200,
+    `real OAuth consent page: ${CALLBACK_ERRORS.has(html.trim()) ? html.trim() : 'unrecognized response'}`,
+  );
   assert(html.includes('Allow access') || html.includes('Allow '), 'consent text exists');
   const nonce = new URL(delivery.url).searchParams.get('nonce');
   const allowed = await fetch(`${mcp}/callback`, {
@@ -231,6 +245,28 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
       );
     }
     const phone = await pageFor(browser, 'Canary phone');
+    // Check the exact backend boundary separately so the MCP's deliberately
+    // generic transport error does not conceal a canary binding/bootstrap bug.
+    const runtimeProbe = await fetch(`${api}/v1/runtime/apps`, {
+      headers: { Authorization: `Bearer ${await sessionToken(key, 'console')}` },
+    });
+    const runtimeProbeText = await runtimeProbe.text();
+    let runtimeProbeBody;
+    try {
+      runtimeProbeBody = JSON.parse(runtimeProbeText);
+    } catch {
+      assert.fail(`runtime backend probe HTTP ${runtimeProbe.status}: non-JSON response`);
+    }
+    assert(
+      runtimeProbe.ok,
+      `runtime backend probe HTTP ${runtimeProbe.status}: ${
+        typeof runtimeProbeBody.error === 'string' && /^[a-z_]{1,80}$/.test(runtimeProbeBody.error)
+          ? runtimeProbeBody.error
+          : 'unrecognized error'
+      }`,
+    );
+    assert.deepEqual(runtimeProbeBody, { sessions: [] });
+    check('signed console backend discovery boundary');
     assert.equal(unpack(await call(client, 'list_open_apps')).sessions.length, 0);
     await phone.click('#activate');
     await waitUntilOpen(phone);
@@ -338,6 +374,10 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     check('phone sign-out revokes its live session');
     report.finishedAt = new Date().toISOString();
     return report;
+  } catch (error) {
+    // Preserve completed, content-free checks when a later boundary fails.
+    error.runtimeEvidence = report;
+    throw error;
   } finally {
     await Promise.allSettled([
       client.close(),
