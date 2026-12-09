@@ -46,6 +46,12 @@ seconds; completed/failed calls release their timers and pending state. Discover
 and calls have rate limits, sessions have finite call and byte budgets, and daily
 admissions bound reconnect abuse. All limits are enforced on the trusted relay.
 
+A separate global admission object reserves at most eight pilot activations per
+UTC day across accounts. Reservation writes occur only on activation, never on
+tool messages, and leases end by the reservation day's boundary. A cap must not
+be confused with a complete account bill cap: unauthenticated traffic, OAuth and
+other platform work remain outside these admitted-session limits.
+
 After a mutation is sent, a lost response is an **unknown outcome**, not evidence
 the mutation failed. Neither the relay nor SDK automatically replays it. The
 assistant should inspect current state before deciding whether to issue a new

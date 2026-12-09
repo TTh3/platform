@@ -11,6 +11,7 @@ import { signSession, timingSafeEqual } from '../../packages/backend/src/lib/ses
 import { runtimeRoutes } from '../../packages/backend/src/routes/runtime.js';
 import type { Env } from '../../packages/backend/src/types.js';
 
+export { RuntimeAdmissions } from '../../packages/backend/src/do/runtime-admissions.js';
 export { RuntimeRelay } from '../../packages/backend/src/do/runtime-relay.js';
 
 type CanaryEnv = Env & { BENCH_SECRET: string; MCP_ORIGIN: string; BENCH_LOCAL?: string };

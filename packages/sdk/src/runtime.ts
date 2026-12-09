@@ -47,6 +47,9 @@ const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SERVER_ERRORS = new Set([
   'session_limit_stop_another_session',
   'daily_activation_limit',
+  'global_daily_activation_limit',
+  'runtime_budget_unavailable',
+  'runtime_budget_expired_reactivate',
   'session_expired_or_disabled',
   'session_revoked',
   'response_budget_exceeded',

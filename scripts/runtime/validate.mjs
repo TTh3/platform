@@ -18,6 +18,9 @@ const secret = crypto.randomUUID() + crypto.randomUUID();
 if (process.env.GITHUB_ACTIONS === 'true') {
   console.log(`::add-mask::${key}`);
   console.log(`::add-mask::${secret}`);
+  // Wrangler displays shortened binding values; mask those displays as well.
+  console.log(`::add-mask::${key.slice(0, 24)}`);
+  console.log(`::add-mask::${secret.slice(0, 24)}`);
 }
 const backendConfig = resolve('packages/backend/runtime-validation.generated.json');
 const backendEntry = resolve('packages/backend/runtime-validation.generated.ts');
@@ -117,6 +120,22 @@ async function startLocal(config, cwd, chosen, healthPath = '/health') {
   throw new Error(
     `canary Worker startup timed out (${cwd}): ${log.replaceAll(key, '[redacted]').replaceAll(secret, '[redacted]')}`,
   );
+}
+async function ready(url) {
+  const until = Date.now() + 45000;
+  let status;
+  do {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      status = response.status;
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch {
+      status = 'unreachable';
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  } while (Date.now() < until);
+  throw new Error(`Deployed canary readiness failed: ${new URL(url).pathname} HTTP ${status}`);
 }
 async function graphql(query) {
   const r = await fetch('https://api.cloudflare.com/client/v4/graphql', {
@@ -267,7 +286,7 @@ try {
     mcp = `http://127.0.0.1:${await port()}`;
   }
   const base = {
-    compatibility_date: '2026-12-09',
+    compatibility_date: '2026-01-01',
     compatibility_flags: ['nodejs_compat'],
     workers_dev: true,
     observability: { enabled: false },
@@ -288,10 +307,16 @@ try {
         BENCH_LOCAL: remote ? '0' : '1',
         MCP_ORIGIN: mcp,
         RUNTIME_ENABLED: '1',
+        RUNTIME_DAILY_ADMISSIONS: '8',
       },
       d1_databases: [{ binding: 'DB', database_name: name, database_id: db }],
-      durable_objects: { bindings: [{ name: 'APP_RUNTIME', class_name: 'RuntimeRelay' }] },
-      migrations: [{ tag: 'v1', new_sqlite_classes: ['RuntimeRelay'] }],
+      durable_objects: {
+        bindings: [
+          { name: 'APP_RUNTIME', class_name: 'RuntimeRelay' },
+          { name: 'RUNTIME_ADMISSIONS', class_name: 'RuntimeAdmissions' },
+        ],
+      },
+      migrations: [{ tag: 'v1', new_sqlite_classes: ['RuntimeRelay', 'RuntimeAdmissions'] }],
     }),
   );
   await writeFile(
@@ -300,6 +325,7 @@ try {
       ...base,
       name: mcpName,
       main: 'src/index.ts',
+      compatibility_date: '2025-04-01',
       vars: { API_BASE: api, GITHUB_ORG: 'runtime-canary', AGENT_BASE: api, RUNTIME_ENABLED: '1' },
       kv_namespaces: [{ binding: 'OAUTH_KV', id: kv }],
       durable_objects: { bindings: [{ name: 'MCP_OBJECT', class_name: 'FasMcpAgent' }] },
@@ -312,6 +338,9 @@ try {
     await command(['exec', 'wrangler', 'deploy', '--config', backendConfig], 'packages/backend');
     cleanup.push(() => cf(`/workers/scripts/${mcpName}?force=true`, { method: 'DELETE' }));
     await command(['exec', 'wrangler', 'deploy', '--config', mcpConfig], 'workers/mcp');
+    // workers.dev routing can lag a successful deploy briefly.
+    await ready(`${api}/health`);
+    await ready(`${mcp}/.well-known/oauth-authorization-server`);
   } else {
     await command(
       [

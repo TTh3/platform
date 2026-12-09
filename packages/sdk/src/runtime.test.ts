@@ -227,6 +227,21 @@ describe('hosted runtime activation', () => {
     expect(unsafe.error?.code).toBe('invalid_frame');
   });
 
+  it.each([
+    'global_daily_activation_limit',
+    'runtime_budget_unavailable',
+    'runtime_budget_expired_reactivate',
+  ])('surfaces the fixed platform admission reason %s and releases the session', async (code) => {
+    const session = expose();
+    await flush();
+    socket().message({ kind: 'error', error: code });
+    expect(session.status).toBe('error');
+    expect(session.error?.code).toBe(code);
+    expect(socket().readyState).toBe(3);
+    expect(auth.listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('bounds a stalled activation, does not reconnect and reports quota errors', async () => {
     request.mockImplementation(() => new Promise(() => {}));
     const stalled = expose();

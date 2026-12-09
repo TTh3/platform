@@ -102,6 +102,7 @@ enforcement. The desktop loopback bridge and `fas.live` retain their own limits.
 | Idle expiry | 2 minutes; discovery does not extend it |
 | Sessions | 4/account, 2/account/app |
 | Admissions | 32/account/UTC day |
+| Initial platform pilot budget | 8 activations total/UTC day, shared across accounts |
 | Tool catalog | 16 tools, 8 KiB total metadata |
 | Arguments / result / frame | 8 KiB / 12 KiB / 16 KiB |
 | Tool response deadline | 10 seconds; MCP upstream request 12 seconds |
@@ -114,6 +115,13 @@ The server checks authorization/idle leases before every discovery, dispatch and
 response. An expired idle socket may remain physically connected while its Durable
 Object hibernates, but cannot carry new data. The SDK closes it locally. This avoids
 periodic server alarms merely to expire idle sockets.
+
+The global pilot gate reserves a slot at actual activation, rather than at ticket
+creation. Reservations are atomic, idempotent and are not refunded after a failed
+downstream connection. Each activation ends by the current UTC day's boundary so
+the previous day's sessions cannot double the next day's admitted-work budget.
+When the pilot is full, try again after 00:00 UTC. Operators may change the finite
+`RUNTIME_DAILY_ADMISSIONS` limit only after reviewing measured shared headroom.
 
 ## Cost model and release gate
 
@@ -177,6 +185,13 @@ feature-specific usage/budget alerts. No per-message content logging or permanen
 usage dashboard is required. Exhausted quotas return actionable errors and never
 silently queue work. Before public activation, record the exact alert configuration
 and operator response in the cost acceptance report.
+
+The global admission gate emits only bounded, content-free threshold events at
+50%, 75% and 100% of its daily budget, at most three per UTC day. These events are
+signal sources, not a claim that an external alert destination is already wired.
+They must be connected to the existing operational alert tooling before public
+activation. The gate caps admitted-session work; it does not cap public OAuth,
+denied traffic or unrelated platform charges.
 
 ## Client compatibility
 

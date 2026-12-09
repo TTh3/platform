@@ -19,6 +19,7 @@ custom_domain = true
 [vars]
 # Opt-in only after #963 hosted functional/cost gates.
 RUNTIME_ENABLED = "0"
+RUNTIME_DAILY_ADMISSIONS = "8"
 GITHUB_CLIENT_ID = "Ov23liuUpYPXc1ikEFm2"
 VAPID_PUBLIC_KEY = "BIlVvIX9EX-NSIUGqt_DNiQWC_-SRUO7aLeu-SWNSWXqMC0ilLSCIkJ_Noa6GBn2UhC5z0OLJ2Pu2Yk8NcoSqyg"
 # Account that owns the ANALYTICS dataset below; the stats endpoints query it
@@ -145,3 +146,12 @@ new_sqlite_classes = ["RuntimeRelay"]
 name = "RUNTIME_RATE"
 namespace_id = "4865"
 simple = { limit = 120, period = 60 }
+
+# One feature-wide counter, used only at explicit activation (no per-call writes).
+[[durable_objects.bindings]]
+name = "RUNTIME_ADMISSIONS"
+class_name = "RuntimeAdmissions"
+
+[[migrations]]
+tag = "v4-runtime-admissions"
+new_sqlite_classes = ["RuntimeAdmissions"]

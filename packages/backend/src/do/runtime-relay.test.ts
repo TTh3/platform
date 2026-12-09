@@ -82,7 +82,20 @@ function setup() {
       return next;
     },
   };
-  const env = { RUNTIME_ENABLED: '1' };
+  const reservations: unknown[] = [];
+  const env: { RUNTIME_ENABLED: string; RUNTIME_ADMISSIONS?: any } = {
+    RUNTIME_ENABLED: '1',
+    RUNTIME_ADMISSIONS: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: async (request: Request) => {
+          const reservation = await request.json();
+          reservations.push(reservation);
+          return Response.json({ admitted: true, leaseUntil: Date.now() + RUNTIME_LIMITS.leaseMs });
+        },
+      }),
+    },
+  };
   vi.stubGlobal('WebSocket', { OPEN: 1 });
   vi.stubGlobal(
     'WebSocketPair',
@@ -149,6 +162,7 @@ function setup() {
     });
   return {
     env,
+    reservations,
     sockets,
     records,
     storage,
@@ -394,6 +408,38 @@ describe('hibernating hosted runtime relay', () => {
     expect((await r.call(d)).status).toBe(429);
     expect(r.storage.put.mock.calls.every(([key]) => key === 'dailyJoins')).toBe(true);
     expect(r.storage.put.mock.calls.length).toBeLessThanOrEqual(7); // Joins + bounded teardown only.
+  });
+  it('fails closed without the global admission service and never reserves invalid/account-limited sessions', async () => {
+    const r = setup();
+    delete r.env.RUNTIME_ADMISSIONS;
+    expect((await r.connect()).socket.messages[0]).toMatchObject({
+      error: 'runtime_budget_unavailable',
+    });
+    expect(r.storage.put).not.toHaveBeenCalled();
+    const valid = setup();
+    await valid.connect();
+    await valid.connect();
+    expect(valid.reservations).toHaveLength(2);
+    await valid.connect();
+    expect(valid.reservations).toHaveLength(2);
+    expect((await valid.connect('pantry', { tools: [] })).response.status).toBe(400);
+    expect(valid.reservations).toHaveLength(2);
+  });
+  it('honors global exhaustion and uses the shorter global lease in metadata and welcome', async () => {
+    const r = setup();
+    r.env.RUNTIME_ADMISSIONS.get = () => ({
+      fetch: async () => Response.json({ error: 'global_daily_activation_limit' }, { status: 429 }),
+    });
+    expect((await r.connect()).socket.messages[0]).toMatchObject({
+      error: 'global_daily_activation_limit',
+    });
+    expect(r.storage.put).not.toHaveBeenCalled();
+    r.env.RUNTIME_ADMISSIONS.get = () => ({
+      fetch: async () => Response.json({ admitted: true, leaseUntil: Date.now() + 1000 }),
+    });
+    const a = (await r.connect()).socket;
+    expect(a.attachment.expiresAt).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(a.messages[0]?.expiresAt).toBe(a.attachment.expiresAt);
   });
   it('cleans the single metadata quota at midnight without recurring idle alarms', async () => {
     vi.useFakeTimers();

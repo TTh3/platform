@@ -82,7 +82,7 @@ export class RuntimeRelay {
   }
   constructor(
     private state: DurableObjectState,
-    private env: { RUNTIME_ENABLED?: string },
+    private env: { RUNTIME_ENABLED?: string; RUNTIME_ADMISSIONS?: DurableObjectNamespace },
   ) {}
 
   private peer(socket: WebSocket): Peer | null {
@@ -298,6 +298,50 @@ export class RuntimeRelay {
     const used = quota?.day === day ? quota.count : 0;
     if (!Number.isInteger(used) || used < 0 || used >= RUNTIME_LIMITS.joinsPerDay)
       return this.rejectedSocket('daily_activation_limit');
+    // Reserve the feature-wide budget only after validating account/session
+    // admission. No refund: failed downstream setup consumes a conservative slot.
+    if (!this.env.RUNTIME_ADMISSIONS) return this.rejectedSocket('runtime_budget_unavailable');
+    let leaseUntil: number;
+    const admissionController = new AbortController();
+    const admissionTimeout = setTimeout(() => admissionController.abort(), 3000);
+    try {
+      const budget = this.env.RUNTIME_ADMISSIONS.get(
+        this.env.RUNTIME_ADMISSIONS.idFromName('global'),
+      );
+      const reserved = await budget.fetch(
+        new Request('https://runtime-admissions.internal/reserve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, ticketExpiresAt }),
+          signal: admissionController.signal,
+        }),
+      );
+      const result = (await reserved.json()) as {
+        admitted?: unknown;
+        error?: unknown;
+        leaseUntil?: unknown;
+      };
+      if (!reserved.ok || result.admitted !== true)
+        return this.rejectedSocket(
+          result.error === 'global_daily_activation_limit'
+            ? result.error
+            : result.error === 'runtime_budget_expired_reactivate'
+              ? result.error
+              : 'runtime_budget_unavailable',
+        );
+      if (
+        typeof result.leaseUntil !== 'number' ||
+        !Number.isFinite(result.leaseUntil) ||
+        result.leaseUntil <= Date.now() ||
+        result.leaseUntil > Date.now() + RUNTIME_LIMITS.leaseMs
+      )
+        return this.rejectedSocket('runtime_budget_unavailable');
+      leaseUntil = Math.min(expiresAt, result.leaseUntil);
+    } catch {
+      return this.rejectedSocket('runtime_budget_unavailable');
+    } finally {
+      clearTimeout(admissionTimeout);
+    }
     if (quota?.day !== day)
       await this.state.storage.setAlarm((day + 1) * DAY + RUNTIME_LIMITS.ticketSeconds * 1000);
     await this.state.storage.put('dailyJoins', {
@@ -313,7 +357,7 @@ export class RuntimeRelay {
       id: sessionId,
       label,
       tools,
-      expiresAt,
+      expiresAt: leaseUntil,
       issuedAt,
       activeAt: Date.now(),
       calls: 0,
@@ -330,7 +374,7 @@ export class RuntimeRelay {
       JSON.stringify({
         kind: 'welcome',
         sessionId,
-        expiresAt,
+        expiresAt: leaseUntil,
         idleMs: RUNTIME_LIMITS.idleMs,
         maxFrameBytes: RUNTIME_LIMITS.maxFrameBytes,
       }),

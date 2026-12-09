@@ -55,6 +55,7 @@ import type { Env } from './types.js';
 
 export { AccountLive } from './do/account-live.js';
 export { Room } from './do/room.js';
+export { RuntimeAdmissions } from './do/runtime-admissions.js';
 export { RuntimeRelay } from './do/runtime-relay.js';
 
 export const app = new Hono<{ Bindings: Env }>();
