@@ -4,7 +4,7 @@ compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-RUNTIME_ENABLED = "0"
+RUNTIME_ENABLED = "1"
 API_BASE = "https://api.freeappstore.online"
 GITHUB_ORG = "freeappstore-online"
 AGENT_BASE = "https://agent.freeappstore.online"

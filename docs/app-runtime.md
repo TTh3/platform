@@ -1,8 +1,8 @@
 # Live app access through MCP
 
-Implementation: #963, [ADR-008](https://github.com/freeappstore-online/platform/blob/main/docs/adr/008-hosted-app-runtime.md). The initial rollout
-is **disabled** in the backend and MCP configurations until validation and cost
-evidence are accepted. SDK publication alone does not enable the service.
+Implementation: #963, [ADR-008](https://github.com/freeappstore-online/platform/blob/main/docs/adr/008-hosted-app-runtime.md). The pilot was
+**enabled** on 2026-12-10 by owner decision, capped at eight activations per UTC
+day, before full cost acceptance. SDK publication alone does not enable the service.
 
 ## User flow
 
@@ -183,7 +183,7 @@ The assistant's model subscription/token charges are separate.
 
 Current assessment: [2026-12-10 cost evidence and rollout report](app-runtime-cost-2026-12-10.md).
 It records partial hosted measurements and unresolved attribution/billing gaps;
-cost acceptance remains blocked and both production flags stay disabled.
+full cost acceptance remains open; the owner enabled the capped pilot on 2026-12-10 anyway.
 
 ## Stop and rollback
 

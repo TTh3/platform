@@ -17,8 +17,8 @@ custom_domain = true
 # Public, non-secret config. The OAuth App lives at:
 # https://github.com/organizations/freeappstore-online/settings/applications/3576238
 [vars]
-# Opt-in only after #963 hosted functional/cost gates.
-RUNTIME_ENABLED = "0"
+# Enabled 2026-12-10 by owner decision for the #963 pilot (8 activations/UTC day); set "0" to stop.
+RUNTIME_ENABLED = "1"
 RUNTIME_DAILY_ADMISSIONS = "8"
 GITHUB_CLIENT_ID = "Ov23liuUpYPXc1ikEFm2"
 VAPID_PUBLIC_KEY = "BIlVvIX9EX-NSIUGqt_DNiQWC_-SRUO7aLeu-SWNSWXqMC0ilLSCIkJ_Noa6GBn2UhC5z0OLJ2Pu2Yk8NcoSqyg"
