@@ -183,7 +183,7 @@ export class Logger {
 
   /** Get build metadata for the current session. */
   getBuildMeta(): BuildMeta {
-    const env =
+    const env: Record<string, string | undefined> =
       typeof import.meta !== 'undefined'
         ? ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {})
         : {};
