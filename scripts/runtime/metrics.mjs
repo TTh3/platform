@@ -102,6 +102,56 @@ export async function collectMetrics({
     result.errors.push({ dataset, window, message });
     return null;
   };
+  // Read billing metadata only. Do not retain subscription IDs, payment details
+  // or custom prices, and never infer a plan from successful Worker deployment.
+  result.subscriptionEvidence = { status: 'unknown', plans: [], currentPeriod: null };
+  try {
+    const subscriptions = await cf('/subscriptions');
+    assert(Array.isArray(subscriptions), 'Subscription response is not a list');
+    const relevant = subscriptions.filter((subscription) => {
+      const plan = subscription.rate_plan ?? {};
+      return /workers|durable objects|workers kv|\bd1\b/i.test(
+        [
+          plan.id,
+          plan.public_name,
+          plan.scope,
+          ...(Array.isArray(plan.sets) ? plan.sets : []),
+        ].join(' '),
+      );
+    });
+    result.subscriptionEvidence.plans = relevant.map((subscription) => ({
+      name: subscription.rate_plan?.public_name ?? null,
+      plan: subscription.rate_plan?.id ?? null,
+      state: subscription.state ?? null,
+      frequency: subscription.frequency ?? null,
+      currency: subscription.currency ?? null,
+      periodStart: subscription.current_period_start ?? null,
+      periodEnd: subscription.current_period_end ?? null,
+      contract: subscription.rate_plan?.is_contract ?? null,
+    }));
+    result.subscriptionEvidence.status = relevant.length ? 'observed' : 'unknown';
+    const workers = result.subscriptionEvidence.plans.filter(
+      (plan) =>
+        /workers/i.test(`${plan.name} ${plan.plan}`) &&
+        ['Paid', 'Provisioned', 'Trial'].includes(plan.state),
+    );
+    const periods = [
+      ...new Set(workers.map((plan) => JSON.stringify([plan.periodStart, plan.periodEnd]))),
+    ];
+    if (workers.length && periods.length === 1) {
+      const [start, end] = JSON.parse(periods[0]);
+      if (
+        Number.isFinite(Date.parse(start)) &&
+        Date.parse(start) <= Date.now() &&
+        Date.parse(end) > Date.now()
+      )
+        result.subscriptionEvidence.currentPeriod = { start, end };
+    }
+    result.subscriptionEvidence.caveat =
+      'Read-only subscription metadata is not an invoice or allowance calculation. Custom contracts, trial state and provider sampling still require review.';
+  } catch (error) {
+    result.subscriptionEvidence.error = redact(error?.message ?? error).slice(0, 700);
+  }
   const shapes = new Map();
   const shape = async (name) => {
     if (!shapes.has(name)) shapes.set(name, await type(name));
@@ -259,7 +309,11 @@ export async function collectMetrics({
       ]),
     };
     result.datasets[dataset] = evidence;
-    result.sharedAccount[dataset] = { last24Hours: null, last30Days: null };
+    result.sharedAccount[dataset] = {
+      last24Hours: null,
+      last30Days: null,
+      currentBillingPeriod: null,
+    };
     if (spec.notApplicable) {
       evidence.status = 'not_applicable';
       evidence.notApplicableReason =
@@ -502,6 +556,13 @@ export async function collectMetrics({
         false,
         'shared-last30Days',
       );
+      if (result.subscriptionEvidence.currentPeriod)
+        shared.currentBillingPeriod = await fetchWindow(
+          result.subscriptionEvidence.currentPeriod.start,
+          latest,
+          false,
+          'shared-currentBillingPeriod',
+        );
     } catch (error) {
       recordError(dataset, 'schema-or-scope', error);
     }
