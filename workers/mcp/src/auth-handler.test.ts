@@ -204,6 +204,8 @@ describe("GET /callback", () => {
     expect(opts.userId).toBe("gh_2824906");
     expect(opts.props).toMatchObject({ userId: "gh:2824906", token });
     expect(opts.props.scopes).toEqual(opts.scope);
+    expect(opts.props.clientId).toBe(AUTH_REQUEST.clientId);
+    expect(opts.props.authorizationId).toMatch(/^[a-f0-9-]{36}$/);
   });
 
   it("allows a hosted DCR browser Origin when it matches the pending registered redirect", async () => {
@@ -286,6 +288,8 @@ describe("GET /callback", () => {
     expect((await signIn(env, flowB, both)).status).toBe(302);
     expect((await signIn(env, flowA, both)).status).toBe(302);
     expect(completeAuthorization).toHaveBeenCalledTimes(2);
+    const ids = completeAuthorization.mock.calls.map(([opts]) => opts.props.authorizationId);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("rejects a state that does not match the recorded flow", async () => {

@@ -19,6 +19,9 @@ import { registerRuntimeTools } from "./runtime.js";
 import { audit, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
+import { withSessionContext } from "./session-context.js";
+import { withTokenScopeValidation } from "./token-scope-request.js";
+import { restrictTokenScopes } from "./token-scopes.js";
 
 interface Env {
   API_BASE: string;
@@ -106,11 +109,23 @@ export interface McpProps extends Record<string, unknown> {
   userId?: string;
   token?: string;
   readOnly?: boolean;
+  authorizationId?: string;
+  clientId?: string;
   /** MCP scopes granted by the OAuth token (null/undefined → read, write, runtime). */
   scopes?: string[] | null;
 }
 
 export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
+  /** Authentication metadata must survive cold starts, but unchanged metadata
+   * does not need another write every time an idle session wakes.
+   */
+  override async updateProps(props: McpProps): Promise<void> {
+    const next = props ?? {};
+    const stored = await this.ctx.storage.get<McpProps>("props");
+    if (JSON.stringify(stored) !== JSON.stringify(next)) await this.ctx.storage.put("props", next);
+    this.props = next;
+  }
+
   /** The library's default replay store persists complete tool results. Device
    * content must remain ephemeral, including during interrupted SSE delivery.
    * Clients must inspect state after a lost mutation result, never replay it.
@@ -134,7 +149,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
   server = new McpServer(
     {
       name: "FreeAppStore",
-      version: "0.2.0",
+      version: "0.2.1",
     },
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
@@ -836,7 +851,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
 // wrong for a public MCP client (#876, #877). Path-specific documents stay.
 const oauthProvider = new OAuthProvider({
   apiRoute: "/mcp",
-  apiHandler: FasMcpAgent.serve("/mcp"),
+  apiHandler: withSessionContext(FasMcpAgent.serve("/mcp")),
+  tokenExchangeCallback: restrictTokenScopes,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   defaultHandler: AuthHandler as any,
   authorizeEndpoint: "/authorize",
@@ -856,6 +872,10 @@ const discovered = withOauthDiscovery(oauthProvider);
 // Origin is checked outside the provider, which reflects any Origin itself (#524).
 export default {
   fetch: withOriginCheck<Env>(
-    withRateLimit<Env>((request, env, ctx) => withBoundedBody(request, async (bounded) => discovered.fetch(bounded, env, ctx))),
+    withRateLimit<Env>((request, env, ctx) =>
+      withBoundedBody(request, async (bounded) =>
+        withTokenScopeValidation(bounded, async (validated) => discovered.fetch(validated, env, ctx)),
+      ),
+    ),
   ),
 };

@@ -21,7 +21,7 @@ on:
       - 'scripts/runtime/**'
       - 'packages/sdk/src/runtime*'
       - 'packages/backend/src/**/runtime*'
-      - 'workers/mcp/src/runtime*'
+      - 'workers/mcp/src/**'
       - '.github/workflows/runtime-validation.yml'
 
 permissions:

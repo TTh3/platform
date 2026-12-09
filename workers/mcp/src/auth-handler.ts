@@ -35,7 +35,7 @@ import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provid
 import { Hono } from "hono";
 import { redirectWithIssuer } from "./oauth-discovery.js";
 import { generateVerifier, randomToken, s256Challenge, sha256Hex, timingSafeEqual } from "./pkce.js";
-import { type McpScope, parseScopes } from "./safety.js";
+import { type McpScope, parseConsentScopes } from "./safety.js";
 
 type Bindings = {
   OAUTH_KV: KVNamespace;
@@ -188,7 +188,7 @@ app.get("/callback", async (c) => {
     userId: me.id,
     login: me.login,
     token: fasSession,
-    scopes: parseScopes(pending.req.scope),
+    scopes: parseConsentScopes(pending.req.scope),
   };
   await c.env.OAUTH_KV.put(`consent:${nonce}`, JSON.stringify(consent), { expirationTtl: FLOW_TTL_SECONDS });
   const client = await c.env.OAUTH_PROVIDER.lookupClient(pending.req.clientId).catch(() => null);
@@ -246,7 +246,13 @@ app.post("/callback", async (c) => {
     userId: consent.userId.replace(/:/g, "_"),
     scope: consent.scopes,
     metadata: { label: consent.userId },
-    props: { userId: consent.userId, token: consent.token, scopes: consent.scopes },
+    props: {
+      userId: consent.userId,
+      token: consent.token,
+      scopes: consent.scopes,
+      authorizationId: crypto.randomUUID(),
+      clientId: consent.req.clientId,
+    },
   });
   return new Response(null, { status: 302, headers: { Location: redirectWithIssuer(redirectTo, issuer), "Set-Cookie": cleared } });
 });

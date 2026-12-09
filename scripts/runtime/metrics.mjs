@@ -80,6 +80,8 @@ export async function collectMetrics({
       'Datasets can overlap. Do not add Workers, Durable Object, D1 or KV request totals together as a single billing meter.',
       'Per-phase windows do not imply event timestamps have finer resolution than the provider documents.',
       'Shared usage is telemetry, not remaining invoice allowance. No headroom is assumed when shared-account queries fail.',
+      'New or deleted script names may be reported as __unknown__. Durable Object attribution prefers recorded immutable namespace IDs over script names.',
+      'A datetime filter selects provider event/period timestamps. Periodic duration and storage samples may span phase boundaries; short windows alone cannot prove per-second idle cost.',
     ],
     pricing: {
       checkedAt: '2026-12-09',
@@ -160,6 +162,12 @@ export async function collectMetrics({
     },
     {
       name: 'durableObjectsStorageGroups',
+      scope: 'object',
+      storage: true,
+      required: ['storedBytes'],
+    },
+    {
+      name: 'durableObjectsSqlStorageGroups',
       scope: 'object',
       storage: true,
       required: ['storedBytes'],
@@ -246,7 +254,7 @@ export async function collectMetrics({
         /^(cpuTimeP50|cpuTimeP99|queryDurationMsP50|queryDurationMsP99)$/.test(f.name),
       );
       const dimensions = (await fieldsFor('dimensions')).filter((f) =>
-        ['scriptName', 'namespaceId', 'databaseId', 'actionType'].includes(f.name),
+        ['scriptName', 'namespaceId', 'namespaceIds', 'databaseId', 'actionType'].includes(f.name),
       );
       assert(sums.length || maxima.length, `${dataset} has no recognized measurements`);
       const select = { sum: sums, max: maxima, avg: averages, quantiles, dimensions };
@@ -272,28 +280,49 @@ export async function collectMetrics({
           field: 'actionType',
           note: 'KV read/write/delete/list rates require distinct operation counts.',
         });
+      // Namespace UUID representation differs between the REST API and some
+      // analytics datasets (notably KV storage). Both spellings refer to the
+      // same immutable resource, never to an account-wide or unknown resource.
+      const namespaceVariants = (ids) => [
+        ...new Set(
+          ids.flatMap((id) => {
+            const compact = id.replaceAll('-', '');
+            if (!/^[a-f0-9]{32}$/i.test(compact)) return [id];
+            const uuid = `${compact.slice(0, 8)}-${compact.slice(8, 12)}-${compact.slice(12, 16)}-${compact.slice(16, 20)}-${compact.slice(20)}`;
+            return [id, compact, uuid];
+          }),
+        ),
+      ];
       let selectors;
       if (spec.scope === 'worker') selectors = [['scriptName', scriptNames]];
       if (spec.scope === 'object')
         selectors = [
+          ['namespaceId', namespaceVariants(wantedNamespaces)],
+          // Legacy KV-backed storage groups use an array-valued dimension.
+          ['namespaceIds', namespaceVariants(wantedNamespaces)],
           ['scriptName', scriptNames],
-          ['namespaceId', wantedNamespaces],
         ];
       if (spec.scope === 'd1') selectors = [['databaseId', resources.db ? [resources.db] : []]];
-      if (spec.scope === 'kv') selectors = [['namespaceId', resources.kv ? [resources.kv] : []]];
+      if (spec.scope === 'kv')
+        selectors = [['namespaceId', resources.kv ? namespaceVariants([resources.kv]) : []]];
       let selector;
+      let selectedField;
+      let selectedValues;
       for (const [field, values] of selectors) {
         if (!values.length) continue;
-        if (filterFields.has(`${field}_in`)) {
-          selector = `${field}_in:${JSON.stringify(values)}`;
-          break;
-        }
-        if (values.length === 1 && filterFields.has(field)) {
-          selector = `${field}:${JSON.stringify(values[0])}`;
-          break;
-        }
-        if (filterFields.has(field) && filterFields.has('OR')) {
-          selector = `OR:[${values.map((value) => `{${field}:${JSON.stringify(value)}}`).join(',')}]`;
+        let candidate;
+        if (filterFields.has(`${field}_hasany`))
+          candidate = `${field}_hasany:${JSON.stringify(values)}`;
+        else if (filterFields.has(`${field}_in`))
+          candidate = `${field}_in:${JSON.stringify(values)}`;
+        else if (values.length === 1 && filterFields.has(field))
+          candidate = `${field}:${JSON.stringify(values[0])}`;
+        else if (filterFields.has(field) && filterFields.has('OR'))
+          candidate = `OR:[${values.map((value) => `{${field}:${JSON.stringify(value)}}`).join(',')}]`;
+        if (candidate) {
+          selector = candidate;
+          selectedField = field;
+          selectedValues = values;
           break;
         }
       }
@@ -301,6 +330,9 @@ export async function collectMetrics({
         selector,
         `${dataset} cannot be scoped to the canary; refusing to label account traffic as feature usage`,
       );
+      evidence.selector = selector;
+      evidence.resourceField = selectedField;
+      evidence.resourceIds = selectedValues;
       const timeField =
         filterFields.has('datetime_geq') &&
         (filterFields.has('datetime_lt') || filterFields.has('datetime_leq'))
@@ -333,6 +365,32 @@ export async function collectMetrics({
           );
           const rows = data?.viewer?.accounts?.[0]?.[dataset];
           assert(Array.isArray(rows), 'Provider returned no dataset array');
+          if (scoped && selectedField === 'namespaceIds') {
+            const allowed = new Set(
+              selectedValues.map((id) => id.replaceAll('-', '').toLowerCase()),
+            );
+            const mixed = rows.some((row) => {
+              const ids = row.dimensions?.namespaceIds;
+              return (
+                !Array.isArray(ids) ||
+                ids.some(
+                  (id) =>
+                    typeof id !== 'string' || !allowed.has(id.replaceAll('-', '').toLowerCase()),
+                )
+              );
+            });
+            assert(
+              !mixed,
+              'Legacy storage aggregates include unrelated/unknown namespaces; cannot attribute their stored bytes to this feature',
+            );
+          }
+          if (
+            scoped &&
+            selectedField === 'scriptName' &&
+            rows.some((row) => row.dimensions?.scriptName === '__unknown__')
+          )
+            evidence.attributionCaveat =
+              'Provider returned scriptName __unknown__ under the explicit recorded script-name filter. Retain the selector and treat name attribution as provisional; never add unknown account traffic to feature totals.';
           if (!rows.length)
             recordError(
               dataset,

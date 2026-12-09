@@ -160,6 +160,13 @@ The MCP server authenticates with **OAuth 2.1** (automatic via `mcp-remote`). Th
 
 Write tools (`create_app`, `update_files`) additionally verify app ownership via the backend `/v1/apps/mine` endpoint. Agent tools (`agent_build`) require a usable AI key in your vault or a supported platform-configured provider connection. The selected provider controls availability and charges.
 
+Transport sessions are bound to the connection's account, authorization and
+effective token permissions. Reconnect after this transport update or after
+changing permissions; a prior session cannot be reused with a different grant.
+Explicit empty token scopes are rejected, and a downscoped token cannot inherit
+the original consent grant's broader permissions. If an operation's response was
+interrupted, inspect current app state before deciding whether to issue it again.
+
 ## Security
 
 - **Scoped tokens**: write tools verify ownership per-app, not blanket write access.

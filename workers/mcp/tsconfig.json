@@ -11,5 +11,5 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "test/runtime"]
+  "include": ["src", "test/runtime", "test/token-scopes"]
 }

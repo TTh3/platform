@@ -28,6 +28,27 @@ afterEach(() => {
 });
 
 describe("production runtime tool wiring", () => {
+  it("persists initial authentication metadata once and avoids identical cold-start rewrites", async () => {
+    let saved: unknown;
+    const storage = {
+      get: vi.fn(async () => saved),
+      put: vi.fn(async (_key: string, value: unknown) => {
+        saved = value;
+      }),
+    };
+    const first = { ctx: { storage }, props: undefined };
+    const context = { userId: "test-account", token: "test-session", scopes: ["app_read"] };
+    await FasMcpAgent.prototype.updateProps.call(first as never, context);
+    expect(storage.put).toHaveBeenCalledTimes(1);
+    const cold = { ctx: { storage }, props: undefined };
+    await FasMcpAgent.prototype.updateProps.call(cold as never, { ...context });
+    expect(storage.put).toHaveBeenCalledTimes(1);
+    expect(cold.props).toEqual(context);
+    await FasMcpAgent.prototype.updateProps.call(cold as never, { ...context, scopes: [] });
+    expect(storage.put).toHaveBeenCalledTimes(2);
+    expect(cold.props).toEqual({ ...context, scopes: [] });
+  });
+
   it("disables persistent MCP response replay and per-message storage cleanup, even while SSE delivery is interrupted", async () => {
     const storage = { put: vi.fn(), get: vi.fn(), delete: vi.fn(), list: vi.fn() };
     const prototype = FasMcpAgent.prototype as unknown as {
