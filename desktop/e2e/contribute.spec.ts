@@ -313,6 +313,8 @@ test('very quiet preset and idle delay persist without overriding saved CPU choi
     card.getByLabel('Idle time before generation (minutes)', { exact: true }),
   ).toHaveValue('5');
   await card.getByLabel('Idle time before generation (minutes)', { exact: true }).fill('15');
+  // NumberField applies an edit on blur, after the user has finished typing the number.
+  await card.getByLabel('Idle time before generation (minutes)', { exact: true }).press('Tab');
   await expect
     .poll(() => savedSettings().contributeWhen)
     .toMatchObject({

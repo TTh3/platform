@@ -265,6 +265,17 @@ describe('NativeRunner', () => {
     expect(said).toHaveLength(3);
   });
 
+  it('does not let the final pacing rest run beyond the two-hour lease cap', async () => {
+    const { native, events } = runner(1, () => 60_000);
+    // The claim's original fifteen-minute expiry implies a final cap one second from now.
+    const nearCap = {
+      ...job('One.', 'af_heart'),
+      leaseExpiresAt: Date.now() - (2 * 60 - 15) * 60_000 + 1000,
+    };
+    await expect(native.generate(nearCap)).rejects.toThrow('too slow to finish within the lease');
+    expect(events).toEqual(['start 24000', 'cancel']);
+  });
+
   it('pads audio under a second with silence (#812)', async () => {
     const { native, written } = runner(0.25);
     await native.generate(job('对。', 'zf_xiaobei', 'zh'));

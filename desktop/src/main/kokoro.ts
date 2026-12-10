@@ -304,9 +304,12 @@ export class NativeRunner {
           throw new KokoroSkip(job, 'too slow to finish within the lease');
         // Rest after short one-sentence jobs too, otherwise a queue of them runs continuously.
         const rest = this.opts.rest?.(Math.max(1, sentenceMs + speech.loadMs)) ?? 0;
+        if (Date.now() + rest >= capAt)
+          throw new KokoroSkip(job, 'too slow to finish within the lease');
         if (rest > 0) await restFor(rest, signal);
       }
       if (!encoding) throw new KokoroSkip(job, 'nothing to say in the text');
+      if (Date.now() >= capAt) throw new KokoroSkip(job, 'too slow to finish within the lease');
       stage = 'encode';
       const t = Date.now();
       const short = Math.round(MIN_SECONDS * rate) - length;
