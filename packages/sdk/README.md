@@ -402,3 +402,24 @@ Every upload expires after 90 days, including private photos. Upload quotas are
 20/user/day across all apps, 100 live/user/app and 10,000 live/app, with byte and
 app daily limits too. This is temporary photo storage, not durable file storage.
 See [the platform contract](../../docs/photo-uploads.md).
+
+## Shared audio library (`fas.generation.speech`)
+
+Browse public speech without signing in at
+[the audio library](https://freeappstore.online/app/audio-library), or from your app:
+
+```ts
+const page = await fas.generation.speech.list({ state: 'ready', limit: 50 });
+for (const clip of page.clips) {
+  if (clip.state === 'ready') console.log(clip.text, clip.url);
+}
+// Keep the same filters and pass page.nextCursor to read the next page.
+```
+
+`page.counts` contains totals for the whole shared catalog, independent of your
+filters. Search with `q`, filter by `profileId`, and use `speech.profiles()` to
+list voices. Missing audio is generated asynchronously by contributing devices;
+app owners queue public phrases with `speech.request()`. Keep private text on
+device. App-specific narration remains separate from the shared catalog.
+See [community generation](../../docs/community-generation.md) for job creation,
+authorization and generation status details.
