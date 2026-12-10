@@ -59,6 +59,43 @@ const next = page.nextCursor
   : null;
 ```
 
+### One library for existing app recordings and shared speech
+
+The [public audio library](https://freeappstore.online/app/audio-library) includes
+existing public platform-generated recordings from every active FreeAppStore app,
+alongside shared speech requests. `GET /v1/generation/library` is the unified
+browse API; `/v1/generation/speech` and `fas.generation.speech.list()` remain the
+shared speech-only catalog APIs.
+
+The unified endpoint accepts `q`, `state`, `source` (`all`, `app`, `shared`, `legacy`),
+`appId`, `voice`, `cursor` and `limit` (50 by default, capped at 100). It returns
+`{ clips, nextCursor, counts, apps, sources, voices }`. Counts and app choices cover the
+whole library, independently of filters. Each item has a unique `id`, its
+`origin`, source `appId` and job `key` when applicable, a text preview of at most
+500 characters with `textChars`, model/version/voice/language, and generation
+state. Ready items include their existing versioned playback URL, duration,
+hash when known and current review status (`reviewed`, `unreviewed`, `needs_changes`).
+
+This is a central index, not a copy or a change of ownership: an app artifact
+still belongs to its original app and follows that app's review and withdrawal
+workflow. Quarantined, rejected and withdrawn submissions are never listed.
+Shared speech's per-app compatibility jobs are excluded to avoid duplicate
+catalog entries. Earlier generated files which predate platform jobs are indexed from
+`packages/backend/config/legacy-audio-library.json`. These entries retain their
+original app or pinned external-dataset URLs and source provenance; the platform
+does not copy them or imply that the source dataset has a redistribution license.
+Human recordings are excluded. Earlier app audio has `origin: 'legacy'` and can
+be filtered separately. Removing a curated legacy entry requires updating that
+index; unpublishing its source app removes it from the public library. Long-text
+search for these entries covers their stored preview rather than a complete book.
+The initial archive covers Books, Sayback, Dialogue and Hanzi Practice. Poetry’s
+vendored platform copies and human recordings are excluded. Libros’ Spanish
+external manifest returned 401 during the inventory and is not exposed as public
+audio by this index.
+
+Listing app audio does not automatically promote it into the
+cross-app shared-speech synthesis profile or claim that people reviewed it.
+
 Shared requests also appear in each requesting app's ordinary contribution
 queue. Existing desktop, iOS and Android runners can generate them when the
 user enables that app and installs its supported voice model. They use the same
