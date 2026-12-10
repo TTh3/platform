@@ -3748,6 +3748,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:27:00.592Z",
       "creatorGithub": "Pumpkin12345678910"
+    },
+    {
+      "id": "study-flashcards",
+      "name": "Study Flashcards",
+      "category": "Learning",
+      "icon": "🎓",
+      "iconBg": "#dbeafe",
+      "description": "Interactive flashcard app with flip animations, self-grading, progress tracking and custom card creation — all stored privately on your device.",
+      "appUrl": "https://study-flashcards.freeappstore.online",
+      "repo": "freeappstore-online/study-flashcards",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T00:43:49.149Z",
+      "creatorGithub": "AmberZ0110"
     }
   ]
 }
