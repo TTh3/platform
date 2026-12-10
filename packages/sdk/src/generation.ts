@@ -149,6 +149,29 @@ export type SpeechClip = { clipId: string } & (
     }
 );
 
+/** A persisted public library clip; timestamps are epoch milliseconds. */
+export type SpeechLibraryClip = SpeechClip & {
+  text: string;
+  profileId: string;
+  createdAt: number;
+};
+
+export interface SpeechListOptions {
+  q?: string;
+  state?: 'all' | 'ready' | 'pending' | 'unavailable';
+  profileId?: string;
+  cursor?: string;
+  /** Defaults to 50; the server caps this at 100. */
+  limit?: number;
+}
+
+export interface SpeechListResult {
+  clips: SpeechLibraryClip[];
+  nextCursor: string | null;
+  /** Global counts, independent of filters and pagination. */
+  counts: { total: number; ready: number; pending: number; unavailable: number };
+}
+
 /**
  * The voices `entry` has for `language` (matched by its primary subtag, so `zh-Hans` is `zh`), or
  * all of them when none is given. Empty when the entry does not speak the language. Use it to
@@ -446,6 +469,15 @@ export class Generation {
 
   /** Public words and sentences shared by apps. Requests require app ownership. */
   readonly speech = {
+    /** Browse the public library by ascending clip ID, without signing in. */
+    list: async (options: SpeechListOptions = {}): Promise<SpeechListResult> => {
+      const query = new URLSearchParams();
+      for (const [name, value] of Object.entries(options))
+        if (value !== undefined) query.set(name, String(value));
+      const qs = query.toString();
+      const result = await this.publicSpeech<SpeechListResult>(qs ? `?${qs}` : '');
+      return { ...result, clips: result.clips.map((clip) => this.resolveSpeechUrl(clip)) };
+    },
     profiles: async (): Promise<SpeechProfile[]> => {
       const { profiles } = await this.publicSpeech<{ profiles: SpeechProfile[] }>('/profiles');
       return profiles;
@@ -801,7 +833,7 @@ export class Generation {
     return response.json() as Promise<T>;
   }
 
-  private resolveSpeechUrl(clip: SpeechClip): SpeechClip {
+  private resolveSpeechUrl<T extends SpeechClip>(clip: T): T {
     return clip.state === 'ready' ? { ...clip, url: new URL(clip.url, this.apiBase).href } : clip;
   }
 

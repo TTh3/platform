@@ -33,6 +33,32 @@ their playback fallback while clips are `missing`, `pending`, or `unavailable`.
 New jobs are limited to 250 per app and 2,000 platform-wide per UTC day. Ready
 and pending clips are reusable independently of those budgets.
 
+Browse the public [audio library](https://freeappstore.online/app/audio-library)
+without signing in, or call `GET /v1/generation/speech` / `fas.generation.speech.list(options)`.
+Options are `q` (trimmed NFC text substring; ASCII case insensitive, `%` and `_` literal),
+`state` (`all` by default, `ready`, `pending`, `unavailable`), optional `profileId`,
+`cursor` (the previous `nextCursor`, an exclusive clip ID), and `limit` (default 50,
+positive integer, capped at 100). Results sort by ascending stable clip ID.
+Invalid state, cursor or limit returns 400. Keep filters unchanged when paging.
+
+The response is `{ clips, nextCursor, counts: { total, ready, pending, unavailable } }`.
+Counts cover the entire shared catalog independently of filters and pagination;
+`nextCursor` is null at the end. Each clip extends the existing speech result with
+`text`, `profileId`, and `createdAt` (epoch milliseconds). Ready clips carry only
+the current rendition's audio; withdrawn or deleted renditions are excluded.
+Fetch profile metadata separately from `/v1/generation/speech/profiles`.
+The SDK exports `SpeechListOptions`, `SpeechLibraryClip`, and `SpeechListResult`,
+and resolves ready audio URLs against the API origin. Library reads use the
+existing public read rate limit and 30-second cache. App-specific generation
+artifacts are not included or republished by this endpoint.
+
+```ts
+const page = await fas.generation.speech.list({ q: '你好', state: 'ready', limit: 20 });
+const next = page.nextCursor
+  ? await fas.generation.speech.list({ q: '你好', state: 'ready', limit: 20, cursor: page.nextCursor })
+  : null;
+```
+
 Shared requests also appear in each requesting app's ordinary contribution
 queue. Existing desktop, iOS and Android runners can generate them when the
 user enables that app and installs its supported voice model. They use the same

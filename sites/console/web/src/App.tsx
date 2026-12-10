@@ -14,6 +14,7 @@ import {
 import { API_URL, authHeaders } from './builder/lib/api'
 import { PublishForm } from './PublishForm'
 import { GeneratePage } from './GeneratePage'
+import { AudioLibrary } from './AudioLibrary'
 import { Landing } from './Landing'
 import { BASE, SiteNav, go } from './SiteNav'
 
@@ -26,7 +27,7 @@ const fas = initApp({ appId: 'console' })
 // arrow would refetch every panel on each App render (#772).
 const getToken = () => fas.auth.token
 
-type View = 'dashboard' | 'app-detail' | 'publish' | 'generate' | 'ui-library' | 'builder'
+type View = 'dashboard' | 'app-detail' | 'publish' | 'generate' | 'ui-library' | 'builder' | 'audio-library'
 
 interface AppEntry {
   id: string
@@ -90,6 +91,7 @@ function parseRoute(): { view: View; appId: string | null } {
   const appMatch = path.match(/^\/apps\/([a-z0-9-]+)(?:\/(.+))?$/)
   if (appMatch) return { view: 'app-detail', appId: appMatch[1] }
   if (path === '/publish') return { view: 'publish', appId: null }
+  if (path === '/audio-library') return { view: 'audio-library', appId: null }
   if (path === '/generate') return { view: 'generate', appId: null }
   if (path === '/ui-library') return { view: 'ui-library', appId: null }
   return { view: 'dashboard', appId: null }
@@ -166,6 +168,13 @@ export default function App() {
   const openAppDetail = useCallback((id: string) => {
     navigate('app-detail', id)
   }, [])
+
+  if (view === 'audio-library') return (
+    <div className="min-h-[100dvh] flex flex-col">
+      <SiteNav user={user} onSignIn={() => fas.auth.signIn()} onSignOut={() => fas.auth.signOut()} />
+      <main className="flex-1 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8"><AudioLibrary /></main>
+    </div>
+  )
 
   if (loading) {
     return (

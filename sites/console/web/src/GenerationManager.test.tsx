@@ -59,7 +59,7 @@ it('explains how to create a set when the app has none', async () => {
   await act(async () => root.render(<GenerationManager appId="demo" getToken={getToken} />))
   await flush()
   expect(container.textContent).toContain('no generation sets yet')
-  expect(container.querySelector('a')!.getAttribute('href')).toContain('docs/community-generation.md')
+  expect(container.querySelector('a[href*="docs/community-generation"]')!.getAttribute('href')).toContain('docs/community-generation.md')
 })
 
 it('opens generation logs without sets and shows the runner error in the list', async () => {

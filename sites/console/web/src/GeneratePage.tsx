@@ -29,7 +29,7 @@ import { activityItems, BUCKETS, BUCKET_TONE, GenerateActivity, isToday, type Bu
 
 import { GenerationBacklog } from './GenerationBacklog'
 import { GenerationLog } from './GenerationLog'
-import { useIsAdmin } from './SiteNav'
+import { BASE, useIsAdmin } from './SiteNav'
 
 const DOCS_URL = 'https://github.com/freeappstore-online/platform/blob/main/docs/community-generation.md'
 const DEVICE_LABEL: Record<KokoroDevice, string> = { webgpu: 'WebGPU', wasm: 'WebAssembly' }
@@ -130,6 +130,7 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
   return (
     <div className="space-y-4">
       <Intro />
+      <a href={`${BASE}/audio-library`} className="inline-block text-sm font-semibold text-accent hover:underline">Browse the shared audio library →</a>
       <TabBar tab={tab} tabs={tabs} onTab={setTab} />
       <div role="tabpanel" id={`generate-panel-${tab}`} aria-labelledby={`generate-tab-${tab}`} className="space-y-4">
         {tab === 'status' && (

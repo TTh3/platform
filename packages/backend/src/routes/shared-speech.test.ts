@@ -115,6 +115,115 @@ async function setup() {
 describe.skipIf(!hasSqlite)('shared speech', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('browses publicly with literal search, filters, stable cursors and global counts', async () => {
+    const s = await setup();
+    const ids = [1, 2, 3, 4, 5].map((n) => n.toString(16).padStart(64, '0'));
+    for (const [i, id] of ids.entries()) {
+      s.db
+        .prepare(`INSERT INTO speech_clips
+        (id, profile_id, text, queued_by_app, created_at, attempts, lease_until)
+        VALUES (?, ?, ?, 'sayback', ?, ?, ?)`)
+        .run(
+          id,
+          i === 4 ? 'other-profile' : PROFILE,
+          i === 0 ? 'Hello 100%_ café' : `Hello ${i}`,
+          1000 + i,
+          i === 2 || i === 3 ? 3 : 0,
+          i === 3 ? Date.now() + 60_000 : null,
+        );
+      if (i !== 4) s.db.prepare('INSERT INTO speech_requests VALUES (?, ?)').run('sayback', id);
+    }
+    s.db
+      .prepare(`INSERT INTO speech_renditions
+      (id, clip_id, sha256, duration_ms, created_at, created_by)
+      VALUES ('take', ?, 'hash', 1200, 0, 'speaker')`)
+      .run(ids[0]);
+    s.db.prepare("UPDATE speech_clips SET rendition_id = 'take' WHERE id = ?").run(ids[0]);
+    const counts = { total: 5, ready: 1, pending: 2, unavailable: 2 };
+    const firstResponse = await s.request(`${PREFIX}?limit=2`);
+    expect(firstResponse.status).toBe(200);
+    expect(firstResponse.headers.get('Cache-Control')).toBe('public, max-age=30');
+    const first = await payload<{ clips: Clip[]; nextCursor: string; counts: unknown }>(
+      firstResponse,
+    );
+    expect(first.counts).toEqual(counts);
+    expect(first.clips.map((c) => c.clipId)).toEqual(ids.slice(0, 2));
+    expect(first.clips[0]).toMatchObject({
+      text: 'Hello 100%_ café',
+      profileId: PROFILE,
+      createdAt: 1000,
+      state: 'ready',
+      url: `${PREFIX}/${ids[0]}/audio/take.m4a`,
+    });
+    expect(first.nextCursor).toBe(ids[1]);
+    const last = await payload<{ clips: Clip[]; nextCursor: string | null }>(
+      await s.request(`${PREFIX}?cursor=${first.nextCursor}&limit=100`),
+    );
+    expect(last.clips.map((c) => c.clipId)).toEqual(ids.slice(2));
+    expect(last.nextCursor).toBeNull();
+    for (const [query, expected] of [
+      ['q=100%25_', [ids[0]]],
+      ['q=cafe%CC%81', [ids[0]]],
+      ['state=ready', [ids[0]]],
+      ['state=pending', [ids[1], ids[3]]],
+      ['state=unavailable', [ids[2], ids[4]]],
+      ['profileId=other-profile', [ids[4]]],
+      [`q=HELLO&state=pending&profileId=${PROFILE}`, [ids[1], ids[3]]],
+      ['q=absent', []],
+    ] as const) {
+      const result = await payload<{ clips: Clip[]; counts: unknown }>(
+        await s.request(`${PREFIX}?${query}`),
+      );
+      expect(result.clips.map((c) => c.clipId)).toEqual(expected);
+      expect(result.counts).toEqual(counts);
+    }
+    // Even an old pointer must never expose withdrawn audio.
+    s.db.exec('UPDATE speech_renditions SET withdrawn_at = 1');
+    const withdrawn = await payload<{ clips: Clip[]; counts: unknown }>(await s.request(PREFIX));
+    expect(withdrawn.clips[0]).toEqual({
+      clipId: ids[0],
+      state: 'pending',
+      text: 'Hello 100%_ café',
+      profileId: PROFILE,
+      createdAt: 1000,
+    });
+    expect(withdrawn.counts).toEqual({ total: 5, ready: 0, pending: 3, unavailable: 2 });
+    expect(await payload(await s.request(`${PREFIX}/${ids[0]}`))).toEqual({
+      clipId: ids[0],
+      state: 'pending',
+    });
+  });
+
+  it('returns empty counts, validates pagination and caps page size at 100', async () => {
+    const s = await setup();
+    expect(await payload(await s.request(PREFIX))).toEqual({
+      clips: [],
+      nextCursor: null,
+      counts: { total: 0, ready: 0, pending: 0, unavailable: 0 },
+    });
+    for (const query of [
+      'state=missing',
+      'cursor=bad',
+      'limit=0',
+      'limit=-1',
+      'limit=1.5',
+      'limit=no',
+    ])
+      expect((await s.request(`${PREFIX}?${query}`)).status).toBe(400);
+    for (let n = 1; n <= 101; n++)
+      s.db
+        .prepare(`INSERT INTO speech_clips (id, profile_id, text, queued_by_app, created_at)
+        VALUES (?, ?, '字', 'sayback', 0)`)
+        .run(n.toString(16).padStart(64, '0'), PROFILE);
+    const page = await payload<{ clips: Clip[]; nextCursor: string }>(
+      await s.request(`${PREFIX}?limit=999`),
+    );
+    expect(page.clips).toHaveLength(100);
+    expect(page.nextCursor).toBe(page.clips[99]!.clipId);
+    s.env.SPEECH_RATE = { limit: async () => ({ success: false }) } as Env['SPEECH_RATE'];
+    expect((await s.request(PREFIX)).status).toBe(429);
+  });
+
   it('does not offer existing native aliases after their pinned model is disabled', async () => {
     const s = await setup();
     await s.json(requests('sayback'), batch('你好'), s.alice);

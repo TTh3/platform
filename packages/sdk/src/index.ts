@@ -81,6 +81,9 @@ export type {
   GenerationSubmissionStatus,
   SpeechClip,
   SpeechInput,
+  SpeechLibraryClip,
+  SpeechListOptions,
+  SpeechListResult,
   SpeechProfile,
 } from './generation.js';
 export {

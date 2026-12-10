@@ -8,6 +8,7 @@ import { API_URL, authHeaders } from './builder/lib/api'
 import { formatTimeAgo } from './deploy-status'
 import { Contributors, ReviewQueue } from './GenerationReview'
 import { GenerationLog } from './GenerationLog'
+import { BASE } from './SiteNav'
 
 /** Books-style sentence timings: [charStart, charEnd, startSec, endSec]. */
 type Segment = [number, number, number, number]
@@ -48,6 +49,7 @@ export function GenerationManager({ appId, getToken }: Props) {
 
   return (
     <div className="space-y-4">
+      <p className="text-sm text-muted">Shared public phrases are available in the <a href={`${BASE}/audio-library`} className="text-accent hover:underline">audio library</a>. Manage this app’s narration below.</p>
       <div className="rounded-2xl border border-line bg-panel p-5 sm:p-6">
         <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
           <h3 className="text-sm font-semibold text-muted uppercase tracking-wide">Generation sets</h3>
