@@ -3812,6 +3812,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T01:10:44.947Z",
       "creatorGithub": "AmberZ0110"
+    },
+    {
+      "id": "e2e-canary-mxgzrc32lirn",
+      "name": "E2e Canary Mxgzrc32lirn",
+      "category": "Utilities",
+      "icon": "🧰",
+      "iconBg": "#e2e8f0",
+      "description": "Automated production platform e2e canary — auto-removed at end of run.",
+      "appUrl": "https://e2e-canary-mxgzrc32lirn.freeappstore.online",
+      "repo": "freeappstore-online/e2e-canary-mxgzrc32lirn",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T03:22:38.263Z",
+      "creatorGithub": "serge-the-dev"
     }
   ]
 }
