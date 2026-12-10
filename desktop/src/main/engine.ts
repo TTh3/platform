@@ -1,6 +1,7 @@
 import { AudioQualityError } from './audio-quality.js';
 import type { Encoding, Language, Speech } from './kokoro.js';
 import type { InstallProgress } from './model.js';
+import type { BackgroundPriority } from './process-priority.js';
 import type { TtsRequest } from './tts.js';
 
 /** What `TtsProcess` needs of Electron's `UtilityProcess`. */
@@ -12,6 +13,7 @@ export interface TtsPort {
 }
 
 type TtsReply =
+  | { type: 'scheduling'; priority: BackgroundPriority }
   | { type: 'progress'; stage: 'download' | 'unpack'; fraction: number }
   | { type: 'installed' }
   | { type: 'said'; id: number; samples: Float32Array; sampleRate: number; loadMs: number }
@@ -23,6 +25,8 @@ type TtsReply =
  * it exits fails.
  */
 export class TtsProcess {
+  /** Actual OS result, available once the child has started; kept for diagnostics after a run. */
+  scheduling: BackgroundPriority | null = null;
   private port: TtsPort | null = null;
   /** A native crash ends this run; do not feed other apps to a replacement process immediately. */
   private crashed: Error | null = null;
@@ -43,6 +47,7 @@ export class TtsProcess {
     if (this.crashed) throw this.crashed;
     if (this.port) return this.port;
     const port = this.fork();
+    this.scheduling = null;
     this.port = port;
     port.on('message', (m) => {
       if (this.port === port) this.receive(m);
@@ -65,6 +70,10 @@ export class TtsProcess {
   }
 
   private receive(m: TtsReply) {
+    if (m.type === 'scheduling') {
+      this.scheduling = m.priority;
+      return;
+    }
     if (m.type === 'progress') return this.installing?.progress(m.stage, m.fraction);
     if (m.type === 'installed' || (m.type === 'error' && m.id === undefined)) {
       const install = this.installing;

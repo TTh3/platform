@@ -690,17 +690,81 @@ describe('Contribute', () => {
     contribute.stop();
   });
 
-  it('finishes a job 80% done when a condition fails, then claims nothing more (#830)', async () => {
+  it('stops even a nearly complete job when safety conditions fail (#972)', async () => {
     const sent = serve([five, { ...five, id: 'j2' }]);
     // Hot once four of five sentences are spoken
     const { contribute } = setup({
       machine: () => ({ ...idle, thermal: spoken.length >= 4 ? 'serious' : 'nominal' }),
     });
     contribute.wake();
-    await until(() => contribute.state.submitted === 1 && contribute.state.status === 'paused');
+    await until(() => history[0]?.outcome === 'stopped' && contribute.state.status === 'paused');
     expect(contribute.state.message).toBe('The computer is hot.');
-    expect(history.map((i) => [i.jobId, i.outcome])).toEqual([['j1', 'submitted']]);
+    expect(history.map((i) => [i.jobId, i.outcome])).toEqual([['j1', 'stopped']]);
     expect(sent.claims).toBe(1);
+    expect(sent.uploads).toBe(0);
+    contribute.stop();
+  });
+
+  it('interrupts native synthesis when work resumes, without waiting for a sentence to finish', async () => {
+    const sent = serve([job]);
+    let inUse = false;
+    const dispose = vi.fn();
+    const { contribute } = setup({
+      machine: () => ({ ...idle, inUse }),
+      createRunner: () =>
+        new NativeRunner({
+          say: () => new Promise(() => {}),
+          encode: () => ({
+            write: () => {},
+            finish: async () => new Uint8Array(8),
+            cancel: () => {},
+          }),
+          bitrate: 32_000,
+          dispose,
+        }),
+    });
+    contribute.wake();
+    await until(() => contribute.state.current?.jobId === 'j1');
+    inUse = true;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(dispose).toHaveBeenCalled();
+    expect(contribute.state).toMatchObject({
+      status: 'paused',
+      message: 'Computer in use.',
+      current: null,
+    });
+    expect(history[0]).toMatchObject({ outcome: 'stopped', record: { reason: 'user_stop' } });
+    expect([sent.claims, sent.uploads]).toEqual([1, 0]);
+    contribute.stop();
+  });
+
+  it('applies changed settings by stopping the current synthesis immediately', async () => {
+    const sent = serve([job]);
+    const when = { ...DEFAULT_WHEN, cpu: 'full' as const, inUse: 'slower' as const };
+    let disposed = false;
+    const { contribute } = setup({
+      when: () => when,
+      createRunner: () =>
+        new NativeRunner({
+          say: () => new Promise(() => {}),
+          encode: () => ({
+            write: () => {},
+            finish: async () => new Uint8Array(8),
+            cancel: () => {},
+          }),
+          bitrate: 32_000,
+          dispose: () => {
+            disposed = true;
+          },
+        }),
+    });
+    contribute.wake();
+    await until(() => contribute.state.current?.jobId === 'j1');
+    contribute.settingsChanged();
+    expect(disposed).toBe(true);
+    await until(() => history[0]?.outcome === 'stopped');
+    expect(history[0]).toMatchObject({ record: { reason: 'user_stop' } });
+    expect(sent.uploads).toBe(0);
     contribute.stop();
   });
 
@@ -911,11 +975,22 @@ describe('Contribute', () => {
     contribute.stop();
   });
 
+  it('Run now keeps enabled heat and low-battery protections even when ordinary pauses also apply', () => {
+    const { contribute } = setup({
+      machine: () => ({ ...idle, onBattery: true, thermal: 'critical' }),
+    });
+    contribute.state.runNow = true;
+    expect(contribute.hold()).toMatchObject({ code: 'thermal' });
+    const low = setup({ machine: () => ({ ...idle, onBattery: true, battery: 5 }) }).contribute;
+    low.state.runNow = true;
+    expect(low.hold()).toMatchObject({ code: 'battery' });
+  });
+
   it('rests between sentences as the CPU setting says, longer while in use (#830)', () => {
     let when = DEFAULT_WHEN;
     let machine = idle;
     const { contribute } = setup({ when: () => when, machine: () => machine });
-    expect(contribute.rest(1000)).toBe(250);
+    expect(contribute.rest(1000)).toBe(9000);
     when = { ...DEFAULT_WHEN, cpu: 'full' };
     expect(contribute.rest(1000)).toBe(0);
     when = { ...DEFAULT_WHEN, cpu: 'full', inUse: 'slower' };

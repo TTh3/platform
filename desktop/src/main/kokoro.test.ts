@@ -238,7 +238,7 @@ describe('NativeRunner', () => {
     expect(events).toEqual(['start 24000']);
   });
 
-  it('rests between sentences as asked, not after the last, and a rest can be cut short (#830)', async () => {
+  it('rests after every sentence including one-sentence jobs, and stops a rest on abort (#972)', async () => {
     const asked: number[] = [];
     const { native, said } = runner(1, (ms) => {
       asked.push(ms);
@@ -246,8 +246,12 @@ describe('NativeRunner', () => {
     });
     const started = Date.now();
     await native.generate(job('One. Two. Three.', 'af_heart'));
-    expect(asked).toHaveLength(2);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(55);
+    expect(asked).toHaveLength(3);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(80);
+    const single = runner(1, () => 30);
+    const singleAt = Date.now();
+    await single.native.generate(job('One.', 'af_heart'));
+    expect(Date.now() - singleAt).toBeGreaterThanOrEqual(25);
     // Aborted while resting: it stops there
     const controller = new AbortController();
     const resting = runner(1, () => 60_000);

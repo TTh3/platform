@@ -1027,6 +1027,10 @@ function ContributeStatus({ state }: { state: DesktopContribute }) {
         </div>
       )}
       <p className="mt-4 mb-0 text-xs text-muted">
+        Run now skips activity, schedule and AC-only pauses for one run. CPU pacing and enabled heat
+        and minimum-battery protections remain on.
+      </p>
+      <p className="mt-4 mb-0 text-xs text-muted">
         Since FreeAppStore started: {state.submitted} submitted, {state.skipped} skipped (this
         computer couldn't do them exactly), {state.failed} failed. Each job is checked by the
         platform before anyone hears it.
@@ -1081,7 +1085,7 @@ function NumberField({
 
 /**
  * When Contribute runs in Auto (#830): power, heat, use, CPU, a daily maximum and quiet hours, all
- * decided on this computer. Checked before each job and between sentences.
+ * decided on this computer. Checked before each job and every second while generating.
  */
 function ContributeConditions({ when }: { when: ContributeWhen }) {
   const set = (changes: Partial<ContributeWhen>) => void desktop.contribute.setWhen(changes);
@@ -1093,8 +1097,28 @@ function ContributeConditions({ when }: { when: ContributeWhen }) {
     <section className={`${card} mb-6 p-5`} aria-label="When it runs">
       <h3 className="mt-0 mb-1 text-base font-bold">When it runs</h3>
       <p className="mt-0 mb-2 text-sm text-muted">
-        In Auto it runs whenever all of these hold and pauses the moment one does not. A job at
-        least 80% done is finished; any other is stopped and given back.
+        In Auto it waits until these conditions hold. When activity is set to Pause, returning to
+        work stops generation, even near the end of a job. Work can be picked up again later.
+      </p>
+      <button
+        type="button"
+        className={`${button} mb-2`}
+        onClick={() =>
+          set({
+            cpu: 'quiet',
+            inUse: 'pause',
+            idleMinutes: 5,
+            onBattery: false,
+            thermalPause: true,
+          })
+        }
+      >
+        Use very quiet settings
+      </button>
+      <p className="mt-0 mb-2 text-xs text-muted">
+        Very quiet uses one CPU thread with long rests, on AC power after 5 idle minutes. The voice
+        process requests low operating-system priority. Short CPU bursts are still possible; this is
+        not a hard CPU limit. Audio quality and playback speed stay the same.
       </p>
       <div className="divide-y divide-line">
         <div className={row} role="radiogroup" aria-label="Power">
@@ -1147,17 +1171,28 @@ function ContributeConditions({ when }: { when: ContributeWhen }) {
             <option value="pause">Pause</option>
             <option value="slower">Run slower</option>
           </select>
-          <span className="text-xs text-muted">
-            In use: a key or the mouse touched in the last 2 minutes.
-          </span>
         </label>
+        <div className={row}>
+          <span className={name}>Wait after last activity</span>
+          <NumberField
+            label="Idle time before generation (minutes)"
+            value={when.idleMinutes}
+            min={1}
+            max={60}
+            step={1}
+            onChange={(idleMinutes) => set({ idleMinutes })}
+          />
+          <span className="text-sm text-muted">minutes without keyboard or mouse input</span>
+        </div>
         <label className={row}>
           <span className={name}>CPU</span>
           <select
+            aria-label="CPU use"
             className={`${field} cursor-pointer`}
             value={when.cpu}
             onChange={(event) => set({ cpu: event.target.value as ContributeWhen['cpu'] })}
           >
+            <option value="quiet">Very quiet (1 thread, longest rests)</option>
             <option value="light">Light (1 thread, long rests)</option>
             <option value="balanced">Balanced (2 threads, short rests)</option>
             <option value="full">Full (up to 4 threads, no rests)</option>

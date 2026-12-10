@@ -24,7 +24,7 @@ import {
 } from 'electron';
 import electronUpdater from 'electron-updater';
 import { loadActivity, saveActivity } from './activity.js';
-import { contributeWhen, cpuThreads, IDLE_SECONDS } from './conditions.js';
+import { contributeWhen, cpuThreads } from './conditions.js';
 import { Contribute, contributeStatus, type Engine } from './contribute.js';
 import {
   API_ORIGIN,
@@ -676,7 +676,9 @@ const contribute = new Contribute(
       battery: batteryLevel,
       thermal: process.platform === 'darwin' ? powerMonitor.getCurrentThermalState() : null,
       speedLimit,
-      inUse: powerMonitor.getSystemIdleState(IDLE_SECONDS) === 'active',
+      inUse: !['idle', 'locked'].includes(
+        powerMonitor.getSystemIdleState(settings.contributeWhen.idleMinutes * 60),
+      ),
     }),
     modelReady: (id) => modelInstalled(modelDir(id)),
     installModel: (id, progress) => tts.install(id, progress, modelSource),
@@ -714,6 +716,7 @@ const contribute = new Contribute(
       os: `${osType()} ${release()}`,
       device: `${cpus()[0]?.model ?? 'unknown CPU'} ${arch()}`,
     }),
+    backgroundPriority: () => tts.scheduling,
     history: () => historyItems(),
     setHistory: (items) => {
       history = saveHistory(app.getPath('userData'), items);
@@ -1008,7 +1011,7 @@ ipcMain.handle('home:contribute-mode', (event, mode: unknown) => {
 ipcMain.handle('home:contribute-when', (event, changes: unknown) => {
   if (!fromHome(event) || !changes || typeof changes !== 'object') return;
   saveContribute({ contributeWhen: contributeWhen({ ...settings.contributeWhen, ...changes }) });
-  contribute.wake();
+  contribute.settingsChanged();
 });
 ipcMain.handle('home:contribute-download', (event, id: string) => {
   if (fromHome(event) && deviceToken) void contribute.downloadModel(packageById(id).id);

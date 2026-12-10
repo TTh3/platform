@@ -187,19 +187,28 @@ Mandarin), and keeps going while the window is closed, as long as FreeAppStore r
   1 MB, bundled, offline), which encodes 32 kbps mono at 24 kHz.
 - **When it runs** (#830, `src/main/conditions.ts`), all decided on this computer, as on the phones. Modes: **Auto**
   (the default) runs whenever every condition holds and pauses the moment one fails; **Run now** is one run that
-  ignores the conditions, then Auto; **Off** is the hard stop: it stops the job in hand, nothing starts again until it
+  skips schedule, activity and AC-only pauses, then Auto (enabled heat/battery-floor protection and CPU pacing remain);
+  **Off** is the hard stop: it stops the job in hand, nothing starts again until it
   is turned on, and it is kept in `settings.json` across restarts and updates ("Contribute is off. It will not start
   again until you turn it on."; a Pause from before #830 is Off). Conditions, defaults in brackets: power, AC only or
   also on battery from a minimum [AC only, 40%] (`powerMonitor.isOnBatteryPower`, the level from the hidden window's
   `navigator.getBattery`; a computer without a battery is on AC); pause when hot [on] (macOS thermal state serious or
   critical, or an advertised CPU speed limit under 100%); while the computer is in use, pause or run slower [pause]
-  (in use: `getSystemIdleState(120)` is active, so a key or the mouse in the last 2 minutes, screen unlocked); CPU
-  Light / Balanced / Full [Balanced] (sherpa-onnx threads 1 / 2 / up to 4, rests after each sentence of 100% / 25% /
-  none of its time; run slower rests at least 100%); daily maximum of jobs and minutes [none]; quiet hours [off]. A
+  (idle delay is configurable from 1–60 minutes [5]; unknown OS activity waits conservatively); CPU
+  Very quiet / Light / Balanced / Full [Very quiet] (sherpa-onnx threads 1 / 1 / 2 / up to 4, rests after
+  every sentence, including a single-sentence job, of 900% / 100% / 25% / none of its work time;
+  run slower rests at least 100%). The TTS utility process requests the OS's lowest scheduling priority
+  before loading the model; actual success/failure is included in Copy diagnostics. This is best effort,
+  not a hard CPU cap. Daily maximum of jobs and minutes [none]; quiet hours [off]. A
   metered connection can't be told on a computer, so there is no data condition. They are checked before each claim
-  and between sentences: a job at least 80% done finishes, any other stops and its attempt record says why
+  and every second during generation: returning to work or a failed safety condition interrupts even a
+  nearly complete job, ends the TTS process, and its attempt record says why
   (`unplugged`, `thermal`, otherwise `user_stop`), so the server gives it back (#841). Held, it checks again every
-  minute and on power and heat changes, without asking the server for work.
+  minute and on power and heat changes, without asking the server for work. Existing saved CPU choices
+  are preserved; **Use very quiet settings** applies quiet CPU, activity Pause, 5 idle minutes, AC only and
+  heat protection at once. CPU/condition changes stop the previous synthesis before restarting with the
+  new choices. Interrupted work follows the existing per-job retry budget and 2-hour lease cap;
+  very slow long jobs and frequent interruptions may therefore need a different device or owner retry.
 - The **Contribute** page shows the status (running with app, job and sentence n of N, waiting and why, paused and
   the condition that holds it, or off), the mode, counts since the app started, apps with their switches, and the
   **History** (#827): the job in hand as **In progress** from its claim (#838; its detail follows it live: engine,

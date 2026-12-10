@@ -299,6 +299,40 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
   await home.screenshot({ path: join(SHOTS, 'contribute-paused.png'), fullPage: true });
 });
 
+test('very quiet preset and idle delay persist without overriding saved CPU choices on update', async () => {
+  let home = await launch({
+    contributeMode: 'off',
+    contributeWhen: { cpu: 'full', idleMinutes: 2 },
+  });
+  await home.getByRole('button', { name: 'Generation settings' }).click();
+  let card = home.getByRole('region', { name: 'When it runs' });
+  await expect(card.getByLabel('CPU use', { exact: true })).toHaveValue('full');
+  await card.getByRole('button', { name: 'Use very quiet settings', exact: true }).click();
+  await expect(card.getByLabel('CPU use', { exact: true })).toHaveValue('quiet');
+  await expect(
+    card.getByLabel('Idle time before generation (minutes)', { exact: true }),
+  ).toHaveValue('5');
+  await card.getByLabel('Idle time before generation (minutes)', { exact: true }).fill('15');
+  await expect
+    .poll(() => savedSettings().contributeWhen)
+    .toMatchObject({
+      cpu: 'quiet',
+      idleMinutes: 15,
+      inUse: 'pause',
+      onBattery: false,
+      thermalPause: true,
+    });
+  home = await launch();
+  await home.getByRole('button', { name: 'Generation settings' }).click();
+  card = home.getByRole('region', { name: 'When it runs' });
+  await expect(card.getByLabel('CPU use', { exact: true })).toHaveValue('quiet');
+  await expect(
+    card.getByLabel('Idle time before generation (minutes)', { exact: true }),
+  ).toHaveValue('15');
+  await expect(home.getByTestId('contribute-status')).toHaveText('Off');
+  expect(seen.some((r) => r.endsWith('/claim'))).toBe(false);
+});
+
 test('Up next follows app selection and combines queue filters without claiming jobs', async () => {
   const home = await launch({ contributeApps: ['books'], contributeMode: 'off' });
   const queue = home.getByRole('region', { name: 'Up next', exact: true });

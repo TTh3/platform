@@ -188,6 +188,23 @@ function unlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T>
   });
 }
 
+/** A pacing rest must not leave a long timer alive after the user returns to work. */
+function restFor(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
 /**
  * Generates a job the way the phones do: a sentence at a time, joined by Books' pauses, each one
  * encoded as soon as it is spoken. It stands in for the SDK's `KokoroRunner` in
@@ -285,9 +302,9 @@ export class NativeRunner {
         // At this pace it would run past the lease's cap: give it back now rather than at the end
         if (elapsed > 2 * 60_000 && Date.now() + (elapsed * (text.length - end)) / end > capAt)
           throw new KokoroSkip(job, 'too slow to finish within the lease');
-        const rest = n < parts.length - 1 ? (this.opts.rest?.(sentenceMs) ?? 0) : 0;
-        if (rest > 0)
-          await unlessAborted(new Promise((resolve) => setTimeout(resolve, rest)), signal);
+        // Rest after short one-sentence jobs too, otherwise a queue of them runs continuously.
+        const rest = this.opts.rest?.(Math.max(1, sentenceMs + speech.loadMs)) ?? 0;
+        if (rest > 0) await restFor(rest, signal);
       }
       if (!encoding) throw new KokoroSkip(job, 'nothing to say in the text');
       stage = 'encode';
