@@ -55,6 +55,16 @@ describe("runtime scope isolation", () => {
     }
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it("explains a read-only connector configuration without asking to reconnect it unchanged", async () => {
+    const handlers = createRuntimeHandlers(() => ({ ...base, scopes: ["read"] }));
+    const result = await handlers.listOpenApps();
+    expect(result.isError).toBe(true);
+    expect(body(result)).toContain('lacks MCP scope "app_read"');
+    expect(body(result)).toContain("Granted scopes: read");
+    expect(body(result)).toContain("Update the connector/plugin");
+    expect(body(result)).toContain("Reconnecting an unchanged configuration will not add missing scopes");
+  });
 });
 
 describe("hosted runtime dispatch", () => {
@@ -244,6 +254,37 @@ describe("hosted runtime dispatch", () => {
 });
 
 describe("MCP runtime registration", () => {
+  it("diagnoses the current connection without reading device data or exposing account credentials", async () => {
+    const callbacks = new Map<string, () => Promise<{ content: { text: string }[] }>>();
+    const server = {
+      registerTool(name: string, _options: never, callback: () => Promise<{ content: { text: string }[] }>) {
+        callbacks.set(name, callback);
+      },
+    } as unknown as McpServer;
+    let snapshot: RuntimeContext = { ...base, scopes: ["read"] };
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    registerRuntimeTools(server, () => snapshot);
+    const diagnose = async () => JSON.parse(body(await callbacks.get("connection_permissions")!()));
+    expect(await diagnose()).toMatchObject({
+      granted_scopes: ["read"],
+      live_app_permissions: [],
+      can_read_live_apps: false,
+      can_change_live_apps: false,
+    });
+    snapshot = { ...base, scopes: ["app_read", "app_write"] };
+    expect(await diagnose()).toMatchObject({ can_read_live_apps: true, can_change_live_apps: true });
+    snapshot = { ...snapshot, readOnly: true };
+    expect(await diagnose()).toMatchObject({ read_only: true, can_read_live_apps: true, can_change_live_apps: false });
+    snapshot = { ...snapshot, disabled: true };
+    expect(await diagnose()).toMatchObject({ live_access_enabled: false, live_app_permissions: [] });
+    snapshot = { ...base, token: undefined };
+    const signedOut = await diagnose();
+    expect(signedOut).toMatchObject({ signed_in: false, live_app_permissions: [] });
+    expect(JSON.stringify(signedOut)).not.toContain("session-secret");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("requires explicit session targeting and conservative directory hints", () => {
     const tools = new Map<
       string,
@@ -255,7 +296,7 @@ describe("MCP runtime registration", () => {
       },
     } as unknown as McpServer;
     registerRuntimeTools(server, () => base);
-    expect([...tools.keys()]).toEqual(["list_open_apps", "app_tools", "app_call"]);
+    expect([...tools.keys()]).toEqual(["connection_permissions", "list_open_apps", "app_tools", "app_call"]);
     expect(tools.get("app_call")?.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: true,

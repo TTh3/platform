@@ -5,7 +5,7 @@
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { parseScopes, type TextResult, text } from "./safety.js";
+import { jsonText, parseScopes, type TextResult, text } from "./safety.js";
 
 export const RUNTIME_ARGUMENT_BYTES = 8 * 1024;
 export const RUNTIME_RESPONSE_BYTES = 64 * 1024;
@@ -41,6 +41,7 @@ const targetSchema = {
 const error = (message: string): TextResult => ({ ...text(message), isError: true });
 const uncertain =
   "The app operation's outcome is unknown. It may already have run. Inspect the selected app's current state before deciding what to do; do not automatically repeat a mutation.";
+const ACCESS_GUIDE = "https://freeappstore.online/connect-ai#permissions";
 
 /** No default/legacy grant enables device data access. app_write also requires app_read. */
 export function runtimePermissions(context: RuntimeContext): RuntimePermission[] {
@@ -60,7 +61,9 @@ function gate(context: RuntimeContext): TextResult | null {
     return error("Not signed in to FreeAppStore. Reconnect the connector, sign in, and explicitly allow live app access.");
   if (!runtimePermissions(context).includes("app_read")) {
     return error(
-      'Live app access requires the explicit MCP scope "app_read". Reconnect and allow it; app publishing permissions do not grant access to your device data.',
+      `This assistant connection lacks MCP scope "app_read". Granted scopes: ${parseScopes(context.scopes).join(", ") || "none"}. ` +
+        'The app\'s "Connected" status only confirms its device session is available. Update the connector/plugin to request app_read (plus app_write to change data), then reconnect and approve those permissions. ' +
+        `Reconnecting an unchanged configuration will not add missing scopes. No app operation was dispatched. Setup: ${ACCESS_GUIDE}`,
     );
   }
   return null;
@@ -167,6 +170,32 @@ export function createRuntimeHandlers(context: () => RuntimeContext) {
 
 export function registerRuntimeTools(server: McpServer, context: () => RuntimeContext): void {
   const handlers = createRuntimeHandlers(context);
+  server.registerTool(
+    "connection_permissions",
+    {
+      title: "Check this assistant's app access",
+      description:
+        "Show this OAuth connection's granted scopes and effective live app permissions without reading any device data. Use when an app says Connected but access is denied, or before asking the user to reconnect. app_read allows device reads; app_write also allows changes. Publishing read/write scopes do not grant device access.",
+      annotations: READ,
+      inputSchema: {},
+    },
+    async () => {
+      const snapshot = context();
+      const permissions = snapshot.token && !snapshot.disabled ? runtimePermissions(snapshot) : [];
+      return jsonText({
+        signed_in: !!snapshot.token,
+        live_access_enabled: !snapshot.disabled,
+        read_only: !!snapshot.readOnly,
+        granted_scopes: parseScopes(snapshot.scopes),
+        live_app_permissions: permissions,
+        can_read_live_apps: permissions.includes("app_read"),
+        can_change_live_apps: permissions.includes("app_write"),
+        required_scopes: { read: ["app_read"], change: ["app_read", "app_write"] },
+        help: 'An app showing "Connected" confirms its device session, not this assistant\'s permission. The connector must request the required scopes before reconnecting for explicit consent. A read-only connection cannot change app data.',
+        setup_url: ACCESS_GUIDE,
+      });
+    },
+  );
   server.registerTool(
     "list_open_apps",
     {

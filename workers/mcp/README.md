@@ -59,7 +59,13 @@ read back with `mcp_audit_log`. The write tools and authenticated GitHub reads n
 independently of app publishing. They require explicit OAuth scopes `app_read`,
 `app_write` for mutations, and additionally `app_destructive` for destructive
 tools. Existing grants and default scopes do not enable app-data access; reconnect
-with the required scopes. `MCP_READ_ONLY=1` strips mutation permissions while
+with the required scopes after updating the client's requested scopes.
+`connection_permissions` reports the current connection's scopes and effective
+live read/change permissions without reading device data. An app's Connected
+status only confirms its relay session, independently of the assistant's grant.
+The consent page explains whether the client requested no live access, live
+read-only access, or live read/change access. It never expands a request.
+`MCP_READ_ONLY=1` strips mutation permissions while
 allowing explicitly authorized app reads. Apps must expose their own bounded tools
 and the user must activate access in the app; no desktop companion is required.
 

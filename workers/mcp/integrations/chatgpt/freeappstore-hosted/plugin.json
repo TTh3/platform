@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "email": "serge.the.dev@gmail.com",
+    "name": "Sergey Ivochkin"
+  },
+  "description": "Inspect published Free App Store apps and read or update explicitly connected live app sessions.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "developerName": "Sergey Ivochkin",
+        "displayName": "Free App Store",
+        "shortDescription": "Connect to Free App Store"
+      }
+    }
+  },
+  "homepage": "https://freeappstore.online",
+  "name": "freeappstore-hosted",
+  "version": "0.1.1"
+}
