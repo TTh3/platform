@@ -53,6 +53,33 @@ Streamable HTTP transport at `https://mcp.freeappstore.online/mcp`
 read back with `mcp_audit_log`. The write tools and authenticated GitHub reads need the
 `GITHUB_TOKEN` secret.
 
+### Operate an activated phone or browser app
+
+`list_open_apps`, `app_tools` and `app_call` operate an exact live device session,
+independently of app publishing. They require explicit OAuth scopes `app_read`,
+`app_write` for mutations, and additionally `app_destructive` for destructive
+tools. Existing grants and default scopes do not enable app-data access; reconnect
+with the required scopes. `MCP_READ_ONLY=1` strips mutation permissions while
+allowing explicitly authorized app reads. Apps must expose their own bounded tools
+and the user must activate access in the app; no desktop companion is required.
+
+The feature is opt-in on both Workers (`RUNTIME_ENABLED=1`); the deployment default
+is disabled until the functional and cost gates are met. Calls never queue for
+offline devices or retry automatically. A timeout may mean a mutation already
+ran. App content is relayed to the connected AI client/provider, without being
+stored in FAS application databases or per-call audit logs. See the
+[live app integration and operating guide](../../docs/app-runtime.md).
+
+OAuth identity/code exchange and live runtime requests use the `API_SERVICE`
+binding to `freeappstore-api`, preserving backend user authorization while
+avoiding public Worker-to-Worker routing. Local harnesses without the binding use
+the configured `API_BASE`. Redirects are handled manually and refused.
+
+MCP SSE response replay storage is disabled: the Agents library otherwise
+persists complete tool responses while they are in flight. An interrupted result
+cannot be recovered through `Last-Event-ID`; inspect current app state before
+deciding whether another operation is needed.
+
 ### Building apps: the Shell comes first
 
 An AI building over this server learns the standard app frame from the tool output

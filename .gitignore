@@ -17,3 +17,8 @@ test-results/
 
 # Native archives, derived data and isolated release-source copies.
 /build/
+
+# Disposable runtime validation configs contain random per-run credentials.
+runtime-validation.generated.json
+runtime-validation.generated.ts
+/runtime-evidence.json

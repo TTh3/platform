@@ -1,0 +1,100 @@
+name: App runtime validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      remote:
+        description: Run a disposable Cloudflare canary and collect cost evidence
+        type: boolean
+        default: false
+      analytics_only:
+        description: Inspect provider metric schema without deploying or building
+        type: boolean
+        default: false
+      measurement_run:
+        description: Prior runtime canary run to remeasure (requires analytics_only)
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/runtime/**'
+      - 'packages/sdk/src/runtime*'
+      - 'packages/backend/src/**/runtime*'
+      - 'workers/mcp/src/**'
+      - '.github/workflows/runtime-validation.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: runtime-validation-${{ inputs.analytics_only && 'analytics' || github.event.inputs.remote || 'false' }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install and build on runner
+        if: ${{ !inputs.analytics_only }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -r --filter './packages/*' build
+          pnpm --dir workers/mcp install --frozen-lockfile
+          pnpm --dir packages/e2e exec playwright install --with-deps chromium webkit
+      - name: Validate real MCP OAuth, browser SDK and relay
+        if: ${{ !inputs.analytics_only }}
+        env:
+          RUNTIME_REMOTE: ${{ inputs.remote && '1' || '0' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/runtime/validate.mjs
+      - name: Inspect Cloudflare analytics schema
+        if: inputs.analytics_only && inputs.measurement_run == ''
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/runtime/schema.mjs
+      - name: Remeasure prior canary without deployment
+        if: inputs.analytics_only && inputs.measurement_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEASUREMENT_RUN: ${{ inputs.measurement_run }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [[ "$MEASUREMENT_RUN" =~ ^[0-9]+$ ]] || exit 1
+          gh run download "$MEASUREMENT_RUN" --repo "$GITHUB_REPOSITORY" --name "runtime-evidence-$MEASUREMENT_RUN" --dir "$RUNNER_TEMP/runtime-prior"
+          node scripts/runtime/measure.mjs "$RUNNER_TEMP/runtime-prior/runtime-evidence.json"
+      - name: Upload content-free measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: runtime-evidence-${{ github.run_id }}
+          path: runtime-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
+  cleanup:
+    needs: validate
+    if: always() && inputs.remote && !inputs.analytics_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify cleanup even if the validation runner timed out
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/runtime/cleanup.mjs

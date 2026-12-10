@@ -5,6 +5,10 @@
 Accepted - 2026-11-26. Implements #801. Retiring the APIs and migrating the
 apps that use them is #802.
 
+Amended 2026-12-09 by [ADR-008](008-hosted-app-runtime.md): explicitly activated
+hosted MCP clients may call tools in an active same-account app through a bounded,
+ephemeral relay. Arguments and results are not persisted or logged by FAS.
+
 Amended 2026-12-08 by [ADR-007](007-live-device-exchange.md): explicitly
 activated, same-account live exchange may synchronize registered device-local
 state while both devices are available. No application content is persisted on
@@ -66,7 +70,8 @@ not authorize general file uploads, private storage or collaborative app data.
 - Shared or collaborative content between users of an app.
 - No new backend route, SDK module, MCP tool or starter capability that stores
   or reads server-held app content may be added to FAS. The sole synchronization
-  allowance is the opt-in live relay in ADR-007, with content remaining local.
+  allowances are the opt-in live relay in ADR-007 and the active-app tool relay in
+  ADR-008. Device-local storage remains the source of truth.
 
 ### Where app data goes instead
 

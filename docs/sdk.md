@@ -276,10 +276,11 @@ Users store their own API keys on the platform (encrypted AES-256-GCM). Keys are
 
 ```ts
 const hasKey = await fas.keys.has('openai');
-fas.keys.manage('openai');          // redirect to key management page
+fas.keys.manage('openai');          // redirect to key management and app consent
+const managementUrl = fas.keys.manageUrl('openai'); // native link; no navigation or grant
 await fas.keys.connect('proagentstore');    // OAuth-connected provider, per app (see proxy-and-keys.md)
 await fas.keys.disconnect('proagentstore'); // revoke it
-const keys = await fas.keys.status(); // check all configured providers
+const keys = await fas.keys.status(); // configured providers and granted:boolean for this app
 ```
 
 Supported providers: OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs.
@@ -412,6 +413,27 @@ fas.log.clear();
 While signed in, entries upload in batches every 30 seconds. A batch the server rejects outright
 (for example 400 or 404) is skipped so it can't hold up later entries; after the daily cap (429)
 uploads pause until midnight UTC; other failures retry on the next tick.
+
+Queues belong to the account active when an entry is logged. `entries()`, `dump()` and `clear()`
+see only that account's queue; guest entries stay local and are never uploaded after sign-in.
+Switching accounts preserves a bounded inactive queue, which can resume only when its original
+account returns. Uploads already sent with the previous account's session may finish as that
+account, but cannot change the next account's upload watermark or daily-cap pause. Unknown-owner
+logs from the old app-wide storage format are discarded rather than assigned to the next account.
+
+Each app keeps at most five local account/guest partitions, with 200 in-memory entries per
+partition, 64 KiB per stored partition and 256 KiB of stored partition values in total. Old inactive
+partitions and oldest entries are evicted at these bounds, including unsent entries. An entry over
+16 KiB or with unserializable data is dropped; a bounded drop count is stored without its content.
+Logging snapshots JSON data at enqueue time, so subsequent caller mutations do not change queued
+events. Unavailable storage keeps logging in memory; `destroy()` removes capture/auth listeners
+and prevents further uploads. Server retention and limits are unchanged.
+
+Applications must still check the account/revision of an async operation before logging its
+outcome: the logger cannot infer that a late callback belonged to a previous account. Separate
+account storage keys prevent one account's writes from replacing another queue. Same-account
+concurrent tabs and an interrupted upload can still duplicate entries; this is not server-side
+exactly-once delivery. Do not log lyrics, personal document bodies, credentials or tokens.
 
 ## App shell
 

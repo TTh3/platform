@@ -22,6 +22,7 @@ function fakeDB(opts: {
       const result = {
         first: async () => {
           if (trimmed.includes('FROM users')) return opts.user ?? null;
+          if (trimmed.includes('FROM apps')) return { id: 'chess', owner_id: null };
           if (trimmed.includes('FROM key_providers')) return opts.provider ?? null;
           if (trimmed.includes('FROM complimentary_grants')) return opts.grant ?? null;
           return null;
@@ -124,7 +125,7 @@ describe('keys routes', () => {
     expect(data.keys[0]!.provider).toBe('openai');
   });
 
-  it('GET /v1/keys/status gives an app-audience session only the provider (#517)', async () => {
+  it('GET /v1/keys/status gives an app-audience session only provider and access state (#517, #504)', async () => {
     const keys = [{ provider: 'openai', label: 'work', created_at: 1000, last_used_at: 5 }];
     const token = await signSession('u1', SIGNING_KEY, { aud: 'chess' });
     const res = await app.request(
@@ -133,7 +134,7 @@ describe('keys routes', () => {
       env(fakeDB({ user, keys })),
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ keys: [{ provider: 'openai' }] });
+    expect(await res.json()).toEqual({ keys: [{ provider: 'openai', granted: false }] });
   });
 
   it('PUT /v1/keys/:provider returns 503 without APP_SECRET_KEK', async () => {

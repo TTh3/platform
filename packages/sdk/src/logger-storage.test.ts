@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Auth } from './auth.js';
 import { initApp } from './index.js';
 import { Logger } from './logger.js';
+import { loggerAuth } from './logger-auth.setup.js';
 
-const auth = { token: 'test-token' } as unknown as Auth;
+const { auth } = loggerAuth();
 const KEY = 'fas_logs:app1';
 
 describe('Logger with unavailable storage (#341)', () => {
@@ -34,14 +34,25 @@ describe('Logger with unavailable storage (#341)', () => {
 
   it('clears memory even when storage removal throws', () => {
     const log = new Logger('app1', 'https://api.test', auth);
+    const storage = localStorage;
+    const blocked = new Proxy(storage, {
+      get(target, property) {
+        if (property === 'removeItem')
+          return () => {
+            throw new DOMException('Storage blocked', 'SecurityError');
+          };
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const getter = vi.spyOn(window, 'localStorage', 'get');
     try {
       log.info('before clear');
-      vi.spyOn(localStorage, 'removeItem').mockImplementation(() => {
-        throw new DOMException('Storage blocked', 'SecurityError');
-      });
+      getter.mockReturnValue(blocked);
       expect(() => log.clear()).not.toThrow();
       expect(log.entries()).toEqual([]);
     } finally {
+      getter.mockRestore();
       log.destroy();
     }
   });
@@ -98,7 +109,7 @@ describe('Logger across page loads', () => {
     expect(sent()).toEqual(['sent', 'crashed before upload']);
   });
 
-  it('reads the old bare-array format as not uploaded', async () => {
+  it('discards old bare-array logs with unknown ownership', async () => {
     localStorage.setItem(
       KEY,
       JSON.stringify([{ ts: 1, level: 'info', category: 'app', message: 'old' }]),
@@ -107,6 +118,7 @@ describe('Logger across page loads', () => {
     await p.flush();
     await p.flush();
     p.destroy();
-    expect(sent()).toEqual(['old']);
+    expect(sent()).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

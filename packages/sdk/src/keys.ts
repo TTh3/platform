@@ -25,11 +25,19 @@ export class Keys {
    * @param provider - Optional provider to highlight (e.g. 'openai')
    */
   manage(provider?: string): void {
+    window.location.href = this.manageUrl(provider);
+  }
+
+  /** Platform key/consent URL for a native link, including a draft-preserving new tab.
+   * Use target="_blank" rel="noopener noreferrer" when keeping this app open.
+   * Opening the page or saving a key never grants app access; the user must explicitly allow it.
+   */
+  manageUrl(provider?: string): string {
     const params = new URLSearchParams();
     params.set('app', this.appId);
     params.set('return', window.location.href);
     if (provider) params.set('provider', provider);
-    window.location.href = `${this.apiBase}/v1/keys?${params}`;
+    return `${this.apiBase}/v1/keys?${params}`;
   }
 
   /**
@@ -71,31 +79,35 @@ export class Keys {
   async status(): Promise<
     Array<{
       provider: string;
+      granted?: boolean;
       label?: string | null;
       createdAt?: number;
       lastUsedAt?: number | null;
     }>
   > {
+    const requestToken = this.auth.token;
     const res = await authedFetch(this.auth, `${this.apiBase}/v1/keys/status`, {
       headers: { Accept: 'application/json' },
     }).catch(() => null);
-    if (!res?.ok) return [];
+    if (!res?.ok || this.auth.token !== requestToken) return [];
     const data = (await res.json()) as {
       keys: Array<{
         provider: string;
+        granted?: boolean;
         label?: string | null;
         createdAt?: number;
         lastUsedAt?: number | null;
       }>;
     };
-    return data.keys;
+    return this.auth.token === requestToken ? data.keys : [];
   }
 
   /**
-   * Check if the user has a key for a specific provider.
+   * Check whether a provider is usable here (configured and granted to this app).
+   * Older backend responses without granted remain compatible.
    */
   async has(provider: string): Promise<boolean> {
     const keys = await this.status();
-    return keys.some((k) => k.provider === provider);
+    return keys.some((k) => k.provider === provider && k.granted !== false);
   }
 }

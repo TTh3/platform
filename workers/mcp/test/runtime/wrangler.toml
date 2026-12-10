@@ -7,7 +7,7 @@ API_BASE = "http://127.0.0.1:1"
 GITHUB_ORG = "runtime-test"
 AGENT_BASE = "http://127.0.0.1:1"
 [durable_objects]
-bindings = [{ name = "MCP_OBJECT", class_name = "FasMcpAgent" }]
+bindings = [{ name = "MCP_OBJECT", class_name = "RuntimeHarnessAgent" }]
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["FasMcpAgent"]
+new_sqlite_classes = ["RuntimeHarnessAgent"]

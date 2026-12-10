@@ -314,13 +314,14 @@ Calls third-party APIs without exposing keys. Every host must be on the app's al
 const hasKey = await fas.keys.has('openai')
 
 // Redirect to platform key management page
-fas.keys.manage('openai')
+fas.keys.manage('openai') // key management + explicit app consent
+const url = fas.keys.manageUrl('openai') // safe native new-tab link; no grant/navigation
 
 // Check all configured providers
 const keys = await fas.keys.status()
 // [{ provider: 'openai', label: '...', createdAt: ..., lastUsedAt: ... }]
 \`\`\`
-Users store their API keys on the platform (encrypted AES-256-GCM). Apps never see plaintext keys. Use \`<KeyPrompt>\` component to prompt users when a key is missing. Supported providers: OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs. A user's key is spent only from a first-party session or by the app's owner inside their own app (per-app grants for other users: platform#504).`,
+Users store their API keys on the platform (encrypted AES-256-GCM). Apps never see plaintext keys. Use \`<KeyPrompt>\` component to prompt users when a key is missing. Supported providers: OpenAI, Anthropic, Google AI, OpenRouter, Replicate, Stability AI, ElevenLabs. A key is used only from a first-party session, by the app owner, or after that user explicitly permits this provider/app on the hosted key page. Opening the page or saving a key never grants access. status exposes configured providers plus granted; has is false when granted is false. Revoke blocks future requests. Deleting a key revokes its app grants. App tokens cannot grant themselves permission. Preserve drafts with a native new-tab link to manageUrl and explicit retry after the user returns.`,
   push: `## Push Reminders (fas.push)
 \`\`\`tsx
 const { supported, reason } = fas.push.isSupported()

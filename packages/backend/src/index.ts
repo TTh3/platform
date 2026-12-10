@@ -45,6 +45,8 @@ import { qualityRoutes } from './routes/quality.js';
 import { reportRoutes } from './routes/reports.js';
 import { rolesRoutes } from './routes/roles.js';
 import { roomRoutes } from './routes/rooms.js';
+import { runtimeRoutes } from './routes/runtime.js';
+import { runtimeMonitorRoutes } from './routes/runtime-monitor.js';
 import { secretsRoutes } from './routes/secrets.js';
 import { pruneSpeechRenditions, sharedSpeechRoutes } from './routes/shared-speech.js';
 import { uptimeRoutes } from './routes/uptime.js';
@@ -54,6 +56,8 @@ import type { Env } from './types.js';
 
 export { AccountLive } from './do/account-live.js';
 export { Room } from './do/room.js';
+export { RuntimeAdmissions } from './do/runtime-admissions.js';
+export { RuntimeRelay } from './do/runtime-relay.js';
 
 export const app = new Hono<{ Bindings: Env }>();
 
@@ -87,7 +91,9 @@ app.use(
       'X-Lease-Token',
       'X-Attestation',
       'X-Runner-Id',
+      'X-FAS-Attempt-Id',
     ],
+    exposeHeaders: ['X-FAS-Request-Id', 'X-FAS-Receipt-State'],
     maxAge: 600,
   }),
 );
@@ -141,6 +147,8 @@ v1.route('/', exchangeRoutes);
 v1.route('/', kvRoutes);
 v1.route('/', roomRoutes);
 v1.route('/', liveRoutes);
+v1.route('/', runtimeRoutes);
+v1.route('/', runtimeMonitorRoutes);
 v1.route('/', uptimeRoutes);
 v1.route('/', publishRoutes);
 v1.route('/', appsRoutes);
@@ -215,6 +223,9 @@ export default {
             ),
           ),
         pruneUsage(env.DB, now),
+        env.DB.prepare('DELETE FROM proxy_receipt_gaps WHERE day < ?')
+          .bind(new Date(cutoff).toISOString().slice(0, 10))
+          .run(),
         // Expired magic-link tokens (replay prevention table).
         env.DB.prepare('DELETE FROM consumed_tokens WHERE expires_at < ?').bind(nowEpoch).run(),
         // Expired one-time auth codes. Redemption deletes them, so these are

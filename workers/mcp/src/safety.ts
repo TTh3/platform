@@ -20,7 +20,7 @@ export const text = (value: string): TextResult => ({
 
 export const jsonText = (value: unknown): TextResult => text(JSON.stringify(value, null, 2));
 
-export const MCP_SCOPES = ["read", "write", "runtime", "destructive"] as const;
+export const MCP_SCOPES = ["read", "write", "runtime", "destructive", "app_read", "app_write", "app_destructive"] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 
 export interface SafetyContext {
@@ -30,17 +30,22 @@ export interface SafetyContext {
   readOnly?: boolean;
 }
 
-/** Granted when a client asks for no scope, or only for scopes we don't know
- *  (e.g. `openid`). `destructive` is never implied — it must be requested
- *  explicitly (#61). Matches the PAGS MCP this file is vendored from. */
+/** Legacy defaults for contexts predating recorded scopes. Never app-data access. */
 const DEFAULT_SCOPES: McpScope[] = ["read", "write", "runtime"];
 
-/** Parse a scope string/array; default to DEFAULT_SCOPES when unspecified/unknown. */
+/** Effective token scopes: explicit empty/unknown scopes grant nothing. */
 export function parseScopes(value: string | string[] | null | undefined): McpScope[] {
-  if (!value) return [...DEFAULT_SCOPES];
+  if (value === undefined || value === null) return [...DEFAULT_SCOPES];
   const parts = Array.isArray(value) ? value : value.split(/[,\s]+/);
   const scopes = parts.filter((part): part is McpScope => (MCP_SCOPES as readonly string[]).includes(part));
-  return scopes.length > 0 ? Array.from(new Set(scopes)) : [...DEFAULT_SCOPES];
+  return Array.from(new Set(scopes));
+}
+
+/** Human consent preserves the existing builder-only no-scope onboarding.
+ * This helper must never authorize an effective access token. */
+export function parseConsentScopes(value: string | string[] | null | undefined): McpScope[] {
+  const scopes = parseScopes(value);
+  return scopes.length ? scopes : [...DEFAULT_SCOPES];
 }
 
 /** A context with no recorded scopes (null/undefined) gets DEFAULT_SCOPES via

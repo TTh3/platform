@@ -102,6 +102,8 @@ jobs:
             - Permissions: permissions.md
             - Architecture: architecture.md
             - MCP: mcp.md
+            - Live app access: app-runtime.md
+            - App runtime cost evidence: app-runtime-cost-2026-12-10.md
             - Versioning: versioning.md
             - Desktop and phone roadmap: roadmap.md
           YAML

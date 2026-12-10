@@ -9,12 +9,12 @@
 import type { AuthRequest, CompleteAuthorizationOptions } from "@cloudflare/workers-oauth-provider";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthHandler } from "./auth-handler.js";
+import { withOriginCheck } from "./origin.js";
 import { s256Challenge, sha256Hex } from "./pkce.js";
 
 const HTTPS = "https://mcp.test";
 const API_BASE = "https://api.test";
 const SESSION = "fas-session-token";
-const CLIENT_REDIRECT = "https://client.example/callback?code=provider-code";
 
 const AUTH_REQUEST: AuthRequest = {
   responseType: "code",
@@ -46,24 +46,26 @@ function fakeKv() {
   return { kv: kv as unknown as KVNamespace, store, ttls };
 }
 
-function makeEnv(overrides: { parseThrows?: boolean; clientName?: string } = {}) {
+function makeEnv(overrides: { parseThrows?: boolean; clientName?: string; authRequest?: AuthRequest; apiService?: Fetcher } = {}) {
   const { kv, store, ttls } = fakeKv();
+  const authRequest = overrides.authRequest ?? AUTH_REQUEST;
   const completeAuthorization = vi.fn(async (_opts: CompleteAuthorizationOptions) => ({
-    redirectTo: CLIENT_REDIRECT,
+    redirectTo: `${authRequest.redirectUri}?code=provider-code`,
   }));
   const parseAuthRequest = vi.fn(async () => {
     if (overrides.parseThrows) throw new Error("Invalid code_challenge_method");
-    return AUTH_REQUEST;
+    return authRequest;
   });
   const lookupClient = vi.fn(async (clientId: string) => ({
     clientId,
-    redirectUris: [AUTH_REQUEST.redirectUri],
+    redirectUris: [authRequest.redirectUri],
     clientName: overrides.clientName ?? "Claude",
     tokenEndpointAuthMethod: "none",
   }));
   const env = {
     OAUTH_KV: kv,
     API_BASE,
+    API_SERVICE: overrides.apiService,
     OAUTH_PROVIDER: { parseAuthRequest, completeAuthorization, lookupClient },
   };
   return { env, store, ttls, completeAuthorization, parseAuthRequest };
@@ -202,6 +204,35 @@ describe("GET /callback", () => {
     expect(opts.userId).toBe("gh_2824906");
     expect(opts.props).toMatchObject({ userId: "gh:2824906", token });
     expect(opts.props.scopes).toEqual(opts.scope);
+    expect(opts.props.clientId).toBe(AUTH_REQUEST.clientId);
+    expect(opts.props.authorizationId).toMatch(/^[a-f0-9-]{36}$/);
+  });
+
+  it("allows a hosted DCR browser Origin when it matches the pending registered redirect", async () => {
+    const hostedRequest: AuthRequest = { ...AUTH_REQUEST, redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect" };
+    const { env, completeAuthorization } = makeEnv({ authRequest: hostedRequest });
+    stubExchange(() => Response.json({ fas_session: SESSION }));
+    const flow = await startFlow(env);
+    await callback(env, callbackUrl(flow), flow.cookie);
+    await env.OAUTH_KV.put(`client:${hostedRequest.clientId}`, JSON.stringify({ redirectUris: [hostedRequest.redirectUri] }));
+
+    const url = new URL("/callback", flow.callback).toString();
+    const request = new Request(url, {
+      method: "POST",
+      headers: {
+        Origin: "https://chatgpt.com",
+        Cookie: flow.cookie,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ nonce: flow.nonce, decision: "allow" }),
+    });
+    const res = await withOriginCheck((req) => AuthHandler.fetch(req, env))(request, env, {} as ExecutionContext);
+
+    expect(res.status).toBe(302);
+    const destination = new URL(res.headers.get("Location") ?? "");
+    expect(destination.origin + destination.pathname).toBe(hostedRequest.redirectUri);
+    expect(destination.searchParams.get("code")).toBe("provider-code");
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a callback with no flow cookie, before redeeming anything", async () => {
@@ -257,6 +288,8 @@ describe("GET /callback", () => {
     expect((await signIn(env, flowB, both)).status).toBe(302);
     expect((await signIn(env, flowA, both)).status).toBe(302);
     expect(completeAuthorization).toHaveBeenCalledTimes(2);
+    const ids = completeAuthorization.mock.calls.map(([opts]) => opts.props.authorizationId);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("rejects a state that does not match the recorded flow", async () => {
@@ -448,6 +481,52 @@ describe("GET /callback", () => {
 // ── consent (#738) ──────────────────────────────────────────────
 
 describe("consent step", () => {
+  it("redeems PKCE and verifies identity through the optional backend service binding", async () => {
+    const publicFetch = vi.fn();
+    vi.stubGlobal("fetch", publicFetch);
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const service = {
+      async fetch(input: string, init?: RequestInit) {
+        expect(this).toBe(service);
+        requests.push({ url: input, init });
+        if (input.endsWith("/v1/auth/session/exchange")) return Response.json({ fas_session: SESSION });
+        if (input.endsWith("/v1/auth/me")) return ME_OK();
+        return new Response(null, { status: 404 });
+      },
+    };
+    const { env, completeAuthorization } = makeEnv({ apiService: service as unknown as Fetcher });
+    const flow = await startFlow(env);
+    expect((await signIn(env, flow)).status).toBe(302);
+    expect(requests.map((r) => r.url)).toEqual([`${API_BASE}/v1/auth/session/exchange`, `${API_BASE}/v1/auth/me`]);
+    expect(JSON.parse(String(requests[0]?.init?.body))).toEqual({ code: "one-time-code", code_verifier: expect.any(String) });
+    expect(new Headers(requests[1]?.init?.headers).get("Authorization")).toBe(`Bearer ${SESSION}`);
+    expect(requests.every((r) => r.init?.redirect === "manual")).toBe(true);
+    expect(completeAuthorization.mock.calls[0]?.[0]?.props?.token).toBe(SESSION);
+    expect(publicFetch).not.toHaveBeenCalled();
+  });
+
+  it("shows and grants explicit live app scopes independently of publishing permissions", async () => {
+    const { env, parseAuthRequest, completeAuthorization } = makeEnv();
+    const scopes = ["app_read", "app_write", "app_destructive"];
+    parseAuthRequest.mockResolvedValue({ ...AUTH_REQUEST, scope: scopes });
+    stubExchange(() => Response.json({ fas_session: SESSION }));
+    const flow = await startFlow(env);
+    const page = await callback(env, callbackUrl(flow), flow.cookie);
+    const html = await page.text();
+    expect(html).toContain("Discover your activated phone/browser app sessions");
+    expect(html).toContain("results are sent to this AI client");
+    expect(html).toContain("Change data in your activated phone/browser app sessions");
+    expect(html).toContain("Run destructive tools in your activated phone/browser app sessions");
+    expect(html).not.toContain("Create apps and change the code of apps you own");
+    expect(completeAuthorization).not.toHaveBeenCalled();
+    expect((await decide(env, flow, "allow", flow.cookie)).status).toBe(302);
+    const grant = completeAuthorization.mock.calls[0]?.[0];
+    expect(grant?.scope).toEqual(scopes);
+    expect(grant?.props?.scopes).toEqual(scopes);
+    // Another session or device of the same client keeps its own grant.
+    expect(grant?.revokeExistingGrants).toBe(false);
+  });
+
   it("grants nothing on GET /callback: it shows who is asking, for which account and what", async () => {
     const { env, completeAuthorization } = makeEnv();
     stubExchange(() => Response.json({ fas_session: SESSION }));
@@ -460,6 +539,8 @@ describe("consent step", () => {
     expect(res.headers.get("Content-Type")).toContain("text/html");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    // Allow's redirect back to the client must not be blocked by form-action.
+    expect(res.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://client.example;");
     expect(res.headers.get("X-Frame-Options")).toBe("DENY");
     const html = await res.text();
     expect(html).toContain("Allow Claude to use your FreeAppStore account?");

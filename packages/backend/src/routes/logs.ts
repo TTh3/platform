@@ -10,8 +10,10 @@ import { Hono } from 'hono';
 import { appExists } from '../lib/apps.js';
 import { requireAppUser, requireConsoleAppOwner } from '../lib/auth.js';
 import { parseJsonObject } from '../lib/json.js';
+import { structuredLogs } from '../lib/log-read.js';
 import { queryLimit } from '../lib/paging.js';
 import { checkAndBump, d1UsageStore } from '../lib/proxy-rate-limit.js';
+import { LOG_ROWS_PER_USER, opaqueAttempt } from '../lib/proxy-receipts.js';
 import type { Env } from '../types.js';
 
 export const logsRoutes = new Hono<{ Bindings: Env }>();
@@ -22,7 +24,7 @@ const MAX_BUILD_SIZE = 4096;
 const MAX_CATEGORY_LENGTH = 64;
 const LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 /** Rows one user may write per day across every app (#490). */
-export const DAILY_LOG_ROWS_PER_USER = 5000;
+export const DAILY_LOG_ROWS_PER_USER = LOG_ROWS_PER_USER;
 
 interface LogEntry {
   ts: number;
@@ -86,6 +88,10 @@ logsRoutes.post('/apps/:appId/logs', async (c) => {
         msg,
         data,
         build,
+        attemptId:
+          e.data && typeof e.data === 'object'
+            ? opaqueAttempt((e.data as Record<string, unknown>).attemptId)
+            : null,
       };
     })
     // Build metadata is stored whole (it is parsed back as JSON), so an
@@ -113,8 +119,8 @@ logsRoutes.post('/apps/:appId/logs', async (c) => {
     );
   }
 
-  const sql = `INSERT INTO app_logs (app_id, user_id, ts, level, category, message, data, build_meta, ingested_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const sql = `INSERT INTO app_logs (app_id, user_id, ts, level, category, message, data, build_meta, ingested_at, attempt_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
   await c.env.DB.batch(
     rows.map((r) =>
       c.env.DB.prepare(sql).bind(
@@ -127,6 +133,7 @@ logsRoutes.post('/apps/:appId/logs', async (c) => {
         r.data,
         r.build,
         now,
+        r.attemptId,
       ),
     ),
   );
@@ -139,6 +146,11 @@ logsRoutes.post('/apps/:appId/logs', async (c) => {
 logsRoutes.get('/apps/:appId/logs', async (c) => {
   const appId = c.req.param('appId')!;
   await requireConsoleAppOwner(c, appId);
+
+  if (c.req.query('structured') === '1') {
+    const result = await structuredLogs(c.env.DB, appId, new URL(c.req.url).searchParams);
+    return c.json(result, 'error' in result ? 400 : 200);
+  }
 
   const level = c.req.query('level');
   const category = c.req.query('category');

@@ -1,5 +1,17 @@
 import type { Auth } from './auth.js';
 import { authedFetch } from './authed-fetch.js';
+import {
+  copyLogEntry,
+  discardLegacyLogs,
+  LOG_PARTITION_LIMIT,
+  type LogQueue,
+  loadLogQueue,
+  logStorageKey,
+  newLogQueue,
+  removeLogQueue,
+  saveLogQueue,
+  trimLogQueue,
+} from './logger-store.js';
 
 /**
  * Platform logger -- captures errors, SDK API calls, and custom events.
@@ -43,36 +55,73 @@ export interface BuildMeta {
 
 // Must track package.json version — bumped on release. Guarded by version.test.ts
 // so a forgotten bump fails CI instead of silently misattributing telemetry.
-export const SDK_VERSION = '0.22.0';
-const MEMORY_LIMIT = 200;
-const STORAGE_LIMIT = 500;
-const STORAGE_KEY_PREFIX = 'fas_logs:';
+export const SDK_VERSION = '0.22.8';
 const UPLOAD_BATCH_SIZE = 50;
-const UPLOAD_INTERVAL_MS = 30_000; // 30s
+const UPLOAD_INTERVAL_MS = 30_000;
 
 export class Logger {
-  private buffer: LogEntry[] = [];
+  private readonly queues = new Map<string, LogQueue>();
   private uploadTimer: ReturnType<typeof setInterval> | null = null;
-  private sessionLogged = false;
-  // Upload watermark over the logical entry stream. `evicted` counts entries
-  // dropped off the front of the ring buffer; `uploadedThrough` counts stream
-  // entries confirmed uploaded. Together they let uploadBatch() send each entry
-  // exactly once without disturbing the recent()/entries() view held in `buffer`.
-  private uploadedThrough = 0;
-  private evicted = 0;
-  // After a 429 (the per-user daily row cap) uploads pause until the cap
-  // resets at the next UTC midnight.
-  private pausedUntil = 0;
+  private unsubscribe: (() => void) | null = null;
+  private destroyed = false;
+  private readonly onError = (e: ErrorEvent) =>
+    this.add('error', 'uncaught', e.message, {
+      filename: e.filename?.split('/').slice(-2).join('/'),
+      line: e.lineno,
+      col: e.colno,
+    });
+  private readonly onRejection = (e: PromiseRejectionEvent) =>
+    this.add('error', 'promise', e.reason instanceof Error ? e.reason.message : String(e.reason));
 
   constructor(
     private readonly appId: string,
     private readonly apiBase: string,
     private readonly auth: Auth,
   ) {
+    discardLegacyLogs(appId);
+    this.activeQueue();
+    this.unsubscribe = auth.onChange(() => {
+      if (!this.destroyed) this.activeQueue();
+    });
     if (typeof window !== 'undefined') {
-      this.installGlobalHandlers();
-      this.loadFromStorage();
-      this.startUploadTimer();
+      window.addEventListener('error', this.onError);
+      window.addEventListener('unhandledrejection', this.onRejection);
+      this.uploadTimer = setInterval(() => {
+        void this.flush();
+      }, UPLOAD_INTERVAL_MS);
+    }
+  }
+
+  private principal(): string {
+    return this.auth.user?.id ? `user:${this.auth.user.id}` : 'guest';
+  }
+
+  private activeQueue(): LogQueue {
+    const principal = this.principal();
+    let queue = this.queues.get(principal);
+    if (!queue) {
+      queue = loadLogQueue(this.appId, principal);
+      this.queues.set(principal, queue);
+    }
+    // Map insertion order is this instance's bounded LRU; stored partitions have
+    // a separate bounded LRU so another tab never overwrites a different account.
+    this.queues.delete(principal);
+    this.queues.set(principal, queue);
+    while (this.queues.size > LOG_PARTITION_LIMIT) {
+      const oldest = this.queues.keys().next().value;
+      if (oldest === undefined) break;
+      this.queues.delete(oldest);
+    }
+    return queue;
+  }
+
+  private save(queue: LogQueue): void {
+    if (this.destroyed || this.queues.get(queue.principal) !== queue) return;
+    for (const key of saveLogQueue(this.appId, queue, this.principal())) {
+      for (const [principal, existing] of this.queues) {
+        if (existing !== queue && logStorageKey(this.appId, principal) === key)
+          this.queues.delete(principal);
+      }
     }
   }
 
@@ -91,9 +140,13 @@ export class Logger {
     this.add('error', 'app', message, data);
   }
 
-  /** Get all in-memory log entries (newest first). */
+  /** Active account/guest entries only (newest first). */
   entries(): LogEntry[] {
-    return [...this.buffer].reverse();
+    if (this.destroyed) return [];
+    return this.activeQueue()
+      .buffer.map((entry) => copyLogEntry(entry)!)
+      .filter(Boolean)
+      .reverse();
   }
 
   /** Dump all logs as a formatted string (for console or clipboard). */
@@ -107,28 +160,33 @@ export class Logger {
       .join('\n');
   }
 
-  /** Clear all logs (memory + localStorage). */
+  /** Clear this account/guest partition only, invalidating any old upload. */
   clear() {
-    this.buffer = [];
-    this.uploadedThrough = 0;
-    this.evicted = 0;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(`${STORAGE_KEY_PREFIX}${this.appId}`);
-      }
-    } catch {
-      // Storage may be blocked; memory has still been cleared.
-    }
+    if (this.destroyed) return;
+    const principal = this.principal();
+    this.queues.set(principal, newLogQueue(principal));
+    removeLogQueue(this.appId, principal);
   }
 
-  /** Force upload pending logs to server now. */
+  /** Upload only the active signed-in account's pending queue. */
   async flush(): Promise<void> {
-    await this.uploadBatch();
+    if (this.destroyed) return;
+    const queue = this.activeQueue();
+    if (queue.principal === 'guest' || !this.auth.token) return;
+    if (queue.uploading) return queue.uploading;
+    const pending = this.doUploadBatch(queue).finally(() => {
+      if (queue.uploading === pending) queue.uploading = null;
+    });
+    queue.uploading = pending;
+    return pending;
   }
 
   /** Get build metadata for the current session. */
   getBuildMeta(): BuildMeta {
-    const env = typeof import.meta !== 'undefined' ? ((import.meta as any).env ?? {}) : {};
+    const env: Record<string, string | undefined> =
+      typeof import.meta !== 'undefined'
+        ? ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {})
+        : {};
     return {
       appVersion: env.VITE_APP_VERSION ?? undefined,
       commitSha: env.VITE_COMMIT_SHA ?? undefined,
@@ -169,114 +227,43 @@ export class Logger {
   // ── Private ───────────────────────────────────────────────────
 
   private add(level: LogLevel, category: string, message: string, data?: unknown) {
-    const entry: LogEntry = { ts: Date.now(), level, category, message, data };
-
-    // Attach build meta to first entry
-    if (!this.sessionLogged) {
-      entry.build = this.getBuildMeta();
-      this.sessionLogged = true;
-    }
-
-    this.buffer.push(entry);
-    if (this.buffer.length > MEMORY_LIMIT) {
-      const drop = this.buffer.length - MEMORY_LIMIT;
-      this.buffer = this.buffer.slice(drop);
-      this.evicted += drop;
-    }
-
-    this.saveToStorage();
-  }
-
-  private installGlobalHandlers() {
-    window.addEventListener('error', (e) => {
-      this.add('error', 'uncaught', e.message, {
-        filename: e.filename?.split('/').slice(-2).join('/'),
-        line: e.lineno,
-        col: e.colno,
-      });
+    if (this.destroyed) return;
+    const queue = this.activeQueue();
+    const entry = copyLogEntry({
+      ts: Date.now(),
+      level,
+      category,
+      message,
+      data,
+      ...(!queue.sessionLogged ? { build: this.getBuildMeta() } : {}),
     });
-
-    window.addEventListener('unhandledrejection', (e) => {
-      const reason = e.reason instanceof Error ? e.reason.message : String(e.reason);
-      this.add('error', 'promise', reason);
-    });
-  }
-
-  // Stored as { entries, uploaded }: how many of `entries` (from the front)
-  // were already uploaded, so a reload doesn't send them again (#280) while
-  // entries a crash left behind still go out once.
-  private saveToStorage() {
-    try {
-      if (typeof localStorage === 'undefined') return;
-      const entries = this.buffer.slice(-STORAGE_LIMIT);
-      const skipped = this.buffer.length - entries.length;
-      const uploadedInBuffer = this.uploadedThrough - this.evicted - skipped;
-      const uploaded = Math.min(Math.max(uploadedInBuffer, 0), entries.length);
-      localStorage.setItem(
-        `${STORAGE_KEY_PREFIX}${this.appId}`,
-        JSON.stringify({ entries, uploaded }),
-      );
-    } catch {
-      // Storage full or unavailable, ignore
+    if (!entry) {
+      queue.dropped++;
+      this.save(queue);
+      return;
     }
+    queue.sessionLogged = true;
+    queue.buffer.push(entry);
+    trimLogQueue(queue);
+    this.save(queue);
   }
 
-  private loadFromStorage() {
-    try {
-      if (typeof localStorage === 'undefined') return;
-      const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${this.appId}`);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as LogEntry[] | { entries?: unknown; uploaded?: unknown };
-      // A bare array is the pre-#280 format, which didn't record uploads:
-      // treat it as not uploaded rather than risk dropping crash logs.
-      const entries = Array.isArray(saved) ? saved : saved?.entries;
-      if (!Array.isArray(entries)) return;
-      const uploaded =
-        !Array.isArray(saved) && typeof saved.uploaded === 'number' ? saved.uploaded : 0;
-      this.buffer = (entries as LogEntry[]).slice(-MEMORY_LIMIT);
-      const dropped = entries.length - this.buffer.length;
-      this.evicted = 0;
-      this.uploadedThrough = Math.min(Math.max(uploaded - dropped, 0), this.buffer.length);
-    } catch {
-      // Storage blocked or corrupted, ignore
-    }
-  }
-
-  private startUploadTimer() {
-    this.uploadTimer = setInterval(() => {
-      this.uploadBatch().catch(() => {});
-    }, UPLOAD_INTERVAL_MS);
-  }
-
-  private async uploadBatch(): Promise<void> {
-    // Serialize uploads: a manual flush() firing at the same instant as the
-    // interval tick would otherwise read the same watermark, slice the same
-    // batch, and POST it twice — the exact duplication the watermark prevents
-    // for serial uploads. Coalesce concurrent callers onto one in-flight upload.
-    if (this.uploading) return this.uploading;
-    this.uploading = this.doUploadBatch().finally(() => {
-      this.uploading = null;
-    });
-    return this.uploading;
-  }
-
-  private uploading: Promise<void> | null = null;
-
-  private async doUploadBatch(): Promise<void> {
-    if (!this.auth.token || Date.now() < this.pausedUntil) return;
-
-    // Send the oldest not-yet-uploaded entries (a watermark over the stream),
-    // so each entry uploads exactly once instead of re-sending the tail every
-    // tick (which previously created duplicate rows server-side every 30s).
-    // Snapshot `evicted`: entries logged during the await can evict more of the
-    // buffer, and the watermark must count from where this batch was sliced.
-    const evicted = this.evicted;
-    const startIdx = Math.max(0, this.uploadedThrough - evicted);
-    const batch = this.buffer.slice(startIdx, startIdx + UPLOAD_BATCH_SIZE);
-    if (batch.length === 0) return;
+  private async doUploadBatch(queue: LogQueue): Promise<void> {
+    const token = this.auth.token;
+    if (!token || this.principal() !== queue.principal || Date.now() < queue.pausedUntil) return;
+    const evicted = queue.evicted;
+    const startIdx = Math.max(0, queue.uploadedThrough - evicted);
+    const batch = queue.buffer.slice(startIdx, startIdx + UPLOAD_BATCH_SIZE);
+    if (!batch.length) return;
     try {
       const res = await authedFetch(
-        this.auth,
+        {
+          token,
+          handleUnauthorized: (requestToken) => {
+            if (!this.destroyed && this.queues.get(queue.principal) === queue)
+              this.auth.handleUnauthorized(requestToken);
+          },
+        },
         `${this.apiBase}/v1/apps/${encodeURIComponent(this.appId)}/logs`,
         {
           method: 'POST',
@@ -284,25 +271,35 @@ export class Logger {
           body: JSON.stringify({ entries: batch }),
         },
       );
+      // The account can change during fetch. Only the original, still retained
+      // queue may receive this result; clear/eviction/destroy invalidate it.
+      if (this.destroyed || this.queues.get(queue.principal) !== queue) return;
       if (res.status === 429) {
         const midnight = new Date();
         midnight.setUTCHours(24, 0, 0, 0);
-        this.pausedUntil = midnight.getTime();
+        queue.pausedUntil = midnight.getTime();
+        this.save(queue);
         return;
       }
-      // Transient failures (5xx, 408) keep the watermark and retry next
-      // interval. Any other refusal (400, 404 unknown app, ...) is permanent
-      // for this batch: skip it so it can't block every later entry.
       if (res.status >= 500 || res.status === 408) return;
-      this.uploadedThrough = evicted + startIdx + batch.length;
-      this.saveToStorage();
+      queue.uploadedThrough = evicted + startIdx + batch.length;
+      this.save(queue);
     } catch {
-      // Network failure or 401 (session dropped): watermark unchanged — will
-      // retry next interval once signed in.
+      // Keep the originating queue pending after transient failure/401. It can
+      // retry only when that same principal is signed in again.
     }
   }
 
   destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
     if (this.uploadTimer) clearInterval(this.uploadTimer);
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('error', this.onError);
+      window.removeEventListener('unhandledrejection', this.onRejection);
+    }
+    this.queues.clear();
   }
 }

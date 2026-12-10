@@ -35,11 +35,12 @@ import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provid
 import { Hono } from "hono";
 import { redirectWithIssuer } from "./oauth-discovery.js";
 import { generateVerifier, randomToken, s256Challenge, sha256Hex, timingSafeEqual } from "./pkce.js";
-import { type McpScope, parseScopes } from "./safety.js";
+import { type McpScope, parseConsentScopes } from "./safety.js";
 
 type Bindings = {
   OAUTH_KV: KVNamespace;
   API_BASE: string;
+  API_SERVICE?: Fetcher;
   OAUTH_PROVIDER: OAuthHelpers;
 };
 
@@ -170,12 +171,12 @@ app.get("/callback", async (c) => {
   let fasSession: string | null;
   let me: SignedInUser | null = null;
   try {
-    fasSession = await exchangeCode(c.env.API_BASE, code, pending.codeVerifier);
+    fasSession = await exchangeCode(c.env.API_BASE, code, pending.codeVerifier, c.env.API_SERVICE);
     if (!fasSession) return c.text("could not redeem the sign-in code — start again", 400);
     // The backend is the only verifier: it checks signature, expiry and
     // revocation. The backend mints `aud: console` for app_id=mcp on this
     // worker's own origin (#495); anything else could not drive the tools below.
-    me = await fetchMe(c.env.API_BASE, fasSession);
+    me = await fetchMe(c.env.API_BASE, fasSession, c.env.API_SERVICE);
   } catch {
     return c.text("could not reach FreeAppStore to finish signing in — try connecting again in a moment", 502);
   }
@@ -187,7 +188,7 @@ app.get("/callback", async (c) => {
     userId: me.id,
     login: me.login,
     token: fasSession,
-    scopes: parseScopes(pending.req.scope),
+    scopes: parseConsentScopes(pending.req.scope),
   };
   await c.env.OAUTH_KV.put(`consent:${nonce}`, JSON.stringify(consent), { expirationTtl: FLOW_TTL_SECONDS });
   const client = await c.env.OAUTH_PROVIDER.lookupClient(pending.req.clientId).catch(() => null);
@@ -195,13 +196,25 @@ app.get("/callback", async (c) => {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${formActionTarget(pending.req.redirectUri)}; frame-ancestors 'none'; base-uri 'none'`,
       "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
+      // no-referrer would make the browser send `Origin: null` on the form POST,
+      // which the origin check refuses; same-origin still hides it cross-site.
+      "Referrer-Policy": "same-origin",
     },
   });
 });
+
+/** Browsers apply form-action to the redirect that follows the consent POST, so the
+ *  client's (provider-validated) redirect target must be allowed too, or Allow does nothing. */
+function formActionTarget(redirectUri: string): string {
+  try {
+    const url = new URL(redirectUri);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : url.protocol;
+  } catch {
+    return "";
+  }
+}
 
 /** POST /callback — the user's decision on the consent page. The parked grant
  *  is single-use and still bound to this browser's flow cookie, which a
@@ -244,18 +257,32 @@ app.post("/callback", async (c) => {
     request: consent.req,
     userId: consent.userId.replace(/:/g, "_"),
     scope: consent.scopes,
+    // A client id is shared by every install of that client (CIMD: all Claude Code
+    // copies are one client), so the default "revoke this user's other grants for
+    // this client" signed out the user's other sessions and devices.
+    revokeExistingGrants: false,
     metadata: { label: consent.userId },
-    props: { userId: consent.userId, token: consent.token, scopes: consent.scopes },
+    props: {
+      userId: consent.userId,
+      token: consent.token,
+      scopes: consent.scopes,
+      authorizationId: crypto.randomUUID(),
+      clientId: consent.req.clientId,
+    },
   });
   return new Response(null, { status: 302, headers: { Location: redirectWithIssuer(redirectTo, issuer), "Set-Cookie": cleared } });
 });
 
 /** What each scope lets the client do, shown on the consent page. */
 const SCOPE_TEXT: Record<McpScope, string> = {
-  read: "Read your apps, their files, deploy status and logs",
+  read: "Read your apps, their files, deploy status, logs and your build-agent conversations",
   write: "Create apps and change the code of apps you own",
-  runtime: "Run the VibeCode build agent with the AI keys in your key vault",
+  runtime: "Run the VibeCode build agent with the AI keys in your key vault and check your build progress",
   destructive: "Make changes that cannot be undone",
+  app_read:
+    "Discover your activated phone/browser app sessions and read data through their exposed tools; results are sent to this AI client",
+  app_write: "Change data in your activated phone/browser app sessions through their exposed tools",
+  app_destructive: "Run destructive tools in your activated phone/browser app sessions (also requires app_write)",
 };
 
 function escapeHtml(value: string): string {
@@ -295,10 +322,13 @@ h1{font-size:20px;margin:0 0 12px}.muted{color:#64748b;font-size:14px}ul{padding
 }
 
 /** Ask the backend who a session belongs to. Null when it refuses the token. */
-async function fetchMe(apiBase: string, session: string): Promise<SignedInUser | null> {
-  const res = await fetch(`${apiBase}/v1/auth/me`, {
+async function fetchMe(apiBase: string, session: string, apiService?: Fetcher): Promise<SignedInUser | null> {
+  const url = `${apiBase}/v1/auth/me`;
+  const init: RequestInit = {
     headers: { Authorization: `Bearer ${session}`, "User-Agent": "freeappstore-mcp" },
-  });
+    redirect: "manual",
+  };
+  const res = apiService ? await apiService.fetch(url, init) : await fetch(url, init);
   if (!res.ok) return null;
   const data = (await res.json().catch(() => null)) as { id?: unknown; aud?: unknown; login?: unknown } | null;
   if (typeof data?.id !== "string" || typeof data.aud !== "string") return null;
@@ -307,12 +337,15 @@ async function fetchMe(apiBase: string, session: string): Promise<SignedInUser |
 
 /** Trade the one-time code for the session, server to server. The verifier is
  *  the credential here — the code alone is not redeemable. */
-async function exchangeCode(apiBase: string, code: string, codeVerifier: string): Promise<string | null> {
-  const res = await fetch(`${apiBase}/v1/auth/session/exchange`, {
+async function exchangeCode(apiBase: string, code: string, codeVerifier: string, apiService?: Fetcher): Promise<string | null> {
+  const url = `${apiBase}/v1/auth/session/exchange`;
+  const init: RequestInit = {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": "freeappstore-mcp" },
     body: JSON.stringify({ code, code_verifier: codeVerifier }),
-  });
+    redirect: "manual",
+  };
+  const res = apiService ? await apiService.fetch(url, init) : await fetch(url, init);
   if (!res.ok) return null;
   const data = (await res.json().catch(() => null)) as { fas_session?: string } | null;
   return data?.fas_session ?? null;

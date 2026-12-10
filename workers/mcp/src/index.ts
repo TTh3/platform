@@ -15,12 +15,19 @@ import { ownershipGateText, ownsApp } from "./ownership.js";
 import { createAppProblems, preflightUpdate } from "./preflight.js";
 import { type RateLimiter, withRateLimit } from "./ratelimit.js";
 import { MAX_TOOL_INPUT_ELEMENTS, withBoundedBody } from "./request-limits.js";
-import { audit, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
+import { registerRuntimeTools } from "./runtime.js";
+import { withRuntimeResponseBuffer } from "./runtime-response.js";
+import { audit, hasScope, listAuditEvents, MCP_SCOPES, requirePermission, type SafetyContext } from "./safety.js";
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
+import { withSessionContext } from "./session-context.js";
+import { withTokenScopeValidation } from "./token-scope-request.js";
+import { restrictTokenScopes } from "./token-scopes.js";
 
 interface Env {
   API_BASE: string;
+  /** Internal backend transport; ordinary backend session checks still apply. */
+  API_SERVICE?: Fetcher;
   GITHUB_ORG: string;
   AGENT_BASE: string;
   MCP_OBJECT: DurableObjectNamespace;
@@ -28,6 +35,8 @@ interface Env {
   OAUTH_KV?: KVNamespace;
   /** When "1", all non-read tools are disabled server-wide. */
   MCP_READ_ONLY?: string;
+  /** Explicit opt-in for hosted device runtime access; absent is disabled. */
+  RUNTIME_ENABLED?: string;
   /** Per-IP request limit, applied before routing (see ratelimit.ts). */
   MCP_RATE_LIMIT?: RateLimiter;
 }
@@ -101,15 +110,48 @@ export interface McpProps extends Record<string, unknown> {
   userId?: string;
   token?: string;
   readOnly?: boolean;
+  authorizationId?: string;
+  clientId?: string;
+  tokenScopeVersion?: number;
   /** MCP scopes granted by the OAuth token (null/undefined → read, write, runtime). */
   scopes?: string[] | null;
 }
 
 export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
+  /** Authentication metadata must survive cold starts, but unchanged metadata
+   * does not need another write every time an idle session wakes.
+   */
+  override async updateProps(props: McpProps): Promise<void> {
+    const next = props ?? {};
+    const stored = await this.ctx.storage.get<McpProps>("props");
+    if (JSON.stringify(stored) !== JSON.stringify(next)) await this.ctx.storage.put("props", next);
+    this.props = next;
+  }
+
+  /** The library's default replay store persists complete tool results. Device
+   * content must remain ephemeral, including during interrupted SSE delivery.
+   * Clients must inspect state after a lost mutation result, never replay it.
+   */
+  protected override getEventStore(): undefined {
+    return undefined;
+  }
+
+  /** The nonpersistent transport never writes stream request-id rows. Its
+   * upstream final-response cleanup otherwise issues a storage delete per call.
+   */
+  override async deleteStreamRequestIds(_streamId: string): Promise<void> {}
+
+  /** Disconnected results are deliberately unreplayable; avoid a durable
+   * reverse-lookup scan when their originating stream has already gone away.
+   */
+  override async getStreamForRequestId(_requestId: string | number): Promise<undefined> {
+    return undefined;
+  }
+
   server = new McpServer(
     {
       name: "FreeAppStore",
-      version: "0.2.0",
+      version: "0.2.2",
     },
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
@@ -130,6 +172,15 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
   }
 
   async init() {
+    registerRuntimeTools(this.server, () => ({
+      apiBase: this.env.API_BASE,
+      apiService: this.env.API_SERVICE,
+      token: this.props.token,
+      scopes: this.props.scopes,
+      readOnly: this.props.readOnly || this.env.MCP_READ_ONLY === "1",
+      disabled: this.env.RUNTIME_ENABLED !== "1",
+    }));
+
     // ── mcp_audit_log ──────────────────────────────────────────
     this.server.registerTool(
       "mcp_audit_log",
@@ -159,6 +210,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       async () => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "list_apps");
+        if (denied) return denied;
         const data = (await fasApi(this.env.API_BASE, "/v1/apps/mine", token)) as {
           apps?: Array<{ id: string; store: string; category: string; oneliner: string; appUrl: string; repoUrl: string }>;
           error?: string;
@@ -245,15 +298,29 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
           app_id: z.string().describe("App ID"),
           level: z.enum(["debug", "info", "warn", "error"]).optional().describe("Filter by log level"),
           limit: z.number().int().min(1).max(500).optional().describe("Max entries to return (default 50, max 500)"),
+          structured: z
+            .boolean()
+            .optional()
+            .describe("Return complete bounded JSON log data with provenance, retention, and cursor pagination"),
+          receipt_id: z.string().max(36).optional().describe("Exact server proxy receipt ID; implies structured output"),
+          attempt_id: z.string().max(36).optional().describe("App attempt UUID; implies structured output; client claims remain untrusted"),
+          cursor: z.string().max(15).optional().describe("Previous structured page nextCursor; implies structured output"),
         },
       },
-      async ({ app_id, level, limit }) => {
+      async ({ app_id, level, limit, structured, receipt_id, attempt_id, cursor }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "app_logs");
+        if (denied) return denied;
         if (!isRepoName(app_id)) return badAppId(app_id);
         const params = new URLSearchParams();
         if (level) params.set("level", level);
         params.set("limit", String(limit ?? 50));
+        const structuredRead = structured || receipt_id !== undefined || attempt_id !== undefined || cursor !== undefined;
+        if (structuredRead) params.set("structured", "1");
+        if (receipt_id !== undefined) params.set("receipt_id", receipt_id);
+        if (attempt_id !== undefined) params.set("attempt_id", attempt_id);
+        if (cursor !== undefined) params.set("cursor", cursor);
         const data = (await fasApi(this.env.API_BASE, `/v1/apps/${encodeURIComponent(app_id)}/logs?${params}`, token)) as {
           logs?: Array<{
             ts: number;
@@ -267,6 +334,15 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
           error?: string;
         };
         if (data.error) return toolError(`Could not read logs for ${app_id}: ${data.error}`);
+        // The backend budgets the JSON page. Duplicating it into text would
+        // double the wire size and can overflow a host's 64 KiB reply limit.
+        if (structuredRead)
+          return {
+            ...txt(
+              `Structured logs for ${app_id}: ${data.logs?.length ?? 0} entries. Complete data and continuation are in structuredContent.`,
+            ),
+            structuredContent: data,
+          };
         const logs = data.logs ?? [];
         if (logs.length === 0) return txt(`No logs found for ${app_id}.`);
         const lines = logs.map((l) => {
@@ -610,13 +686,19 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Check a VibeCode build",
         description:
-          "Check a VibeCode agent build session (started with agent_build): active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready.",
+          "Check a VibeCode agent build session (started with agent_build): active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready. Requires read or runtime permission; session ownership is still enforced.",
         annotations: READ,
         inputSchema: { session_id: z.string().describe("The session_id returned by agent_build") },
       },
       async ({ session_id }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        // Running a build includes following its result, but not reading the
+        // separate conversation-history capability exposed by agent_activity.
+        if (!hasScope(this.safety(), "runtime")) {
+          const denied = await requirePermission(this.safety(), "read", "agent_status");
+          if (denied) return denied;
+        }
         // Only let callers read sessions in their own namespace.
         if (!(await ownsSession(this.props.userId, session_id)))
           return txt(
@@ -642,7 +724,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Read a VibeCode session",
         description:
-          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Scoped to sessions you own — the backend rejects others. Get a session_id from agent_build, or from the Console URL /create/<id>.",
+          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Requires read permission and a session you own. Get a session_id from agent_build, or from the Console URL /create/<id>.",
         annotations: READ,
         inputSchema: {
           session_id: z.string().describe("Session id — from agent_build, or the Console /create/<id> URL"),
@@ -652,6 +734,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       async ({ session_id, limit }) => {
         const token = this.props.token;
         if (!token) return txt(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "agent_activity");
+        if (denied) return denied;
         if (!(await ownsSession(this.props.userId, session_id)))
           return txt(
             "That session isn't one of yours — agent sessions are scoped to your account. Use the session_id returned by agent_build.",
@@ -781,7 +865,8 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
 // wrong for a public MCP client (#876, #877). Path-specific documents stay.
 const oauthProvider = new OAuthProvider({
   apiRoute: "/mcp",
-  apiHandler: FasMcpAgent.serve("/mcp"),
+  apiHandler: withSessionContext(withRuntimeResponseBuffer(FasMcpAgent.serve("/mcp"))),
+  tokenExchangeCallback: restrictTokenScopes,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   defaultHandler: AuthHandler as any,
   authorizeEndpoint: "/authorize",
@@ -801,6 +886,10 @@ const discovered = withOauthDiscovery(oauthProvider);
 // Origin is checked outside the provider, which reflects any Origin itself (#524).
 export default {
   fetch: withOriginCheck<Env>(
-    withRateLimit<Env>((request, env, ctx) => withBoundedBody(request, async (bounded) => discovered.fetch(bounded, env, ctx))),
+    withRateLimit<Env>((request, env, ctx) =>
+      withBoundedBody(request, async (bounded) =>
+        withTokenScopeValidation(bounded, async (validated) => discovered.fetch(validated, env, ctx)),
+      ),
+    ),
   ),
 };

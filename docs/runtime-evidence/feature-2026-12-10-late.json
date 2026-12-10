@@ -1,0 +1,198 @@
+{
+  "source": "2de7c09beb1e093c5551ff7d7e928b0af7675b7f",
+  "collectorSource": "dbacf5760c329b9e5f650f0892dda052f43570ed",
+  "canaryRun": 48315119178,
+  "collectedAt": "2026-12-09T14:07:32.893Z",
+  "mode": "read-only recollection of the same completed hosted workload after cleanup; no operations repeated",
+  "rawEvidenceSha256": "10e8c22e278182f73333352b58a40633735201c0e88cda029159c60403b3ca6e",
+  "resourceAttribution": "Recorded immutable namespace/database identifiers were used; resource identities and credentials are omitted from this summary.",
+  "namespaceCoverage": {
+    "registeredClasses": ["FasMcpAgent", "RuntimeAdmissions", "RuntimeRelay"],
+    "invocationsObservedClasses": ["FasMcpAgent", "RuntimeAdmissions", "RuntimeRelay"],
+    "periodicObservedClasses": ["FasMcpAgent", "RuntimeRelay"]
+  },
+  "durableObjectInvocations": {
+    "total": {
+      "sum": {
+        "errors": 23.0,
+        "requests": 87.0,
+        "responseBodySize": 22572.0,
+        "wallTime": 464672466.0
+      },
+      "returnedRows": 6,
+      "sampleIntervals": [1, 1.2222222222222223, 1.44],
+      "namespaceClassesObserved": ["FasMcpAgent", "RuntimeAdmissions", "RuntimeRelay"]
+    },
+    "byType": {
+      "http": {
+        "sum": {
+          "errors": 23.0,
+          "requests": 34.0,
+          "responseBodySize": 22572.0,
+          "wallTime": 463956221.0
+        },
+        "returnedRows": 3,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeAdmissions", "RuntimeRelay"]
+      },
+      "hibernation": {
+        "sum": {
+          "errors": 0.0,
+          "requests": 17.0,
+          "responseBodySize": 0.0,
+          "wallTime": 80380.0
+        },
+        "returnedRows": 2,
+        "sampleIntervals": [1, 1.2222222222222223],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+      },
+      "jsrpc": {
+        "sum": {
+          "errors": 0.0,
+          "requests": 36.0,
+          "responseBodySize": 0.0,
+          "wallTime": 635865.0
+        },
+        "returnedRows": 1,
+        "sampleIntervals": [1.44],
+        "namespaceClassesObserved": ["FasMcpAgent"]
+      }
+    },
+    "phases": {
+      "active": {
+        "sum": {
+          "errors": 1.0,
+          "requests": 9.0,
+          "responseBodySize": 277.0,
+          "wallTime": 12253390.0
+        },
+        "returnedRows": 4,
+        "sampleIntervals": [1, 2],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeAdmissions", "RuntimeRelay"]
+      },
+      "connected_idle": {
+        "sum": {
+          "errors": 1.0,
+          "requests": 3.0,
+          "responseBodySize": 226.0,
+          "wallTime": 10186680.0
+        },
+        "returnedRows": 3,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+      },
+      "slow_mutation": {
+        "sum": {
+          "errors": 2.0,
+          "requests": 9.0,
+          "responseBodySize": 726.0,
+          "wallTime": 64603414.0
+        },
+        "returnedRows": 4,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+      },
+      "activation_burst": {
+        "sum": {
+          "errors": 0.0,
+          "requests": 3.0,
+          "responseBodySize": 15.0,
+          "wallTime": 5261.0
+        },
+        "returnedRows": 2,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+      }
+    }
+  },
+  "durableObjectPeriodic": {
+    "total": {
+      "sum": {
+        "activeTime": 23836948.0,
+        "cpuTime": 209423.0,
+        "duration": 3.051129344,
+        "inboundWebsocketMsgCount": 0.0,
+        "outboundWebsocketMsgCount": 45.0,
+        "rowsRead": 1258.0,
+        "rowsWritten": 182.0,
+        "storageDeletes": 0.0,
+        "storageReadUnits": 0.0,
+        "storageWriteUnits": 0.0,
+        "subrequests": 29.0
+      },
+      "returnedRows": 2,
+      "sampleIntervals": [1],
+      "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+    },
+    "phases": {
+      "active": {
+        "sum": {
+          "activeTime": 209207.0,
+          "cpuTime": 3003.0,
+          "duration": 0.026778496,
+          "inboundWebsocketMsgCount": 0.0,
+          "outboundWebsocketMsgCount": 0.0,
+          "rowsRead": 1.0,
+          "rowsWritten": 2.0,
+          "storageDeletes": 0.0,
+          "storageReadUnits": 0.0,
+          "storageWriteUnits": 0.0,
+          "subrequests": 0.0
+        },
+        "returnedRows": 2,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["RuntimeAdmissions", "RuntimeRelay"]
+      },
+      "connected_idle": null,
+      "slow_mutation": {
+        "sum": {
+          "activeTime": 22041087.0,
+          "cpuTime": 48623.0,
+          "duration": 2.821259136,
+          "inboundWebsocketMsgCount": 0.0,
+          "outboundWebsocketMsgCount": 31.0,
+          "rowsRead": 80.0,
+          "rowsWritten": 8.0,
+          "storageDeletes": 0.0,
+          "storageReadUnits": 0.0,
+          "storageWriteUnits": 0.0,
+          "subrequests": 20.0
+        },
+        "returnedRows": 2,
+        "sampleIntervals": [1],
+        "namespaceClassesObserved": ["FasMcpAgent", "RuntimeRelay"]
+      },
+      "activation_burst": null
+    }
+  },
+  "d1Analytics": {
+    "sum": {
+      "queryBatchResponseBytes": 43274.0,
+      "readQueries": 93.0,
+      "rowsRead": 100.0,
+      "rowsWritten": 27.0,
+      "writeQueries": 13.0
+    },
+    "returnedRows": 1,
+    "sampleIntervals": [1],
+    "namespaceClassesObserved": []
+  },
+  "d1MaximumDatabaseBytes": 36864,
+  "billingTotalsComplete": false,
+  "idleDurationEvidenceComplete": false,
+  "featureCostAccepted": false,
+  "missingBillingMeters": [
+    "workersInvocationsAdaptive",
+    "durableObjectsSqlStorageGroups",
+    "kvOperationsAdaptiveGroups",
+    "kvStorageAdaptiveGroups"
+  ],
+  "caveats": [
+    "Raw invocation types use different billing treatment; no billable-request conversion is asserted.",
+    "Some invocation rows are adaptively sampled; periodic rows report sampleInterval 1 but total namespace coverage is incomplete.",
+    "Empty phase results are unknown, not zero; connected_idle periodic duration has no sample.",
+    "Periodic total and phase queries are separate observations; do not add overlapping periods or treat their sums as reconciled.",
+    "The absence of Workers/KV/SQLite storage evidence prevents total feature cost acceptance.",
+    "No invoice, guaranteed headroom or complete idle-duration upper bound is established."
+  ]
+}

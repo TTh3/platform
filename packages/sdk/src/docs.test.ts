@@ -123,6 +123,8 @@ const DEVELOPER_DOCS = [
   'docs/permissions.md',
   'docs/architecture.md',
   'docs/mcp.md',
+  'docs/app-runtime.md',
+  'docs/app-runtime-cost-2026-12-10.md',
   'README.md',
   'packages/sdk/README.md',
   'packages/cli/README.md',

@@ -123,7 +123,10 @@ Users describe an app idea and you build it. You write TypeScript + React code, 
 
 ## The app shell (supported default)
 web/src/App.tsx already wraps the app in \`<Shell>\` from "@freeappstore/sdk/ui". Keep that
-root unless the user asks for a custom frame. Shell provides:
+root unless the user asks for a custom frame. Its props are exact, and any other prop fails the build:
+\`<Shell app={fas} appName="…" nav={NAV} onNavigate={navigate} about={ABOUT}>\` (plus \`settings\`,
+\`signIn\` and \`statusBar\` below). The SDK instance goes in \`app\`, never \`fas\`. Shell tracks the current
+route itself: there is no \`currentPath\` or \`path\` prop. Shell provides:
 - The topbar is for navigation only: the NAV buttons and a settings icon that opens the one
   Settings page. There is no avatar and no sign-in button in the topbar. The app's name is NOT in it.
 - Apps are account-less by default: Settings holds the app's preferences, Appearance (theme, text

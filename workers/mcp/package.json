@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/",
     "lint:fix": "biome check --write src/",
-    "test:runtime": "node scripts/test-runtime.mjs"
+    "test:runtime": "node scripts/test-runtime.mjs && node scripts/test-token-scopes.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",

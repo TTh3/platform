@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiProxy, normalizeTarget, ProxyNoGrantError } from './proxy.js';
+import { ApiProxy, normalizeTarget, ProxyNoGrantError, ProxyRequestError } from './proxy.js';
 
 describe('normalizeTarget', () => {
   it('passes through bare host/path form', () => {
@@ -33,6 +33,68 @@ describe('normalizeTarget', () => {
 interface FakeAuth {
   token: string | null;
 }
+
+describe('Proxy diagnostic identity', () => {
+  const attemptId = '44ac1ad1-4f5e-4395-9981-915584c4c940';
+  const proxyReceiptId = '18438f7a-419e-40a8-8910-513d87236c1f';
+  it.each([401, 403])(
+    'retains server receipt on typed %s errors without changing stale-session handling',
+    async (status) => {
+      const auth = { token: 'A', handleUnauthorized: vi.fn() };
+      const proxy = new ApiProxy('chordbook', 'https://api.example.com', auth as never);
+      const original = globalThis.fetch;
+      globalThis.fetch = vi.fn(async () => {
+        auth.token = 'B';
+        return Response.json(
+          { error: 'no_grant', provider: 'proagentstore' },
+          {
+            status,
+            headers: { 'X-FAS-Request-Id': proxyReceiptId, 'X-FAS-Receipt-State': 'recorded' },
+          },
+        );
+      }) as typeof fetch;
+      try {
+        const error = await proxy
+          .fetch('mcp.example.com/v1/tasks', { headers: { 'X-FAS-Attempt-Id': attemptId } })
+          .catch((error) => error);
+        expect(error).toBeInstanceOf(ProxyRequestError);
+        expect(error).toMatchObject({
+          proxyReceiptId,
+          attemptId,
+          status,
+          recordingState: 'recorded',
+        });
+        if (status === 401) expect(auth.handleUnauthorized).toHaveBeenCalledWith('A');
+        else expect(error).toBeInstanceOf(ProxyNoGrantError);
+      } finally {
+        globalThis.fetch = original;
+      }
+    },
+  );
+  it('keeps network failures receipt-free and does not retry a POST', async () => {
+    const proxy = new ApiProxy('chordbook', 'https://api.example.com', { token: 'A' } as never);
+    const original = globalThis.fetch;
+    const sent = vi.fn(async () => {
+      throw new Error('sensitive transport details');
+    });
+    globalThis.fetch = sent as typeof fetch;
+    try {
+      const error = await proxy
+        .fetch('mcp.example.com/v1/tasks', {
+          method: 'POST',
+          headers: { 'X-FAS-Attempt-Id': attemptId },
+        })
+        .catch((error) => error);
+      expect(error).toBeInstanceOf(ProxyRequestError);
+      expect(error.attemptId).toBe(attemptId);
+      expect(error.proxyReceiptId).toBeUndefined();
+      expect(error.message).not.toContain('sensitive');
+      expect(sent).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
 
 describe('Proxy.fetch', () => {
   it("throws ProxyNoGrantError when the user's vault key may not be used here (#495)", async () => {

@@ -1,16 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { audit, auditKey, hasScope, listAuditEvents, parseScopes, requirePermission } from "./safety";
+import { audit, auditKey, hasScope, listAuditEvents, parseConsentScopes, parseScopes, requirePermission } from "./safety";
 
 // #61 item 3: an unspecified or unrecognised scope must never imply `destructive`.
 describe("parseScopes", () => {
   it.each([
     ["undefined", undefined],
     ["null", null],
-    ["empty string", ""],
-    ["empty array (how the OAuth library passes a no-scope request)", []],
-    ["only unknown scopes", "openid profile"],
   ])("defaults to read, write, runtime for %s", (_label, value) => {
     expect(parseScopes(value)).toEqual(["read", "write", "runtime"]);
+  });
+
+  it.each(["", [], ["unknown"], "openid profile"])("grants nothing to explicitly empty or unknown effective scopes: %j", (value) => {
+    expect(parseScopes(value)).toEqual([]);
+  });
+
+  it.each([undefined, null, "", [], "openid profile"])("keeps builder-only onboarding defaults at human consent: %j", (value) => {
+    expect(parseConsentScopes(value)).toEqual(["read", "write", "runtime"]);
   });
 
   it("grants destructive only when explicitly requested", () => {
@@ -35,6 +40,11 @@ describe("hasScope", () => {
   it("honours an explicit read-only grant", () => {
     expect(hasScope(ctx(["read"]), "read")).toBe(true);
     expect(hasScope(ctx(["read"]), "write")).toBe(false);
+  });
+
+  it("does not default an empty effective token grant", () => {
+    for (const scope of ["read", "write", "runtime", "destructive", "app_read", "app_write"] as const)
+      expect(hasScope(ctx([]), scope)).toBe(false);
   });
 });
 

@@ -785,6 +785,18 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     const second = await s.submissionId(
       await s.submit('u3', b.id, b.leaseToken, { file: new Uint8Array([9, 9]) }),
     );
+    // Quarantine and authenticated input/listing paths must never receive the
+    // public artifact exemption, even when a submission already has bytes.
+    for (const suffix of ['', '/meta']) {
+      const pending = await s.request(`/artifacts/${a.id}${suffix}`, { user: null });
+      expect(pending.status).toBe(404);
+      expect(pending.headers.get('cache-control')).toBe('private, no-store');
+    }
+    for (const path of ['/sets', `/sets/${setId}/jobs/${a.id}`, '/submissions']) {
+      const privateRead = await s.request(path);
+      expect(privateRead.status).toBe(200);
+      expect(privateRead.headers.get('cache-control')).toBe('private, no-store');
+    }
     expect(await acceptSubmission(s.env as never, first.submissionId, 1234)).toBe('accepted');
     // The other pending submission was superseded with the accept; a forced second accept cannot overwrite.
     expect(
@@ -832,9 +844,23 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     expect(read.headers.get('cache-control')).toContain('immutable');
     expect(new Uint8Array(await read.arrayBuffer())).toEqual(AUDIO);
     expect(await (await app.request(artifacts[0]!.metaUrl, {}, s.env)).json()).toEqual({ x: 1 });
-    expect(
-      (await app.request(`/v1/apps/books/generation/artifacts/${a.id}?v=0000`, {}, s.env)).status,
-    ).toBe(404);
+    for (const url of [artifacts[0]!.url, artifacts[0]!.metaUrl]) {
+      const versioned = await app.request(url, {}, s.env);
+      expect(versioned.status).toBe(200);
+      expect(versioned.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      const unversionedUrl = new URL(url);
+      unversionedUrl.search = '';
+      const unversioned = await app.request(unversionedUrl, {}, s.env);
+      expect(unversioned.status).toBe(200);
+      expect(unversioned.headers.get('cache-control')).toBe('public, max-age=3600');
+      for (const version of ['0000', '']) {
+        const mismatchUrl = new URL(url);
+        mismatchUrl.search = `?v=${version}`;
+        const mismatch = await app.request(mismatchUrl, {}, s.env);
+        expect(mismatch.status).toBe(404);
+        expect(mismatch.headers.get('cache-control')).toBe('private, no-store');
+      }
+    }
     // Quarantine was emptied of the accepted bytes; artifacts live under a/.
     expect(
       [...s.objects.keys()]
@@ -846,6 +872,13 @@ describe.skipIf(!hasSqlite)('community generation jobs API', () => {
     ]);
     // An accepted job is no longer claimable.
     expect(await s.claim('u4')).toBeNull();
+    // Even a valid version cannot make missing storage cacheable as public.
+    s.objects.clear();
+    for (const url of [artifacts[0]!.url, artifacts[0]!.metaUrl]) {
+      const missing = await app.request(url, {}, s.env);
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get('cache-control')).toBe('private, no-store');
+    }
   });
 
   it('owner withdraw reopens the job (audited); block refuses and withdraws a contributor', async () => {

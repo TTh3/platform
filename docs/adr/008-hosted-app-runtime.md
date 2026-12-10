@@ -1,0 +1,82 @@
+# ADR-008: Opt-in hosted MCP access to an active app
+
+## Status
+
+Accepted for implementation — 2026-12-09, #963. Production activation is gated
+on functional and cost evidence. This extends ADR-004's ephemeral relay allowance;
+it does not introduce server-held application content.
+
+## Decision
+
+An app may explicitly offer a bounded catalog of tools to authenticated MCP clients
+of the same FAS account while that app remains open. Handlers run on the device,
+against its local state. The app must offer visible activation, status and stop
+controls, and explain that tool results reach the connected AI client/provider.
+There is no claim of end-to-end encryption or that content stays on the device.
+
+The existing `fas.live` relay remains a same-account, same-app device exchange.
+Hosted AI clients have different discovery, authorization and request/response
+needs. A separate `RuntimeRelay` Durable Object, keyed by authenticated account,
+routes app-defined tools without weakening `fas.live` or sharing public rooms.
+An app-bound session admits a device for that exact app. A console session behind
+MCP OAuth selects an explicit app and session; app ownership grants no extra access.
+
+New OAuth scopes `app_read`, `app_write` and `app_destructive` require explicit
+grants. Existing publishing and builder scopes do not imply app-runtime access.
+Discovery requires `app_read`; dispatch checks the registered tool's read-only and
+destructive declarations against the actual granted permissions. Read-only mode
+removes mutation permissions. Apps still validate operations in their handlers.
+
+The relay registers sockets with the WebSocket Hibernation API. Attachments hold
+only routing, bounded tool schemas and authorization/quota metadata. Application
+arguments, results, errors and state are never written to storage, attachments or
+logs. A small daily admission counter may be stored with bounded cleanup. Tool
+schemas describe APIs and must not embed user content or secrets.
+
+No connection starts merely because the SDK is initialized. No polling, heartbeat,
+whole-state stream, offline mailbox, inference, voice or media service is added.
+Activation and idle leases expire; reconnection requires another deliberate user
+activation. Stopping or changing account invalidates the local session and pending
+work. A suspended phone cannot accept an indefinitely queued command.
+
+A dispatched call holds a bounded HTTP response open while the device handles it.
+This pending I/O can incur Durable Object duration: hibernation is an idle-session
+optimization, not a claim that calls are free. The initial call deadline is ten
+seconds; completed/failed calls release their timers and pending state. Discovery
+and calls have rate limits, sessions have finite call and byte budgets, and daily
+admissions bound reconnect abuse. All limits are enforced on the trusted relay.
+
+A separate global admission object reserves at most eight pilot activations per
+UTC day across accounts. Reservation writes occur only on activation, never on
+tool messages, and leases end by the reservation day's boundary. A cap must not
+be confused with a complete account bill cap: unauthenticated traffic, OAuth and
+other platform work remain outside these admitted-session limits.
+
+After a mutation is sent, a lost response is an **unknown outcome**, not evidence
+the mutation failed. Neither the relay nor SDK automatically replays it. The
+assistant should inspect current state before deciding whether to issue a new
+operation. A success means the app's handler completed; handlers must use the same
+validation, persistence and UI state-update path as direct user actions.
+
+## Rollout and cost gate
+
+The backend feature switch defaults to off during validation. Existing MCP and
+device exchange remain usable. Activation requires a reviewed functional run and
+a dated cost report covering the full hosted MCP/OAuth/backend/device path,
+connected idle time, slow calls, timeouts and concurrent sessions. Shared-account
+headroom must be reported separately from feature usage. Missing analytics is a
+release blocker, not evidence of zero usage.
+
+Numeric limits, measured assumptions, budget and rollback procedure live in
+[the runtime operations guide](../app-runtime.md). Prefer provider metrics over
+per-message application logging. Stop controls must be specific to this feature;
+this work does not change account-wide Cloudflare billing settings.
+
+## Consequences
+
+Published apps need to adopt the SDK and deliberately expose meaningful tools.
+Publishing an app alone does not make its local data remotely accessible. Pantry
+is the motivating workflow, not an implicit migration of every published app.
+Client OAuth compatibility and physical phone background restrictions are measured
+and reported individually; a protocol smoke test does not prove a ChatGPT, Grok Bot
+or Muse integration has been exercised.

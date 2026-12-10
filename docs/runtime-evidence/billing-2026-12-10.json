@@ -1,0 +1,62 @@
+{
+  "collectedAt": "2026-12-09T13:51:55.344Z",
+  "collectorSource": "dbacf5760c329b9e5f650f0892dda052f43570ed",
+  "mode": "read-only existing Billing/Analytics credential; no deployments or operations repeated",
+  "rawEvidenceSha256": "3ed6e64549ddc94a3d8709cd9f0d489d2f849594a27bab6d7ef8cd5bc5d3de6f",
+  "subscriptionEvidence": {
+    "status": "observed",
+    "plans": [
+      {
+        "name": "Workers Paid",
+        "plan": "workers_paid",
+        "state": "Paid",
+        "frequency": "monthly",
+        "currency": "USD",
+        "periodStart": "2026-11-11T00:00:00Z",
+        "periodEnd": "2026-12-11T00:00:00Z",
+        "contract": false
+      }
+    ],
+    "currentPeriod": {
+      "start": "2026-11-11T00:00:00Z",
+      "end": "2026-12-11T00:00:00Z"
+    },
+    "caveat": "Read-only subscription metadata is not an invoice or allowance calculation. Custom contracts, trial state and provider sampling still require review."
+  },
+  "sharedCurrentBillingPeriod": {
+    "workersInvocationsAdaptive": {
+      "cpuTimeUs": 102844196420.0,
+      "requests": 14673310.0
+    },
+    "durableObjectsInvocationsAdaptiveGroups": {
+      "requests": 5938132.0
+    },
+    "durableObjectsPeriodicGroups": {
+      "duration": 68239.39545203198,
+      "inboundWebsocketMsgCount": 8177.0,
+      "outboundWebsocketMsgCount": 3010766.0,
+      "rowsRead": 8595773.0,
+      "rowsWritten": 577258.0
+    },
+    "d1AnalyticsAdaptiveGroups": {
+      "rowsRead": 5073264035.0,
+      "rowsWritten": 44580126.0
+    },
+    "kvOperationsAdaptiveGroups": {
+      "write": 489240,
+      "read": 8101600,
+      "delete": 304090,
+      "list": 173690
+    }
+  },
+  "featureCostAccepted": false,
+  "featureAnalyticsErrors": 10,
+  "caveats": [
+    "Aggregate shared-account analytics, not feature usage or an invoice.",
+    "Adaptive sampling, ingestion freshness and provider billing rules apply.",
+    "DO invocation requests are raw; incoming WebSocket messages receive different billing treatment.",
+    "Overlapping D1 per-query data is excluded.",
+    "Worker duration is excluded; it is not billed Durable Object duration.",
+    "No credential, app content or per-resource identities are included."
+  ]
+}

@@ -15,6 +15,7 @@ import { Push } from './push.js';
 import { Reports } from './reports.js';
 import { Roles } from './roles.js';
 import { Rooms } from './rooms.js';
+import { Runtime } from './runtime.js';
 import type { FasInitOptions } from './types.js';
 import { Webhooks } from './webhooks.js';
 
@@ -113,7 +114,7 @@ export {
 export type { NativeCursor, NativePoint, NativeStatus } from './native.js';
 export type { Photo } from './photos.js';
 export { PHOTO_LIMITS, Photos, preparePhoto } from './photos.js';
-export { ProxyNoGrantError } from './proxy.js';
+export { type ProxyDiagnostics, ProxyNoGrantError, ProxyRequestError } from './proxy.js';
 export type {
   PushIsSupported,
   PushReminder,
@@ -131,6 +132,15 @@ export type { ReportInput, ReportReason, ReportResult } from './reports.js';
 export type { DefaultRole, RoleAssignment } from './roles.js';
 export { DEFAULT_ROLES } from './roles.js';
 export type { ConnectionState, JoinOptions, Room, RoomMessage, RoomPeer } from './rooms.js';
+export type {
+  RuntimeExposeOptions,
+  RuntimeSchema,
+  RuntimeStatus,
+  RuntimeTool,
+  RuntimeToolContext,
+  RuntimeToolDefinition,
+} from './runtime.js';
+export { RUNTIME_LIMITS, Runtime, RuntimeError, RuntimeSession } from './runtime.js';
 export type { DataAccessModel, FasInitOptions, Unsubscribe, User } from './types.js';
 // React-dependent exports (useVoiceInput, UseVoiceInputReturn) live in the
 // './hooks' subpath, NOT this barrel. Re-exporting them here forced the main
@@ -148,6 +158,7 @@ export class FreeAppStore {
   readonly counters: Counters;
   readonly rooms: Rooms;
   readonly live: Live;
+  readonly runtime: Runtime;
   readonly proxy: ApiProxy;
   readonly roles: Roles;
   readonly keys: Keys;
@@ -170,6 +181,7 @@ export class FreeAppStore {
     this.counters = new Counters(opts.appId, apiBase, this.auth);
     this.rooms = new Rooms(opts.appId, apiBase, this.auth);
     this.live = new Live(opts.appId, apiBase, this.auth);
+    this.runtime = new Runtime(opts.appId, apiBase, this.auth);
     this.proxy = new ApiProxy(opts.appId, apiBase, this.auth);
     this.roles = new Roles(opts.appId, apiBase, this.auth);
     this.keys = new Keys(opts.appId, apiBase, this.auth);

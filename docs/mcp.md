@@ -160,6 +160,13 @@ The MCP server authenticates with **OAuth 2.1** (automatic via `mcp-remote`). Th
 
 Write tools (`create_app`, `update_files`) additionally verify app ownership via the backend `/v1/apps/mine` endpoint. Agent tools (`agent_build`) require a usable AI key in your vault or a supported platform-configured provider connection. The selected provider controls availability and charges.
 
+Transport sessions are bound to the connection's account, authorization and
+effective token permissions. Reconnect after this transport update or after
+changing permissions; a prior session cannot be reused with a different grant.
+Explicit empty token scopes are rejected, and a downscoped token cannot inherit
+the original consent grant's broader permissions. If an operation's response was
+interrupted, inspect current app state before deciding whether to issue it again.
+
 ## Security
 
 - **Scoped tokens**: write tools verify ownership per-app, not blanket write access.
@@ -172,6 +179,12 @@ Write tools (`create_app`, `update_files`) additionally verify app ownership via
 - **Backend is the auth authority**: MCP does not hold signing keys; all auth decisions are delegated to the FAS backend.
 
 ## Local AI access to app data (FreeAppStore desktop)
+
+Hosted access to a phone/browser app is a separate, opt-in capability under #963.
+Its initial rollout is disabled pending functional and cost validation. See
+[live app access through MCP](app-runtime.md) for SDK integration, dedicated OAuth
+scopes, operating limits and rollout status. Connecting the remote MCP endpoint
+alone does not expose a published app's device-local data.
 
 AI clients work on an app's data through the **FreeAppStore desktop app**, not through a FreeAppStore server
 ([download the desktop app](https://freeappstore.online/download)). The AI client still receives what the tools
