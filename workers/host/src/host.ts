@@ -270,8 +270,9 @@ const CONSOLE_CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  // The Generation tab plays accepted artifacts from the API (#795)
-  "media-src 'self' https://api.freeappstore.online",
+  // The unified audio library plays platform artifacts, bundled app audio and
+  // Books narration from its original Hugging Face dataset/CDN (#969).
+  "media-src 'self' https://api.freeappstore.online https://*.freeappstore.online https://huggingface.co https://*.hf.co",
   "connect-src 'self' https://api.freeappstore.online wss://api.freeappstore.online https://agent.freeappstore.online https://admin.freeappstore.online https://api.github.com https://raw.githubusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com https://cloudflareinsights.com https://huggingface.co https://*.hf.co",
   "worker-src 'self'",
   "frame-src https://*.freeappstore.online",
