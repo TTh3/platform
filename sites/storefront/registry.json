@@ -3716,6 +3716,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:21:24.948Z",
       "creatorGithub": "Pumpkin12345678910"
+    },
+    {
+      "id": "christmassongsdiy",
+      "name": "Christmassongsdiy",
+      "category": "Creative",
+      "icon": "🎨",
+      "iconBg": "#f3e8ff",
+      "description": "Better than anything!",
+      "appUrl": "https://christmassongsdiy.freeappstore.online",
+      "repo": "freeappstore-online/christmassongsdiy",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T00:25:24.231Z",
+      "creatorGithub": "Pumpkin12345678910"
     }
   ]
 }
