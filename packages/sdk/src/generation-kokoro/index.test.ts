@@ -213,6 +213,31 @@ describe('KokoroRunner', () => {
     expect(silent.worker.terminate).toHaveBeenCalledOnce();
   });
 
+  it('ends a paused job at its hard two-hour cap even without sentence progress', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const now = Date.now();
+      const silent = fakeWorker(() => {});
+      const runner = new KokoroRunner({
+        createWorker: () => silent.worker,
+        encoder,
+        device: 'wasm',
+      });
+      runner.setPaused(true);
+      const current = job();
+      const pending = runner.generate(current).catch((error) => error);
+      current.leaseExpiresAt = now + 2 * 60 * 60_000; // renewed by the lease keeper
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      expect(await pending).toMatchObject({
+        message: 'the lease expired while generating or paused',
+      });
+      expect(silent.worker.terminate).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('skips a job it can’t do without starting the worker', async () => {
     const createWorker = vi.fn();
     const runner = new KokoroRunner({ createWorker, encoder, device: 'wasm' });

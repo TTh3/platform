@@ -345,8 +345,25 @@ export class KokoroRunner {
     let started = Date.now();
     const id = ++this.ids;
     return new Promise<KokoroResult>((resolve, reject) => {
+      let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+      const expire = () => {
+        if (Date.now() < Math.min(job.leaseExpiresAt, capAt)) return false;
+        this.dispose();
+        finish(() => reject(new KokoroSkip(job, 'the lease expired while generating or paused')));
+        return true;
+      };
+      const armDeadline = () => {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = setTimeout(
+          () => {
+            if (!expire()) armDeadline(); // lease.renew() may have extended it since scheduling
+          },
+          Math.max(1, Math.min(job.leaseExpiresAt, capAt) - Date.now()),
+        );
+      };
       const { w, off } = this.start((err) => finish(() => reject(err)));
       const finish = (fn: () => void) => {
+        clearTimeout(deadlineTimer);
         w.removeEventListener('message', onMessage);
         signal?.removeEventListener('abort', onAbort);
         off();
@@ -365,6 +382,7 @@ export class KokoroRunner {
           return onLoading?.(msg.progress);
         }
         if (msg.id !== id) return; // a cancelled job's last word, or a load
+        if (expire()) return; // worker heartbeats also enforce deadlines when page timers are throttled
         if (msg.type === 'heartbeat') {
           onHeartbeat?.();
         } else if (msg.type === 'progress') {
@@ -407,6 +425,7 @@ export class KokoroRunner {
       };
       w.addEventListener('message', onMessage);
       signal?.addEventListener('abort', onAbort);
+      armDeadline();
       w.postMessage({
         type: 'narrate',
         id,
