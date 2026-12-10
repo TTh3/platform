@@ -30,6 +30,7 @@ import {
   pruneGenerated,
   verifyPending,
 } from './routes/generation.js';
+import { generationLibraryRoutes } from './routes/generation-library.js';
 import { cleanupHumanReadings, humanReadingRoutes } from './routes/human-readings.js';
 import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { keysRoutes } from './routes/keys.js';
@@ -175,6 +176,7 @@ v1.route('/', pushRoutes);
 v1.route('/', photoRoutes);
 v1.route('/', generationActivityRoutes);
 v1.route('/', generationRoutes);
+v1.route('/', generationLibraryRoutes);
 v1.route('/', humanReadingRoutes);
 v1.route('/', sharedSpeechRoutes);
 v1.route('/', reportRoutes);

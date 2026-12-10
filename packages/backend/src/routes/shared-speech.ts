@@ -135,7 +135,7 @@ function reopenNativeJobs(
 }
 
 /** One state resolver for lookup, detail, library filters and global counts. */
-function resolvedClips(now: number) {
+export function resolvedClips(now: number) {
   return `WITH entries AS (
     SELECT clip.id, clip.text, clip.profile_id, clip.created_at, clip.attempts, clip.blocked_at,
       max(coalesce(clip.lease_until, 0), coalesce((
