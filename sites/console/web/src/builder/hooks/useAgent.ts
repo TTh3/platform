@@ -290,6 +290,15 @@ export function useAgent() {
     setMessages((prev) => [...prev, { role: "user", content: message }, { role: "assistant", content: "" }]);
     let assistantText = "";
     let lastEventId: string | null = null;
+    // What the turn did, for when it ends without any reply text (#965).
+    let toolCalls = 0;
+    let deployPhase: string | null = null;
+    const noTextSummary = () =>
+      deployPhase === "error"
+        ? "The build failed. The details are in the build status. Send a message and I'll keep fixing it."
+        : toolCalls > 0
+          ? "Done. I've made the changes."
+          : "I didn't get a reply that time. Please send your message again.";
 
     // Update the LAST assistant message in the array
     const updateAssistant = (content: string) => {
@@ -314,6 +323,7 @@ export function useAgent() {
           updateAssistant(assistantText);
           break;
         case "tool_call": {
+          toolCalls++;
           const tc = JSON.parse(evt.data);
           setMessages((prev) => [...prev, { role: "tool", content: toolLabel(tc) }]);
           break;
@@ -331,6 +341,7 @@ export function useAgent() {
         }
         case "deploy_status": {
           const ds = JSON.parse(evt.data);
+          deployPhase = ds.phase ?? null;
           setDeployState(ds);
           if (ds.phase === "live" && ds.appUrl && sessionId) {
             const host = ds.appUrl.replace("https://", "").split("/")[0].split(".")[0];
@@ -418,7 +429,7 @@ export function useAgent() {
       }
 
       await readAgentStream(res);
-      if (!assistantText) updateAssistant("(No response)");
+      if (!assistantText) updateAssistant(noTextSummary());
       // Notify when AI response completes while tab is backgrounded
       if (assistantText && document.hidden && Notification.permission === "granted") {
         new Notification("VibeCode", { body: "AI response ready", icon: "/icons/icon-192.png" });
@@ -432,7 +443,7 @@ export function useAgent() {
         await new Promise(r => setTimeout(r, 1000));
         try {
           await reconnectLive();
-          if (!assistantText) updateAssistant("(No response)");
+          if (!assistantText) updateAssistant(noTextSummary());
         } catch {
           if (!following()) return;
           await loadHistory();
@@ -446,6 +457,8 @@ export function useAgent() {
         streamAbortRef.current = null;
         isStreamingRef.current = false;
         setIsStreaming(false);
+        // The saved session has the turn's real reply when the stream showed none.
+        if (!assistantText) void loadHistory();
       }
     }
   }, [sessionId, subscribePush, projectsMgr, loadHistory]);

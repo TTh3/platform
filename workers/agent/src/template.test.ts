@@ -229,6 +229,13 @@ describe("getSystemPrompt", () => {
     expect(prompt).not.toMatch(/sidebar \(17rem\)|Shell sidebar|prefers-color-scheme/);
   });
 
+  it("apps prompt gives Shell's exact props, so the AI doesn't invent fas=/currentPath= (#965)", () => {
+    const prompt = getSystemPrompt();
+    expect(prompt).toContain("<Shell app={fas}");
+    expect(prompt).toMatch(/never `fas`/);
+    expect(prompt).toMatch(/no `currentPath` or `path` prop/);
+  });
+
   it("the prompt forbids payments and ads, like fas check", () => {
     const prompt = getSystemPrompt();
     expect(prompt).toContain("NO payments and NO ads");
