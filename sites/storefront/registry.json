@@ -3780,6 +3780,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:54:19.897Z",
       "creatorGithub": "PATRICIA-AU"
+    },
+    {
+      "id": "asmr-wax-crack",
+      "name": "ASMR Wax Crack",
+      "category": "Lifestyle",
+      "icon": "🧘",
+      "iconBg": "#ffedd5",
+      "description": "Pour hot wax over colourful slime, watch it harden, then tap to crack it apart for satisfying ASMR crunch sounds — all generated in-browser.",
+      "appUrl": "https://asmr-wax-crack.freeappstore.online",
+      "repo": "freeappstore-online/asmr-wax-crack",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T00:54:49.285Z",
+      "creatorGithub": "PATRICIA-AU"
     }
   ]
 }
