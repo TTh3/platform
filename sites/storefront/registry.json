@@ -3700,6 +3700,22 @@
       "discoveryRequestedAt": "2026-12-04T07:07:29.094Z",
       "creatorGithub": "serge-ivo",
       "permissions": []
+    },
+    {
+      "id": "christmassongs",
+      "name": "Christmassongs",
+      "category": "Other (specify in description)",
+      "icon": "📱",
+      "iconBg": "#ccfbf1",
+      "description": "...",
+      "appUrl": "https://christmassongs.freeappstore.online",
+      "repo": "freeappstore-online/christmassongs",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T00:21:24.948Z",
+      "creatorGithub": "Pumpkin12345678910"
     }
   ]
 }
