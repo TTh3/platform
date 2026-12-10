@@ -412,7 +412,7 @@ describe("first-party console policy", () => {
     expect(directive("font-src")).toBe("font-src 'self' https://fonts.gstatic.com");
     expect(directive("frame-src")).toBe("frame-src https://*.freeappstore.online");
     expect(directive("media-src")).toBe(
-      "media-src 'self' https://api.freeappstore.online https://*.freeappstore.online https://huggingface.co https://*.hf.co",
+      "media-src 'self' https://api.freeappstore.online https://*.freeappstore.online https://huggingface.co https://*.hf.co https://api.tatoeba.org https://audio.tatoeba.org https://tatoeba.org https://upload.wikimedia.org https://datasets-server.huggingface.co",
     );
   });
 
