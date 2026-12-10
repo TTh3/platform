@@ -3764,6 +3764,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:43:49.149Z",
       "creatorGithub": "AmberZ0110"
+    },
+    {
+      "id": "taco-terror",
+      "name": "Taco Terror",
+      "category": "Utilities",
+      "icon": "🛒",
+      "iconBg": "#e2e8f0",
+      "description": "Run a taco shop arcade game — serve normal customers fast but never the creepy ones or it's game over!",
+      "appUrl": "https://taco-terror.freeappstore.online",
+      "repo": "freeappstore-online/taco-terror",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T00:54:19.897Z",
+      "creatorGithub": "PATRICIA-AU"
     }
   ]
 }
