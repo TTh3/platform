@@ -543,6 +543,36 @@ The console's Generate page and the desktop app run the same SDK loop (`Generati
 - **Lease**: extended once within 5 minutes of expiry, on every message from the model worker (each sentence, and
   each download step) and on a timer. A `403` or `409` stops extending.
 
+### Keeping generation out of the way
+
+The console's **Generate → Settings** stores resource choices in this browser (#971).
+**Gentle** is the default: CPU/WebAssembly, one inference thread, and rests nine times
+the duration of each synthesis piece. **Balanced** uses two threads with shorter rests;
+**Full speed** uses the selected accelerator without pacing rests. These settings change
+computation time, not the narration's playback speed. Model variants may need separate
+downloads; switching a profile must not silently download another model.
+
+**Pause while using this page** is on by default. It waits while the console is focused
+and keyboard or pointer activity is recent. It cannot detect work in another app.
+For that, choose **Only when this computer is idle** and explicitly allow computer idle
+detection, where the browser supports it. Without that permission or support, idle-only
+generation stays paused. A worker may finish an inference piece already in progress before
+pausing; **Stop** terminates the worker. Worker heartbeats keep the job's lease renewed
+during pacing and pauses, subject to the existing two-hour lease cap.
+
+The desktop implementation (#972, pending the signed desktop update) adds **Very quiet**:
+one synthesis thread, long rests including between one-sentence jobs, low OS process
+priority where supported, and a default five-minute idle wait. **Use very quiet settings**
+applies this preset to an existing installation; explicitly saved CPU choices are retained.
+Auto checks activity and safety conditions every second and stops native synthesis when
+they fail, even near the end of a job. **Run now** explicitly overrides ordinary waiting
+conditions, while retaining the CPU profile and battery-floor/thermal protections.
+
+Neither runtime promises zero interference or a hard percentage of total CPU. Loading a
+model, one inference piece, encoding and uploads can still cause bursts. The browser cannot
+set OS process priority or read reliable system-wide CPU/thermal usage. Leave **Keep screen
+awake** off (the browser default) to allow normal display sleep.
+
 ### Running in the background
 
 Synthesis and AAC encoding run in a dedicated Web Worker; the page's main thread only relays messages and makes
@@ -553,8 +583,8 @@ page's own timers are throttled.
 
 - A hidden page's timers run at most once a second, and after 5 minutes hidden, chained timers once a minute
   ([timer throttling](https://developer.chrome.com/blog/timer-throttling-in-chrome-88)). Dedicated worker
-  timers are not throttled (Blink's `kDedicatedWorkerThrottling` is off by default), so synthesis runs at full
-  speed. A minimised installed console is hidden like a background tab (Chrome's freezing code has no
+  timers are not throttled (Blink's `kDedicatedWorkerThrottling` is off by default); resource settings apply
+  their own pacing separately. A minimised installed console is hidden like a background tab (Chrome's freezing code has no
   installed-app exemption).
 - With **Energy Saver** on, Chrome freezes pages hidden and silent for over 5 minutes that use a lot of CPU,
   workers included ([freezing on Energy Saver](https://developer.chrome.com/blog/freezing-on-energy-saver)). A page
@@ -564,10 +594,10 @@ page's own timers are throttled.
 - **Memory Saver** may discard a background tab; a Web Lock does not prevent it. An installed console's window is
   never discarded on desktop (`CannotDiscardReason::kWebApp`). A discarded tab loses the job in hand (its lease runs
   out on the server; another device takes it later).
-- The screen wake lock is released whenever the page is hidden; the page takes it again when it is shown. Without
-  it the computer may sleep, which stops everything.
+- If **Keep screen awake** is enabled, the screen wake lock is released whenever the page is hidden and taken
+  again when shown. It is off by default. The computer may sleep, which stops generation.
 
-What was tested (#826, macOS 15, against a local stand-in API, with the SDK's runner and worker as the console
+Earlier full-speed measurements, before the resource profiles (#826, macOS 15, against a local stand-in API, with the SDK's runner and worker as the console
 builds them): in Electron 45 (Chromium 156) a page in a window that was shown and then hidden, with background
 throttling on, so `document.visibilityState` was `hidden` and Blink throttled it as a background tab. A 12-sentence
 job (WebAssembly) took 336 s hidden and 326 s visible and was uploaded both times. In a longer WebGPU job, after
