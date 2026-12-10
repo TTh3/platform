@@ -767,7 +767,8 @@ export class Generation {
     const renew = (): Promise<void> => {
       const now = Date.now();
       // Not due yet, or already over (the server refuses an expired lease)
-      const due = now >= job.leaseExpiresAt - LEASE_MARGIN_MS && now < job.leaseExpiresAt;
+      const due =
+        now >= Math.max(job.leaseExpiresAt - LEASE_MARGIN_MS, retryAt) && now < job.leaseExpiresAt;
       if (stopped || !extendable || !due) return Promise.resolve();
       pending ??= this.extendLease(job)
         .then(

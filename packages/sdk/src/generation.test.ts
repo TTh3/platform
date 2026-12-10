@@ -427,6 +427,35 @@ describe('generation SDK', () => {
       ]);
     });
 
+    it('keeps the retry backoff when frequent worker heartbeats request renewal after a transient failure', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const now = Date.now();
+      const fetch = mockFetch(
+        json({ job: job('j1', now + minutes(15)) }),
+        json({ error: 'busy' }, 503),
+        json({ leaseExpiresAt: now + minutes(25) }),
+        json({ submissionId: 's1', status: 'pending' }, 202),
+        new Response(null, { status: 204 }),
+      );
+      await client().contribute({
+        models,
+        generate: async (_job, lease) => {
+          await vi.advanceTimersByTimeAsync(minutes(10));
+          expect(fetch).toHaveBeenCalledTimes(2);
+          for (let i = 0; i < 29; i++) {
+            await vi.advanceTimersByTimeAsync(1000);
+            await lease.renew();
+          }
+          expect(fetch).toHaveBeenCalledTimes(2);
+          await vi.advanceTimersByTimeAsync(1000);
+          await lease.renew();
+          expect(fetch).toHaveBeenCalledTimes(3);
+          return { file: new Blob(['audio']) };
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(5);
+    });
+
     it('abandons the job only once extending fails', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       const now = Date.now();

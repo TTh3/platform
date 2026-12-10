@@ -9,6 +9,14 @@ export type KokoroDevice = 'webgpu' | 'wasm';
 /** A sentence's time in the audio: [charStart, charEnd, startSec, endSec] (Books' meta `segments`). */
 export type KokoroSegment = [number, number, number, number];
 
+/** Scheduling changes wall time only; speech speed and generated samples are unchanged. */
+export interface KokoroCompute {
+  /** WebAssembly inference threads, configured before the model loads (1–4). */
+  threads?: number;
+  /** Rest this many times each synthesis piece's wall time (0–20). */
+  restRatio?: number;
+}
+
 export type WorkerRequest =
   | {
       type: 'narrate';
@@ -18,8 +26,10 @@ export type WorkerRequest =
       speed: number;
       config: AudioEncoderConfig;
       device: KokoroDevice;
+      compute?: KokoroCompute;
     }
-  | { type: 'load'; id: number; device: KokoroDevice }
+  | { type: 'load'; id: number; device: KokoroDevice; compute?: KokoroCompute }
+  | { type: 'pause'; paused: boolean }
   | { type: 'cancel' };
 
 /**
@@ -39,6 +49,7 @@ export type WorkerReply =
   | { type: 'loading'; progress: number }
   /** `device`: where the model actually runs (WebGPU falls back to WebAssembly). */
   | { type: 'loaded'; id: number; device?: KokoroDevice }
+  | { type: 'heartbeat'; id: number }
   | { type: 'progress'; id: number; done: number; total: number; chars: number }
   | {
       type: 'done';

@@ -28,7 +28,13 @@ import type {
 } from './shared.js';
 
 export { narrationSentences } from './sentences.js';
-export type { KokoroDevice, KokoroSegment, KokoroStage, KokoroTiming } from './shared.js';
+export type {
+  KokoroCompute,
+  KokoroDevice,
+  KokoroSegment,
+  KokoroStage,
+  KokoroTiming,
+} from './shared.js';
 
 /** The model and version this runner generates with (what devices claim and sets must ask for). */
 export const KOKORO_MODEL: GenerationModel = { model: 'kokoro', modelVersion: 'v1.0' };
@@ -79,11 +85,18 @@ export async function kokoroDevice(): Promise<KokoroDevice> {
 const isModelCache = (name: string) => name.includes('transformers') || name === 'kokoro-voices';
 
 /** Whether the model's weights are in this browser's Cache Storage. */
-export async function isKokoroDownloaded(): Promise<boolean> {
+export async function isKokoroDownloaded(device?: KokoroDevice): Promise<boolean> {
   if (typeof caches === 'undefined') return false;
   for (const name of (await caches.keys()).filter(isModelCache)) {
     const keys = await (await caches.open(name)).keys();
-    if (keys.some((r) => /Kokoro-82M-v1\.0-ONNX\/.*\/onnx\/model/.test(r.url))) return true;
+    if (
+      keys.some(
+        (r) =>
+          /Kokoro-82M-v1\.0-ONNX\/.*\/onnx\/model/.test(r.url) &&
+          (!device || r.url.endsWith(device === 'wasm' ? '/model_quantized.onnx' : '/model.onnx')),
+      )
+    )
+      return true;
   }
   return false;
 }
@@ -197,6 +210,8 @@ export interface KokoroProgress {
 }
 
 export interface KokoroRunnerOptions {
+  /** Resource scheduling; use a new runner to change thread count after loading. */
+  compute?: import('./shared.js').KokoroCompute;
   /** Starts the app's worker module, which calls `serveKokoroWorker()`. */
   createWorker: () => Worker;
   /** From `kokoroEncoder()`. */
@@ -217,6 +232,14 @@ export class KokoroRunner {
   private worker: Worker | null = null;
   private ids = 0;
   private loadedOn: KokoroDevice | null = null;
+  private paused = false;
+
+  /** Pause between inference pieces. A piece already running completes first. */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.worker?.postMessage({ type: 'pause', paused } satisfies WorkerRequest);
+  }
 
   constructor(private readonly opts: KokoroRunnerOptions) {}
 
@@ -232,6 +255,7 @@ export class KokoroRunner {
   private start(onCrash: (err: KokoroError) => void): { w: Worker; off: () => void } {
     this.worker ??= this.opts.createWorker();
     const w = this.worker;
+    if (this.paused) w.postMessage({ type: 'pause', paused: true } satisfies WorkerRequest);
     const onError = (e: Event) => {
       if (e.type === 'error') e.preventDefault();
       if (this.worker === w) this.dispose();
@@ -258,27 +282,38 @@ export class KokoroRunner {
   }
 
   /** Download (unless cached) and load the model, e.g. once the user agreed to the download. */
-  load(onLoading?: (progress: number) => void): Promise<void> {
+  load(onLoading?: (progress: number) => void, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const id = ++this.ids;
     return new Promise<void>((resolve, reject) => {
-      const { w, off } = this.start((err) => {
+      const finish = (fn: () => void) => {
         w.removeEventListener('message', onMessage);
+        signal?.removeEventListener('abort', onAbort);
         off();
-        reject(err);
-      });
+        fn();
+      };
+      const { w, off } = this.start((err) => finish(() => reject(err)));
+      const onAbort = () => {
+        this.dispose();
+        finish(() => reject(signal!.reason));
+      };
       const onMessage = (e: MessageEvent<WorkerReply>) => {
         const msg = e.data;
         if (msg.type === 'loading') return onLoading?.(msg.progress);
         if (msg.id !== id || (msg.type !== 'loaded' && msg.type !== 'error')) return;
-        w.removeEventListener('message', onMessage);
-        off();
         if (msg.type === 'loaded') {
           this.loadedOn = msg.device ?? this.loadedOn;
-          resolve();
-        } else reject(new KokoroError(msg.message, msg.stage ?? 'load'));
+          finish(resolve);
+        } else finish(() => reject(new KokoroError(msg.message, msg.stage ?? 'load')));
       };
       w.addEventListener('message', onMessage);
-      w.postMessage({ type: 'load', id, device: this.opts.device } satisfies WorkerRequest);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      w.postMessage({
+        type: 'load',
+        id,
+        device: this.opts.device,
+        ...(this.opts.compute && { compute: this.opts.compute }),
+      } satisfies WorkerRequest);
     });
   }
 
@@ -294,9 +329,11 @@ export class KokoroRunner {
       /** Model download, 0-1 (only while it is not cached). */
       onLoading?: (progress: number) => void;
       onProgress?: (progress: KokoroProgress) => void;
+      /** Keeps leases renewed through resource rests and idle pauses. */
+      onHeartbeat?: () => void;
     } = {},
   ): Promise<KokoroResult> {
-    const { signal, onLoading, onProgress } = hooks;
+    const { signal, onLoading, onProgress, onHeartbeat } = hooks;
     const problem = kokoroProblem(job, this.opts.encoder);
     if (problem) return Promise.reject(new KokoroSkip(job, problem));
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -318,6 +355,7 @@ export class KokoroRunner {
       const cancel = () => w.postMessage({ type: 'cancel' } satisfies WorkerRequest);
       const onAbort = () => {
         cancel();
+        this.dispose(); // Stop must release compute immediately, even inside inference.
         finish(() => reject(signal!.reason));
       };
       const onMessage = (e: MessageEvent<WorkerReply>) => {
@@ -327,7 +365,9 @@ export class KokoroRunner {
           return onLoading?.(msg.progress);
         }
         if (msg.id !== id) return; // a cancelled job's last word, or a load
-        if (msg.type === 'progress') {
+        if (msg.type === 'heartbeat') {
+          onHeartbeat?.();
+        } else if (msg.type === 'progress') {
           const elapsed = Date.now() - started;
           onProgress?.({
             sentence: msg.done,
@@ -375,6 +415,7 @@ export class KokoroRunner {
         speed,
         config: this.opts.encoder,
         device: this.opts.device,
+        ...(this.opts.compute && { compute: this.opts.compute }),
       } satisfies WorkerRequest);
     });
   }
@@ -432,6 +473,9 @@ async function kokoroTurn(
       generate: async (job, lease) => {
         const result = await runner.generate(job, {
           signal,
+          onHeartbeat: () => {
+            void lease.renew();
+          },
           onLoading: (progress) => {
             void lease.renew();
             onEvent?.({ type: 'loading', progress });
@@ -511,6 +555,8 @@ export async function contributeKokoroApps(opts: {
   onEvent?: (event: KokoroEvent, appId: string) => void;
   /** The models the runner claims (default: Kokoro v1.0, the browser runner's). The desktop claims the catalogue models it has installed. */
   models?: GenerationModel[];
+  /** Wait for local resource conditions before claiming a job. Must respect signal. */
+  beforeClaim?: () => Promise<void>;
 }): Promise<{ submitted: number; stopped: 'no-work' | 'aborted' }> {
   const { runner, signal, apps, onEvent, models } = opts;
   const done = new Set<string>(); // app ids, and `appId setId` for sets with no work
@@ -527,6 +573,8 @@ export async function contributeKokoroApps(opts: {
       for (const setId of app.setIds) {
         if (done.has(`${appId} ${setId}`)) continue;
         try {
+          await opts.beforeClaim?.();
+          if (signal.aborted) break;
           turn = await kokoroTurn(app.generation, runner, signal, setId, emit, models);
         } catch (err) {
           const job = (err as { failedJob?: GenerationJob | null }).failedJob;
