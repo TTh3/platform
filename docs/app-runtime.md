@@ -1,8 +1,9 @@
 # Live app access through MCP
 
 Implementation: #963, [ADR-008](https://github.com/freeappstore-online/platform/blob/main/docs/adr/008-hosted-app-runtime.md). The pilot was
-**enabled** on 2026-12-10 by owner decision, capped at eight activations per UTC
-day, before full cost acceptance. SDK publication alone does not enable the service.
+**enabled** on 2026-12-10 by owner decision, before full cost acceptance. The owner
+raised the shared cap from eight to **50 activations per UTC day** on 2026-12-11
+(#968). SDK publication alone does not enable the service.
 
 ## User flow
 
@@ -114,7 +115,7 @@ enforcement. The desktop loopback bridge and `fas.live` retain their own limits.
 | Idle expiry | 2 minutes; discovery does not extend it |
 | Sessions | 4/account, 2/account/app |
 | Admissions | 32/account/UTC day |
-| Initial platform pilot budget | 8 activations total/UTC day, shared across accounts |
+| Platform pilot budget | 50 activations total/UTC day, shared across accounts |
 | Tool catalog | 16 tools, 8 KiB total metadata |
 | Arguments / result / frame | 8 KiB / 12 KiB / 16 KiB |
 | Tool response deadline | 10 seconds; MCP upstream request 12 seconds |
@@ -133,8 +134,21 @@ The global pilot gate reserves a slot at actual activation, rather than at ticke
 creation. Reservations are atomic, idempotent and are not refunded after a failed
 downstream connection. Each activation ends by the current UTC day's boundary so
 the previous day's sessions cannot double the next day's admitted-work budget.
-When the pilot is full, try again after 00:00 UTC. Operators may change the finite
-`RUNTIME_DAILY_ADMISSIONS` limit only after reviewing measured shared headroom.
+A successful app-to-relay connection spends one activation even if the assistant
+has missing OAuth permissions or never calls a tool. Stopping, idle expiry and
+reconnecting the app do not refund that activation; a new app connection spends
+another. Refreshing tools or reconnecting only the assistant account does not
+activate an app and does not spend this budget. Rejected attempts after a full
+budget do not spend an additional slot.
+
+`global_daily_activation_limit` means the shared platform allowance is full;
+`daily_activation_limit` means this account has used its 32 activations. Both
+reset at 00:00 UTC (11:00 am in Melbourne during daylight saving). Show users the
+reset in their local time. Repeated retries cannot fix an exhausted allowance,
+but a deliberate availability check can succeed if an operator raises the finite
+cap that day. A cap increase preserves the existing used count. Operators review
+measured shared headroom and explicit owner authorization before changing
+`RUNTIME_DAILY_ADMISSIONS`; a higher activation cap is not full cost acceptance.
 
 ## Cost model and release gate
 
@@ -243,7 +257,7 @@ When runtime is disabled, the endpoint reports `enabled: false` and unknown
 disabled until its separate functional and measured-cost gates are accepted.
 
 When enabled, the monitor posts the highest observed threshold: **50%, 75%, or
-100%** of the global daily activation cap (currently eight). Threshold notices
+100%** of the global daily activation cap (currently 50). Threshold notices
 are deduplicated per UTC day and level. Exhaustion or an unavailable monitor also
 fails the workflow; repeated identical observation failures are suppressed for
 six hours using the latest notice. Reset, recovery or disabling the feature

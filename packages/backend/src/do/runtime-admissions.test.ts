@@ -110,12 +110,46 @@ describe('feature-wide runtime admission budget', () => {
     expect(r.records.get('dailyBudget').count).toBe(1);
     expect(r.storage.put).toHaveBeenCalledTimes(1);
     const record = r.records.get('dailyBudget');
-    expect(Object.keys(record).sort()).toEqual(['admissions', 'count', 'day', 'thresholds']);
+    expect(Object.keys(record).sort()).toEqual([
+      'admissions',
+      'count',
+      'day',
+      'limit',
+      'thresholds',
+    ]);
     expect(Object.keys(record.admissions[0]).sort()).toEqual([
       'id',
       'leaseUntil',
       'ticketExpiresAt',
     ]);
+  });
+  it('raises the configured cap without resetting usage and recalculates threshold events', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(DAY * 10);
+    const events = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const r = setup();
+    for (let i = 0; i < 8; i++) await r.reserve();
+    expect((await r.reserve()).status).toBe(429);
+    // An already deployed budget has no recorded threshold limit.
+    delete r.records.get('dailyBudget').limit;
+    r.env.RUNTIME_DAILY_ADMISSIONS = '50';
+    r.rehydrate();
+    expect(await (await r.status()).json()).toMatchObject({
+      limit: 50,
+      used: 8,
+      remaining: 42,
+      thresholds: 0,
+    });
+    events.mockClear();
+    for (let i = 8; i < 50; i++) expect((await r.reserve()).status).toBe(200);
+    expect((await r.reserve()).status).toBe(429);
+    expect(events.mock.calls.map(([, data]) => data.percent)).toEqual([50, 75, 100]);
+    expect(await (await r.status()).json()).toMatchObject({
+      limit: 50,
+      used: 50,
+      remaining: 0,
+      thresholds: 7,
+    });
   });
   it('fails closed for disabled, missing, zero or malformed configuration without reading/writing storage', async () => {
     const r = setup();

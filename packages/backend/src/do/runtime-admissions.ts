@@ -8,6 +8,8 @@ interface Admission {
 interface Budget {
   day: number;
   count: number;
+  /** Limit used to calculate threshold events; absent in older stored budgets. */
+  limit?: number;
   admissions: Admission[];
   /** Bitmask: threshold lifecycle events were emitted, with no app/user data. */
   thresholds: number;
@@ -53,7 +55,7 @@ export class RuntimeAdmissions {
         used,
         remaining: Math.max(0, limit - used),
         resetsAt: (day + 1) * DAY,
-        thresholds: budget?.day === day ? budget.thresholds : 0,
+        thresholds: budget?.day === day && budget.limit === limit ? budget.thresholds : 0,
       });
     }
     if (request.method !== 'POST' || path !== '/reserve')
@@ -102,7 +104,7 @@ export class RuntimeAdmissions {
       // day's tool work. A near-midnight session has an explicitly shorter lease.
       const leaseUntil = Math.min(now + RUNTIME_LIMITS.leaseMs, (day + 1) * DAY);
       const count = used + 1;
-      let thresholds = stored?.day === day ? stored.thresholds : 0;
+      let thresholds = stored?.day === day && stored.limit === limit ? stored.thresholds : 0;
       const events: number[] = [];
       for (const [index, percent] of [50, 75, 100].entries()) {
         const bit = 1 << index;
@@ -116,6 +118,7 @@ export class RuntimeAdmissions {
       await this.state.storage.put(key, {
         day,
         count,
+        limit,
         admissions: [...admissions, { id, ticketExpiresAt, leaseUntil }],
         thresholds,
       } satisfies Budget);

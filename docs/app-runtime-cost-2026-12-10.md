@@ -5,6 +5,12 @@ records partial evidence for #963. It does not approve a rollout, establish a
 total operating cost, or claim that the feature is free. Dates in the evidence
 are UTC; this report was prepared on 2026-12-10 in Australia/Melbourne.
 
+> Subsequent operating decisions: the owner enabled the capped pilot on
+> 2026-12-10 and raised its shared ceiling from eight to 50 activations per UTC
+> day on 2026-12-11 (#968). The measurements and cost gaps in this dated report
+> remain unchanged; these decisions do not establish full cost acceptance. See
+> [current operating limits](app-runtime.md#initial-operating-limits).
+
 ## Latest verified behavior and delivery
 
 The final expanded [hosted validation 48320883089](https://github.com/freeappstore-online/platform/actions/runs/48320883089)

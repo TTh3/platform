@@ -46,8 +46,9 @@ seconds; completed/failed calls release their timers and pending state. Discover
 and calls have rate limits, sessions have finite call and byte budgets, and daily
 admissions bound reconnect abuse. All limits are enforced on the trusted relay.
 
-A separate global admission object reserves at most eight pilot activations per
-UTC day across accounts. Reservation writes occur only on activation, never on
+A separate global admission object reserves a finite, configured number of pilot
+activations per UTC day across accounts. Initially eight, the owner raised this
+cap to 50 on 2026-12-11 (#968); the per-account cap remains 32. Reservation writes occur only on activation, never on
 tool messages, and leases end by the reservation day's boundary. A cap must not
 be confused with a complete account bill cap: unauthenticated traffic, OAuth and
 other platform work remain outside these admitted-session limits.
