@@ -3796,6 +3796,22 @@
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:54:49.285Z",
       "creatorGithub": "PATRICIA-AU"
+    },
+    {
+      "id": "beat-polyrhythm-pad",
+      "name": "Beat & Polyrhythm Pad",
+      "category": "Creative",
+      "icon": "🎙️",
+      "iconBg": "#f3e8ff",
+      "description": "A browser-based drum machine and step sequencer with polyrhythm support, synthesized sounds, swing control, and live keyboard performance.",
+      "appUrl": "https://beat-polyrhythm-pad.freeappstore.online",
+      "repo": "freeappstore-online/beat-polyrhythm-pad",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-10T01:10:44.947Z",
+      "creatorGithub": "AmberZ0110"
     }
   ]
 }
