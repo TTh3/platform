@@ -220,7 +220,7 @@ describe.skipIf(!hasSqlite)('shared speech', () => {
     );
     expect(page.clips).toHaveLength(100);
     expect(page.nextCursor).toBe(page.clips[99]!.clipId);
-    s.env.SPEECH_RATE = { limit: async () => ({ success: false }) } as Env['SPEECH_RATE'];
+    s.env.SPEECH_RATE = { limit: async () => ({ success: false }) };
     expect((await s.request(PREFIX)).status).toBe(429);
   });
 
