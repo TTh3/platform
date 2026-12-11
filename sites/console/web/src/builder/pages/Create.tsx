@@ -56,11 +56,14 @@ export function Create() {
   // or mistyped links) would silently show the newest project under the wrong
   // URL. Send it to the project bound to that app, else to the list (#590).
   useEffect(() => {
-    if (!routeId || agent.projectsLoading || agent.projectsError) return;
+    // Auth and project loading settle in separate effects. An empty list in
+    // between them is not evidence that this draft URL is invalid; successful
+    // first-time loading seeds a project, so validation can wait for that list.
+    if (!user || loading || !routeId || agent.projectsLoading || agent.projectsError || agent.projects.length === 0) return;
     if (agent.projects.some((p) => p.id === routeId)) return;
     const bound = agent.projects.find((p) => p.appId === routeId);
     navigate(bound ? `/app/${bound.id}` : "/", { replace: true });
-  }, [routeId, agent.projectsLoading, agent.projectsError, agent.projects]);
+  }, [user?.id, loading, routeId, agent.projectsLoading, agent.projectsError, agent.projects]);
 
   // Auto-speak: when a turn finishes (streaming true→false) and auto-speak is
   // on, read the latest assistant message aloud.
