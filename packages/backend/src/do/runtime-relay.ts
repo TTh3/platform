@@ -136,7 +136,14 @@ export class RuntimeRelay {
         peer.expiresAt <= Date.now() ||
         (runtimeIdleMs(peer.mode) > 0 && peer.activeAt + runtimeIdleMs(peer.mode) <= Date.now())
       ) {
-        this.close(socket, 'session_expired_or_disabled');
+        this.close(
+          socket,
+          peer?.mode === 'while-open' &&
+            this.env.RUNTIME_ENABLED === '1' &&
+            peer.expiresAt <= Date.now()
+            ? 'session_expired'
+            : 'session_expired_or_disabled',
+        );
         continue;
       }
       if (socket.readyState === WebSocket.OPEN) peers.push({ socket, peer });

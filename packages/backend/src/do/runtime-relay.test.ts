@@ -231,6 +231,21 @@ describe('hibernating hosted runtime relay', () => {
     expect(((await (await r.request('apps')).json()) as any).sessions).toHaveLength(0);
     expect(r.pending()).toBe(0);
   });
+  it('distinguishes an expired while-open lease from an operator disable so compatible clients may renew only the former', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    const expired = (
+      await r.connect('pantry', { mode: 'while-open', expiresAt: Date.now() + 1000 })
+    ).socket;
+    await vi.advanceTimersByTimeAsync(1001);
+    await r.request('apps');
+    expect(expired.reason).toBe('session_expired');
+    const disabled = (await r.connect('pantry', { mode: 'while-open' })).socket;
+    r.env.RUNTIME_ENABLED = '0';
+    await r.request('apps');
+    expect(disabled.reason).toBe('session_expired_or_disabled');
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('discovers exact sessions after hibernation without content persistence or idle timers', async () => {
     vi.useFakeTimers();
     const r = setup(),
