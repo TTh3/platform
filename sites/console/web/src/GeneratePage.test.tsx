@@ -6,7 +6,7 @@ import { GenerationError, type FreeAppStore, type GenerationOpenApp } from '@fre
 import * as kokoro from '@freeappstore/sdk/generation-kokoro'
 import { GeneratePage } from './GeneratePage'
 
-const load = vi.fn(async (onLoading?: (p: number) => void) => { onLoading?.(0.5) })
+const load = vi.fn(async (onLoading?: (p: number) => void, _signal?: AbortSignal) => { onLoading?.(0.5) })
 vi.mock('@freeappstore/sdk/generation-kokoro', async (actual) => ({
   ...(await actual<typeof import('@freeappstore/sdk/generation-kokoro')>()),
   kokoroEncoder: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock('@freeappstore/sdk/generation-kokoro', async (actual) => ({
   isKokoroDownloaded: vi.fn(async () => false),
   deleteKokoroModel: vi.fn(async () => {}),
   contributeKokoroApps: vi.fn(),
-  KokoroRunner: class { load = load; dispose() {} },
+  KokoroRunner: class { load = load; dispose() {} setPaused() {} },
 }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -26,11 +26,11 @@ const api = 'https://api.freeappstore.online/v1'
 
 const books: GenerationOpenApp = {
   appId: 'books', oneliner: 'Free books',
-  sets: [{ setId: 's1', kind: 'tts', language: 'en-US', model: 'kokoro', modelVersion: 'v1.0', params: { voice: 'af_heart' }, formats: ['audio/mp4'], maxBytes: 25_000_000, open: 12 }],
+  sets: [{ setId: 's1', kind: 'tts', language: 'en-US', catalogue: null, model: 'kokoro', modelVersion: 'v1.0', params: { voice: 'af_heart' }, formats: ['audio/mp4'], maxBytes: 25_000_000, open: 12 }],
 }
 const other: GenerationOpenApp = {
   appId: 'radio', oneliner: null,
-  sets: [{ setId: 's2', kind: 'tts', language: null, model: 'piper', modelVersion: '1', params: {}, formats: ['audio/ogg'], maxBytes: 1, open: 3 }],
+  sets: [{ setId: 's2', kind: 'tts', language: null, catalogue: null, model: 'piper', modelVersion: '1', params: {}, formats: ['audio/ogg'], maxBytes: 1, open: 3 }],
 }
 const submission = {
   submissionId: 'x1', jobId: 'j1', setId: 's1', key: 'alice/0', status: 'rejected',
@@ -42,6 +42,7 @@ let submissions: unknown[]
 
 beforeEach(() => {
   localStorage.clear()
+  localStorage.setItem('fas:generate-resources', JSON.stringify({ pauseOnActivity: false }))
   submissions = [submission]
   container = document.createElement('div')
   document.body.append(container)
@@ -126,14 +127,14 @@ it('splits the page into Status, Activity and Settings tabs, with arrow keys bet
 
 it('downloads nothing when the browser has no room for the model (#792)', async () => {
   Object.defineProperty(navigator, 'storage', {
-    configurable: true, value: { estimate: async () => ({ quota: 400e6, usage: 300e6 }) },
+    configurable: true, value: { estimate: async () => ({ quota: 400e6, usage: 350e6 }) },
   })
   try {
     await render()
     await tab('Settings')
-    await click(button('Download the model (326 MB)')!)
+    await click(button('Download the model (92 MB)')!)
     expect(load).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("The model didn't download: this browser has 100 MB of storage left for the console and the model needs 326 MB")
+    expect(container.textContent).toContain("The model didn't download: this browser has 50 MB of storage left for the console and the model needs 92 MB")
   } finally {
     Reflect.deleteProperty(navigator, 'storage')
   }
@@ -148,13 +149,13 @@ it('lists apps with open work, opts in per app, and downloads the model only aft
   expect(container.textContent).toContain('books')
   expect(container.textContent).toContain('12 open jobs')
   expect(container.textContent).toContain("can't run it (model piper 1)")
-  const boxes = container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')
+  const boxes = container.querySelectorAll<HTMLInputElement>('input[type=checkbox][aria-label^="Generate for"]')
   expect(boxes[0]!.getAttribute('aria-label')).toBe('Generate for books')
   expect(boxes[1]!.disabled).toBe(true)
 
   // Nothing is downloaded until the creator asks, with the size shown
   expect(load).not.toHaveBeenCalled()
-  expect(button('Download the model (326 MB)')).toBeDefined()
+  expect(button('Download the model (92 MB)')).toBeDefined()
 
   await click(boxes[0]!)
   expect(JSON.parse(localStorage.getItem('fas:generate-apps')!)).toEqual(['books'])
@@ -279,7 +280,7 @@ it('copies diagnostics without the input text (#813)', async () => {
   await tab('Settings')
   await click(button('Copy diagnostics')!)
   const copied = JSON.parse(writeText.mock.calls[0]![0])
-  expect(copied.capabilities).toMatchObject({ runner: 'browser', accelerator: 'webgpu', model: 'kokoro v1.0' })
+  expect(copied.capabilities).toMatchObject({ runner: 'browser', accelerator: 'wasm', model: 'kokoro v1.0' })
   expect(copied.runs[0]).toMatchObject({ jobId: 'j9', reason: 'unknown voice zz', record: { reason: 'unsupported' } })
   expect(JSON.stringify(copied)).not.toContain('SECRET')
   expect(container.textContent).toContain('Copied.')
@@ -493,4 +494,50 @@ it('shows awaiting chapters on Status without claiming them (#861)', async () =>
   expect(container.textContent).toContain('alice/12')
   expect(container.textContent).toContain('A waiting chapter.')
   expect(vi.mocked(fetch).mock.calls.every(([url]) => !String(url).endsWith('/claim'))).toBe(true)
+})
+
+
+it('offers conservative persistent resource choices and does not request idle permission on page load', async () => {
+  const requestPermission = vi.fn(async () => 'denied')
+  vi.stubGlobal('IdleDetector', class { static requestPermission = requestPermission })
+  await render()
+  await tab('Settings')
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Generation pace"]')!
+  expect(select.value).toBe('gentle')
+  expect(requestPermission).not.toHaveBeenCalled()
+  await act(async () => { select.value = 'balanced'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  expect(JSON.parse(localStorage.getItem('fas:generate-resources')!).intensity).toBe('balanced')
+  const idle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].find(el => el.parentElement?.textContent?.includes('Only when this computer'))!
+  await click(idle)
+  expect(requestPermission).toHaveBeenCalledOnce()
+  expect(idle.checked).toBe(true)
+  expect(container.textContent).toContain('Generation stays paused')
+})
+
+it('lets a previously enabled strict idle condition be disabled after changing to an unsupported browser', async () => {
+  localStorage.setItem('fas:generate-resources', JSON.stringify({ idleOnly: true }))
+  await render()
+  await tab('Settings')
+  const idle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')].find(el => el.parentElement?.textContent?.includes('Only when this computer'))!
+  expect(idle.disabled).toBe(false)
+  await click(idle)
+  expect(JSON.parse(localStorage.getItem('fas:generate-resources')!).idleOnly).toBe(false)
+})
+
+
+it('cancels an in-flight model initialization before applying a different resource profile', async () => {
+  let loadingSignal: AbortSignal | undefined
+  load.mockImplementationOnce(async (_progress, signal) => {
+    loadingSignal = signal
+    await new Promise<void>((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true }))
+  })
+  await render()
+  await tab('Settings')
+  await click(button('Download the model')!)
+  expect(button('Cancel download')).toBeDefined()
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Generation pace"]')!
+  await act(async () => { select.value = 'full'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  await flush()
+  expect(loadingSignal?.aborted).toBe(true)
+  expect(container.textContent).toContain('Model download stopped.')
 })

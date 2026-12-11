@@ -11,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@freeappstore/sdk": "^0.21.22",
+    "@freeappstore/sdk": "0.22.12",
     "@huggingface/transformers": "3.8.1",
     "kokoro-js": "1.2.1",
     "mp4-muxer": "5.2.2",

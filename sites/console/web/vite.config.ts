@@ -17,6 +17,8 @@ export default defineConfig({
   // Path-based (not a subdomain) keeps the OAuth session on one origin.
   // Mirrors the PAS console (pas/apps/console/web/vite.config.ts).
   base: './',
+  // Kokoro and the resource controls must configure the same ONNX runtime environment.
+  resolve: { dedupe: ['@huggingface/transformers'] },
   plugins: [
     react(),
     tailwindcss(),

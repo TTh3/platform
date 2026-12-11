@@ -27,6 +27,8 @@ import {
 } from './generate'
 import { activityItems, BUCKETS, BUCKET_TONE, GenerateActivity, isToday, type Bucket, type Mine } from './GenerateActivity'
 
+import { allowComputerIdle, generationSettings, GENERATION_PROFILES, saveGenerationSettings, supportsComputerIdle, type GenerationSettings } from './generationSettings'
+
 import { GenerationBacklog } from './GenerationBacklog'
 import { GenerationLog } from './GenerationLog'
 import { BASE, useIsAdmin } from './SiteNav'
@@ -54,7 +56,9 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
   const admin = useIsAdmin(fas.auth.token ?? undefined)
   const tabs: [Tab, string][] = admin ? [...TABS, ['logs', 'Platform logs']] : TABS
   const [encoder, setEncoder] = useState<AudioEncoderConfig | null | undefined>(undefined)
-  const [device, setDevice] = useState<KokoroDevice>('wasm')
+  const [settings, setSettings] = useState(generationSettings)
+  const [availableDevice, setAvailableDevice] = useState<KokoroDevice>('wasm')
+  const device = settings.intensity === 'full' ? availableDevice : 'wasm'
   const [downloaded, setDownloaded] = useState(false)
   const [apps, setApps] = useState<GenerationOpenApp[] | null>(null)
   const [error, setError] = useState('')
@@ -69,9 +73,9 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
   useEffect(() => {
     reloadRuns()
     kokoroEncoder().then(setEncoder)
-    kokoroDevice().then(setDevice)
-    isKokoroDownloaded().then(cached => setDownloaded(cached && modelConsented()))
+    kokoroDevice().then(setAvailableDevice)
   }, [])
+  useEffect(() => { isKokoroDownloaded(device).then(cached => setDownloaded(cached && modelConsented())) }, [device])
 
   const loadApps = useCallback(async () => {
     setError('')
@@ -173,6 +177,11 @@ export function GeneratePage({ fas }: { fas: FreeAppStore }) {
         )}
         {tab === 'settings' && (
           <>
+            <ResourceSettings settings={settings} onChange={next => {
+              stopGenerating()
+              saveGenerationSettings(next)
+              setSettings(next)
+            }} />
             <div className={card}>
               <h3 className={heading}>Apps with open work</h3>
               {error && <p className="text-sm text-danger mb-3">{error}</p>}
@@ -245,7 +254,7 @@ function StatusCard({ encoder, downloaded, appsLoaded, canStart, onStart, todayC
   /** Open the job in hand's live detail (#838). */
   onOpenCurrent: () => void
 }) {
-  const { running, loading, current, submitted, skipped, message } = useGenerate()
+  const { running, hold, loading, current, submitted, skipped, message } = useGenerate()
   const p = current?.progress
   // Paused: something keeps this browser from generating
   const paused =
@@ -254,8 +263,8 @@ function StatusCard({ encoder, downloaded, appsLoaded, canStart, onStart, todayC
       : !downloaded ? "The voice model isn't downloaded yet: download it in Settings."
       : appsLoaded && !canStart ? 'No app you opted in to has work this browser can do: opt in to one in Settings.'
       : null
-  const phase = running ? 'Running' : paused ? 'Paused' : 'Idle'
-  const why = running ? null : paused ?? (appsLoaded ? message ?? 'Ready to generate for the apps you opted in to.' : 'Looking for open work…')
+  const phase = running ? hold ? 'Paused' : 'Running' : paused ? 'Paused' : 'Idle'
+  const why = running ? hold : paused ?? (appsLoaded ? message ?? 'Ready to generate for the apps you opted in to.' : 'Looking for open work…')
 
   return (
     <div className={card}>
@@ -270,7 +279,7 @@ function StatusCard({ encoder, downloaded, appsLoaded, canStart, onStart, todayC
         {running && loading !== null && (
           <ProgressBar value={Math.round(loading * 100)} max={100} label={`Loading the model: ${Math.round(loading * 100)}%`} />
         )}
-        {running && !current && loading === null && <p className="text-muted">Claiming a job…</p>}
+        {running && !hold && !current && loading === null && <p className="text-muted">Claiming a job…</p>}
         {current && (
           <div>
             <p className="flex flex-wrap items-center gap-x-2 text-ink">
@@ -323,6 +332,36 @@ function StatusCard({ encoder, downloaded, appsLoaded, canStart, onStart, todayC
   )
 }
 
+function ResourceSettings({ settings, onChange }: { settings: GenerationSettings; onChange: (settings: GenerationSettings) => void }) {
+  const [error, setError] = useState('')
+  const change = (patch: Partial<GenerationSettings>) => onChange({ ...settings, ...patch })
+  return (
+    <div className={card}>
+      <h3 className={heading}>Computer impact</h3>
+      <label className="block text-sm font-semibold text-ink">
+        Generation pace
+        <select aria-label="Generation pace" value={settings.intensity} onChange={e => change({ intensity: e.target.value as GenerationSettings['intensity'] })} className="mt-2 block w-full rounded-lg border border-line bg-paper p-3 text-ink">
+          {Object.entries(GENERATION_PROFILES).map(([id, profile]) => <option key={id} value={id}>{profile.label}</option>)}
+        </select>
+      </label>
+      <p className="mt-2 text-sm text-muted">Gentle uses one CPU thread and rests for nine times each piece’s generation time. Balanced uses up to two threads with equal rests. Full speed uses the available accelerator without rests. Audio plays at its original speed.</p>
+      <div className="mt-3 space-y-3 text-sm text-ink">
+        <label className="flex items-start gap-3 min-h-[44px]"><input className="mt-1" type="checkbox" checked={settings.pauseOnActivity} onChange={e => change({ pauseOnActivity: e.target.checked })} />Pause while I use this page</label>
+        <label className="flex items-start gap-3 min-h-[44px]"><input className="mt-1" type="checkbox" checked={settings.idleOnly} disabled={!supportsComputerIdle() && !settings.idleOnly} onChange={async e => {
+          if (!e.target.checked) { change({ idleOnly: false }); return }
+          change({ idleOnly: true })
+          setError('')
+          if (!(await allowComputerIdle())) setError('Idle detection was not allowed. Generation stays paused until you allow it or turn this setting off.')
+        }} />Only when this computer is idle (asks permission)</label>
+        <label className="flex items-start gap-3 min-h-[44px]"><input className="mt-1" type="checkbox" checked={settings.keepAwake} onChange={e => change({ keepAwake: e.target.checked })} />Keep the screen awake while generating</label>
+      </div>
+      {settings.idleOnly && supportsComputerIdle() && <button className={secondary} onClick={async () => { if (await allowComputerIdle()) { onChange({ ...settings }); setError(''); } else setError('Idle detection was not allowed. Generation stays paused.'); }}>Allow idle detection</button>}
+      {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+      <p className="mt-2 text-xs text-muted">{supportsComputerIdle() ? 'Computer idle detection pauses for work in other apps when permitted.' : 'This browser cannot detect work in other apps. Page activity detection covers this page only.'} A running inference piece can still use CPU until it completes. These settings reduce load; they cannot promise zero impact or enforce an exact CPU percentage. Changes stop the current run; press Start to continue.</p>
+    </div>
+  )
+}
+
 function ModelCard({ encoder, device, downloaded, onChanged }: {
   encoder: AudioEncoderConfig
   device: KokoroDevice
@@ -350,7 +389,7 @@ function ModelCard({ encoder, device, downloaded, onChanged }: {
             until you delete it.
           </p>
           {loading !== null ? (
-            <div className="mt-3"><ProgressBar value={Math.round(loading * 100)} max={100} label={`Downloading the model: ${Math.round(loading * 100)}%`} /></div>
+            <div className="mt-3 space-y-2"><ProgressBar value={Math.round(loading * 100)} max={100} label={`Downloading the model: ${Math.round(loading * 100)}%`} /><button className={secondary} onClick={stopGenerating}>Cancel download</button></div>
           ) : (
             <button onClick={() => downloadModel(encoder, device).then(onChanged)} className={`${primary} mt-3`}>
               Download the model ({size})
