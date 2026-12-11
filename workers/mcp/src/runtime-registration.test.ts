@@ -49,6 +49,7 @@ describe("production runtime tool wiring", () => {
       ["app_logs", { app_id: "pantry" }],
       ["agent_status", { session_id: sessionId }],
       ["agent_activity", { session_id: sessionId }],
+      ["agent_diagnostics", { session_id: sessionId }],
       ["mcp_audit_log", {}],
     ] as const) {
       const response = await registered.get(name)!(input);
@@ -134,6 +135,56 @@ describe("production runtime tool wiring", () => {
       expect(result.content[0].text).toContain("No saved session is available to this account");
     }
     expect(fetcher.mock.calls.filter(([url]) => url.includes("https://agent.test/"))).toHaveLength(2);
+  });
+
+  it("exposes read-only actionable diagnostics through the new tool and existing status", async () => {
+    const { sessionId } = await withScopes(["read"]);
+    const diagnostics = {
+      version: 1,
+      turn: { phase: "main", loopIndex: 3 },
+      steps: {
+        items: [
+          {
+            name: "run_compliance_check",
+            phase: "failed",
+            checks: [{ name: "Brand fonts", status: "fail", remediation: "Include Manrope and Fraunces." }],
+          },
+        ],
+      },
+      preview: { revision: "a".repeat(64), errors: [] },
+    };
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(init?.method).toBe("GET");
+      return Response.json(url.endsWith("/diagnostics") ? diagnostics : { devStatus: { state: "working" }, diagnostics });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const standalone = await registered.get("agent_diagnostics")!({ session_id: sessionId });
+    expect(standalone.isError).not.toBe(true);
+    expect(standalone.structuredContent.diagnostics).toEqual(diagnostics);
+    const status = await registered.get("agent_status")!({ session_id: sessionId });
+    expect(status.content[0].text).toContain("Check failed: Brand fonts");
+    expect(status.content[0].text).toContain("Include Manrope and Fraunces");
+    expect(status.structuredContent.diagnostics).toEqual(diagnostics);
+    await withScopes(["runtime"]);
+    const restricted = await registered.get("agent_status")!({ session_id: sessionId });
+    expect(restricted.structuredContent).toBeUndefined();
+    expect(restricted.content[0].text).not.toContain("Brand fonts");
+    expect((await registered.get("agent_diagnostics")!({ session_id: sessionId })).isError).toBe(true);
+  });
+
+  it("wires source patching in production init and refuses missing permissions before fetch", async () => {
+    await withScopes(["read"]);
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const patch = registered.get("agent_patch_files");
+    expect(patch).toBeTypeOf("function");
+    const result = await patch!({
+      session_id: "12345678-1234-4123-8123-123456789abc",
+      expected_revision: "a".repeat(64),
+      files: { "web/src/App.tsx": "source" },
+    });
+    expect(result.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("persists initial authentication metadata once and avoids identical cold-start rewrites", async () => {

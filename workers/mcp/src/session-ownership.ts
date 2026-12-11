@@ -20,12 +20,12 @@ const verificationFailed = "Could not verify session ownership with FreeAppStore
 /** Authorize before routing a browser id to the agent Durable Object. The API
  * performs a user-scoped lookup with the original first-party session token.
  * Namespace sessions predate the Console index and keep their existing gate.
- * Only GET status/history is exposed: never create, bind or resume.
+ * Only GET status/history/diagnostics is exposed: never create, bind or resume.
  */
 export async function readAgentSession(
   context: SessionReadContext,
   sessionId: string,
-  endpoint: "status" | "history",
+  endpoint: "status" | "history" | "diagnostics",
 ): Promise<SessionReadResult> {
   if (!isSessionId(sessionId)) return { error: "Invalid session id: use 1–128 letters, numbers, underscores or hyphens." };
   if (!context.userId || !context.token)

@@ -46,6 +46,7 @@ Streamable HTTP transport at `https://mcp.freeappstore.online/mcp`
 | `agent_build` | FAS token + AI key | Hand a prompt to the VibeCode agent, which writes and deploys the app |
 | `agent_status` | Own session | Check an owned MCP or Console builder session for progress and live URL |
 | `agent_activity` | Own session | Read your conversation with the build agent for a session |
+| `agent_diagnostics` | Own session + read scope | Inspect retained phase, step/check evidence, deployment and preview diagnostics |
 | `mcp_audit_log` | FAS token | Your recent MCP audit events (writes, dry-runs, denials), newest first |
 
 `MCP_READ_ONLY=1` refuses every non-read tool server-wide. `create_app`, `update_files` and
@@ -67,6 +68,28 @@ Agent inspection uses `API_SERVICE` for ownership and `AGENT_SERVICE` for agent
 reads, with the configured `API_BASE` / `AGENT_BASE` used only when those bindings
 are absent. Calls are time bounded and refuse redirects without forwarding the
 authorization bearer.
+
+### Inspect builder diagnostics
+
+`agent_diagnostics` reads a saved session without starting, resuming, resetting or
+deploying it. `agent_status` includes the same structured diagnostics and a short
+text summary for read-authorized clients, so existing clients can inspect failures
+without refreshing their tool list. Runtime-only grants retain the narrow status
+view and cannot read diagnostic history.
+
+Diagnostics include the pending phase, loop/retry counts, available heartbeat and
+step event timestamps, up to 30 safe tool steps, the latest three available
+compliance reports with rule codes and fixed remediation, classified provider and
+build failures, deployment phases, and the current preview revision. Package
+export failures can include the package entry/version and importing file, while
+TypeScript argument-count failures include the compiler code and numeric counts.
+Preview errors remain browser-reported evidence, with revision matching shown.
+
+The projection excludes prompts, source bodies, raw tool/provider/network output,
+credentials and full CI logs. Future offline compliance outcomes survive the
+safe history/D1 backup as bounded rule metadata. An old failure whose detail was
+already discarded is explicitly unavailable. Timing is shown only when retained;
+there is no complete historical trace or automatic reproduction of a preview.
 
 ### Operate an activated phone or browser app
 

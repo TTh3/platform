@@ -1,4 +1,5 @@
 import { activityLabel, activityPayload, readActivity } from "../../../packages/cli/src/lib/agent-activity";
+import { readCheckDiagnostic } from "./check-diagnostics";
 import type { Message, ToolCall, ToolResult } from "./providers/types";
 
 const TOOL_EVENTS = new Set(["tool_call", "tool_progress", "tool_result"]);
@@ -69,7 +70,16 @@ export function publicHistory(messages: Message[]) {
         if (!call) return [];
         const activity = readActivity(call, failedToolResult(call.name, result) ? "failed" : "completed");
         if (!activity) return [];
-        return [{ id: activity.id, isError: activity.phase === "failed", phase: activity.phase, content: activityLabel(activity) }];
+        const diagnostics = readCheckDiagnostic(result.diagnostics);
+        return [
+          {
+            id: activity.id,
+            isError: activity.phase === "failed",
+            phase: activity.phase,
+            content: activityLabel(activity),
+            ...(diagnostics ? { diagnostics } : {}),
+          },
+        ];
       }),
     };
   });

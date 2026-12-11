@@ -17,30 +17,33 @@ afterEach(() => {
 });
 
 describe("browser session authorization before agent routing (#979)", () => {
-  it.each(["status", "history"] as const)("verifies ownership before the read-only %s request with service bindings", async (endpoint) => {
-    const seen: string[] = [];
-    const api = vi.fn(async (url: string, init: RequestInit) => {
-      seen.push(url);
-      expect(init.method).toBe("GET");
-      expect(init.redirect).toBe("manual");
-      expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${context.token}`);
-      return Response.json({ session: { id: sessionId, messages: [{ content: "saved private body" }] } });
-    });
-    const agent = vi.fn(async (_url: string, init: RequestInit) => {
-      expect(seen).toEqual([`${context.apiBase}/v1/agent/sessions/${sessionId}`]);
-      expect(init.method).toBe("GET");
-      expect(init.redirect).toBe("manual");
-      expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${context.token}`);
-      return Response.json({ devStatus: { state: "working" }, messages: [] });
-    });
-    const publicFetch = vi.fn();
-    vi.stubGlobal("fetch", publicFetch);
-    const result = await readAgentSession({ ...context, apiService: binding(api), agentService: binding(agent) }, sessionId, endpoint);
-    expect(result.error).toBeUndefined();
-    expect(await result.response!.json()).toEqual({ devStatus: { state: "working" }, messages: [] });
-    expect(agent.mock.calls[0]?.[0]).toBe(`${context.agentBase}/session/${sessionId}/${endpoint}`);
-    expect(publicFetch).not.toHaveBeenCalled();
-  });
+  it.each(["status", "history", "diagnostics"] as const)(
+    "verifies ownership before the read-only %s request with service bindings",
+    async (endpoint) => {
+      const seen: string[] = [];
+      const api = vi.fn(async (url: string, init: RequestInit) => {
+        seen.push(url);
+        expect(init.method).toBe("GET");
+        expect(init.redirect).toBe("manual");
+        expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${context.token}`);
+        return Response.json({ session: { id: sessionId, messages: [{ content: "saved private body" }] } });
+      });
+      const agent = vi.fn(async (_url: string, init: RequestInit) => {
+        expect(seen).toEqual([`${context.apiBase}/v1/agent/sessions/${sessionId}`]);
+        expect(init.method).toBe("GET");
+        expect(init.redirect).toBe("manual");
+        expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${context.token}`);
+        return Response.json({ devStatus: { state: "working" }, messages: [] });
+      });
+      const publicFetch = vi.fn();
+      vi.stubGlobal("fetch", publicFetch);
+      const result = await readAgentSession({ ...context, apiService: binding(api), agentService: binding(agent) }, sessionId, endpoint);
+      expect(result.error).toBeUndefined();
+      expect(await result.response!.json()).toEqual({ devStatus: { state: "working" }, messages: [] });
+      expect(agent.mock.calls[0]?.[0]).toBe(`${context.agentBase}/session/${sessionId}/${endpoint}`);
+      expect(publicFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["other owner", "missing record"])("does not touch an agent for %s (same user-scoped null response)", async () => {
     const api = vi.fn(async () => Response.json({ session: null }));

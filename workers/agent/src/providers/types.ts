@@ -1,5 +1,7 @@
 /** Unified types across AI providers */
 
+import type { CheckDiagnostic } from "../check-diagnostics";
+
 export type Provider = "anthropic" | "openai" | "google" | "github" | "openrouter";
 
 export interface AIConfig {
@@ -31,6 +33,8 @@ export interface ToolCall {
 }
 
 export interface ToolResult {
+  /** Bounded platform-authored check evidence, retained without the rich tool body. */
+  diagnostics?: CheckDiagnostic;
   id: string;
   content: string;
   isError?: boolean;
