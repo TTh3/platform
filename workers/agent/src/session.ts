@@ -30,8 +30,19 @@ import type { Env } from "./index";
 import { editAccess, executeInfraTool, readAppOwner } from "./infra-exec";
 import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall, type ToolResult } from "./providers/types";
 import { type PushSubscription, sendWebPush } from "./push";
+import {
+  actionLimitNotice,
+  continuationPrompt,
+  MAX_FAILED_DEPLOYMENTS,
+  MAX_INFRA_FOLLOWUPS,
+  MAX_MODEL_STEPS,
+  REPAIR_ATTEMPT_LIMIT,
+  REPAIR_UNRESOLVED,
+  trackRepair,
+} from "./repair";
 import { fetchRepoFiles } from "./repo-import";
 import { APP_ARCHETYPES, type AppArchetype, type AppPreset, applyCapabilitiesToTemplate, getTemplateFiles } from "./template";
+import { boundedToolOutput } from "./tool-output";
 import { type PreviewDiagnostics, parsePreviewDiagnostics, previewFiles, workspaceRevision } from "./workspace";
 import { patchWorkspace } from "./workspace-patch";
 
@@ -46,9 +57,6 @@ const MAX_MESSAGES = 200;
  *  that also holds up to 2 x 750 KB of files, and a write_file call carries the
  *  file body. The model is sent at most 80k characters of history anyway (#599). */
 const MAX_MESSAGE_CHARS = 400_000;
-/** Follow-up rounds after an infra action: enough to read the build logs, fix
- *  and redeploy, bounded so a failing build cannot loop (#599). */
-const MAX_FOLLOWUPS = 3;
 const EMPTY_REPLY_ERROR = "The model stopped without a reply. Send a message to continue.";
 
 /** How many of the oldest messages to drop to fit both caps. The newest is always kept. */
@@ -169,6 +177,12 @@ export interface PendingTurn {
   infraResults: ToolResult[];
   /** Follow-up rounds already started in this turn. */
   followups?: number;
+  /** Turn-wide model budget survives diagnostic infra phase transitions. */
+  totalSteps?: number;
+  deploymentRequested?: boolean;
+  repairPending?: boolean;
+  failedDeployments?: number;
+  repairNudged?: boolean;
   /** True once the main phase's messages are committed. */
   turnSaved: boolean;
   /** Date.now() at the last completed step. */
@@ -850,9 +864,7 @@ export class AgentSession implements DurableObject {
         this.abandonedTurns.add(pending.turnId);
         await this.failTurn(pending, err.message, "alarm", true);
       } else if (pending.phase.startsWith("followup")) {
-        // Follow-up failed — not critical, the infra action already completed.
-        this.logError("follow-up", String(err));
-        await this.completeTurn(pending);
+        await this.failTurn(pending, `The agent could not continue the original task: ${String(err)}`, "follow-up", true);
       } else {
         await this.failTurn(pending, String(err), "chat", false);
       }
@@ -876,13 +888,14 @@ export class AgentSession implements DurableObject {
     if (pending.phase === "main-infra" || pending.phase === "followup-infra") return this.runInfraStep(session, pending);
 
     const emit = this.emitter(pending);
-    if (pending.loopIndex >= MAX_LOOPS) {
+    if (pending.loopIndex >= MAX_LOOPS || (pending.totalSteps ?? pending.loopIndex) >= MAX_MODEL_STEPS) {
       const message = "The agent reached this turn's step limit before finishing. Your files are saved. Send a message to continue.";
       await emit({ type: "error", data: message });
       pending.newMessages.push({ role: "assistant", content: message });
       return this.finishLlmPhase(session, pending, `step-limit: ${message}`);
     }
     if (!pending.prepared) return this.finishLlmPhase(session, pending);
+    pending.totalSteps = (pending.totalSteps ?? pending.loopIndex) + 1;
 
     const files = new Map(Object.entries(session.files));
     const counted = collectUsage(emit);
@@ -932,30 +945,7 @@ export class AgentSession implements DurableObject {
     pending.newMessages.push(...appended);
     session.files = Object.fromEntries(files);
     delete session.previewDiagnostics;
-    if (step.kind === "final") {
-      const unfinished = unfinishedTask(pending.newMessages, pending.anyToolCalls);
-      const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
-      if (stall === "nudge") {
-        pending.nudged = true;
-        appendStallNudge(pending.prepared.messages, pending.newMessages, unfinished ? UNFINISHED_NUDGE : undefined);
-        this.commitPhaseMessages(session, pending);
-        pending.loopIndex++;
-        return stepDelayMs(pending.aiConfig);
-      }
-      if (stall === "give_up") {
-        const message = unfinished ? UNFINISHED_VISIBLE_ERROR : STALL_VISIBLE_ERROR;
-        await emit({ type: "error", data: message });
-        pending.newMessages.push({ role: "assistant", content: message });
-        if (unfinished) return this.finishLlmPhase(session, pending, `incomplete-task: ${message}`);
-      } else if (step.appended.length === 0 && pending.phase === "main") {
-        // Nothing came back at all. A missing follow-up summary needs no notice.
-        await emit({ type: "error", data: EMPTY_REPLY_ERROR });
-        pending.newMessages.push({ role: "assistant", content: `Error: ${EMPTY_REPLY_ERROR}` });
-        return this.finishLlmPhase(session, pending, EMPTY_REPLY_ERROR);
-      }
-      this.commitPhaseMessages(session, pending);
-      return this.finishLlmPhase(session, pending);
-    }
+    if (step.kind === "final") return this.finishFinalStep(session, pending, pending.prepared, step.appended.length === 0);
     this.commitPhaseMessages(session, pending);
     pending.anyToolCalls = true;
     if (step.kind === "infra") {
@@ -964,6 +954,49 @@ export class AgentSession implements DurableObject {
     }
     pending.loopIndex++;
     return stepDelayMs(pending.aiConfig);
+  }
+
+  /** A final reply can still leave the original deployment repair unresolved. */
+  private async finishFinalStep(
+    session: SessionState,
+    pending: PendingTurn,
+    prepared: PreparedTurn,
+    empty: boolean,
+  ): Promise<number | "done"> {
+    const emit = this.emitter(pending);
+    if (pending.repairPending) {
+      if (!pending.repairNudged) {
+        pending.repairNudged = true;
+        appendStallNudge(prepared.messages, pending.newMessages, continuationPrompt(pending, false, true, session.deployStatus?.phase));
+        this.commitPhaseMessages(session, pending);
+        pending.loopIndex++;
+        return stepDelayMs(pending.aiConfig);
+      }
+      this.commitPhaseMessages(session, pending);
+      return this.stopIncompleteTurn(session, pending, REPAIR_UNRESOLVED);
+    }
+    const unfinished = unfinishedTask(pending.newMessages, pending.anyToolCalls);
+    const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
+    if (stall === "nudge") {
+      pending.nudged = true;
+      appendStallNudge(prepared.messages, pending.newMessages, unfinished ? UNFINISHED_NUDGE : undefined);
+      this.commitPhaseMessages(session, pending);
+      pending.loopIndex++;
+      return stepDelayMs(pending.aiConfig);
+    }
+    if (stall === "give_up") {
+      const message = unfinished ? UNFINISHED_VISIBLE_ERROR : STALL_VISIBLE_ERROR;
+      await emit({ type: "error", data: message });
+      pending.newMessages.push({ role: "assistant", content: message });
+      if (unfinished) return this.finishLlmPhase(session, pending, `incomplete-task: ${message}`);
+    } else if (empty && pending.phase === "main") {
+      // Nothing came back at all. A missing follow-up summary needs no notice.
+      await emit({ type: "error", data: EMPTY_REPLY_ERROR });
+      pending.newMessages.push({ role: "assistant", content: `Error: ${EMPTY_REPLY_ERROR}` });
+      return this.finishLlmPhase(session, pending, EMPTY_REPLY_ERROR);
+    }
+    this.commitPhaseMessages(session, pending);
+    return this.finishLlmPhase(session, pending);
   }
 
   /** End of an LLM phase: record terminal errors, commit, then infra or done. */
@@ -1016,6 +1049,7 @@ export class AgentSession implements DurableObject {
       const files = new Map(Object.entries(session.files));
       const baselineFiles = new Map(Object.entries(session.baselineFiles));
       let toolResult: string;
+      let reportedPhase: string | undefined;
       try {
         toolResult = await executeInfraTool(tc, {
           appId: session.appId,
@@ -1030,6 +1064,7 @@ export class AgentSession implements DurableObject {
           deployStatus: session.deployStatus,
           onDeployStatus: async (status) => {
             if (this.abandonedTurns.has(pending.turnId)) return;
+            reportedPhase = status.phase;
             session.deployStatus = status;
             this.logDeploy(status.phase, deployStatusDetail(status));
             if (status.phase === "error") this.logError("deploy", status.error);
@@ -1056,7 +1091,8 @@ export class AgentSession implements DurableObject {
       session.files = Object.fromEntries(files);
       delete session.previewDiagnostics;
       session.baselineFiles = Object.fromEntries(baselineFiles);
-      const result = { id: tc.id, content: toolResult.slice(0, 3000), isError: failedToolResult(tc.name, { content: toolResult }) };
+      const result = { id: tc.id, content: boundedToolOutput(toolResult), isError: failedToolResult(tc.name, { content: toolResult }) };
+      trackRepair(pending, tc, result, reportedPhase);
       await emit({ type: "tool_result", data: JSON.stringify(toolResultEvent(tc, result)) });
       pending.infraResults.push(result);
       if (pending.infraResults.length < pending.infraQueue.length) return 0;
@@ -1067,35 +1103,36 @@ export class AgentSession implements DurableObject {
     capMessages(session);
     const hasError = pending.infraResults.some((r) => r.isError === true);
     const followups = pending.followups ?? 0;
-    if (followups >= MAX_FOLLOWUPS) {
-      if (hasError) {
-        const notice = `Stopped after ${MAX_FOLLOWUPS} automatic attempts to fix this. Send a message to continue.`;
-        await emit({ type: "text", data: notice });
-        session.messages.push({ role: "assistant", content: notice });
-      }
-      await this.save();
-      await this.syncToD1();
-      return "done";
-    }
+    if ((pending.failedDeployments ?? 0) >= MAX_FAILED_DEPLOYMENTS) return this.stopIncompleteTurn(session, pending, REPAIR_ATTEMPT_LIMIT);
+    if (followups >= MAX_INFRA_FOLLOWUPS || (pending.totalSteps ?? 0) >= MAX_MODEL_STEPS)
+      return this.stopIncompleteTurn(session, pending, actionLimitNotice(pending.repairPending));
     await this.save();
     await this.syncToD1();
 
-    // Follow-up: let the AI react to the infra results (retry on error, else summarise).
+    // Reads advance the original task, not a synthetic "summarise" task.
     pending.followups = followups + 1;
-    const followUpPrompt = hasError
-      ? "The tool action above returned an error. Analyze the error, fix the issue if possible, and retry the action. Do not ask the user — just fix it."
-      : "The action completed. Summarize the result briefly for the user.";
+    const diagnosticOnly = pending.infraQueue.every((call) => call.name !== "deploy" && call.name !== "push_update");
+    const followUpPrompt = continuationPrompt(pending, hasError, diagnosticOnly, session.deployStatus?.phase);
     pending.phase = "followup";
     pending.loopIndex = 0;
     pending.retries = 0;
     pending.anyToolCalls = false;
-    pending.nudged = false;
     pending.infraQueue = [];
     pending.infraResults = [];
     pending.messagesCursor = session.messages.length;
     pending.prepared = prepareTurn(pending.aiConfig, session.messages, followUpPrompt, this.config, this.sessionContext(session));
     pending.newMessages = [{ role: "user", content: followUpPrompt, internal: true }];
     return 0;
+  }
+
+  private async stopIncompleteTurn(session: SessionState, pending: PendingTurn, message: string): Promise<"done"> {
+    this.logError("agent-incomplete", `incomplete-task: ${message}`);
+    await this.emitter(pending)({ type: "error", data: message });
+    session.messages.push({ role: "assistant", content: message });
+    capMessages(session);
+    await this.save();
+    await this.syncToD1();
+    return "done";
   }
 
   private async completeTurn(pending: PendingTurn): Promise<void> {

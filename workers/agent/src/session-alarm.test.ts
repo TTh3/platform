@@ -460,7 +460,8 @@ describe("alarm()", () => {
     const msgs = (store.get("session") as any).messages as Message[];
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "tool_result", "user", "assistant"]);
     expect(msgs[2]!.toolResults).toEqual([{ id: "d1", content: "Deployed timer", isError: false }]);
-    expect(msgs[3]!.content).toMatch(/Summarize the result/);
+    expect(msgs[3]!.content).toContain('Original user request: "build me a timer"');
+    expect(msgs[3]!.content).toContain("report the confirmed outcome");
     expect((store.get("session") as any).appId).toBe("timer");
     const types = latestTurnLog(store).events.map((e: any) => e.type);
     expect(types).toContain("deploy_status");
@@ -686,7 +687,13 @@ describe("turn-loop robustness (#599)", () => {
       { kind: "infra", appended: [assistant("Fixed, pushing again", [push2])], infraRequests: [{ toolCall: push2 }] },
       { kind: "final", appended: [assistant("Fixed and live")] },
     );
-    infraMock.mockResolvedValueOnce("Build failed").mockResolvedValueOnce("error TS2304 at App.tsx").mockResolvedValueOnce("Pushed. Live.");
+    infraMock
+      .mockResolvedValueOnce("Build failed")
+      .mockResolvedValueOnce("error TS2304 at App.tsx")
+      .mockImplementationOnce(async (_call, ctx) => {
+        await ctx.onDeployStatus({ phase: "live", appUrl: "https://dict.freeappstore.online" });
+        return "Pushed. Live.";
+      });
     await drain(session, store);
 
     expect(stepMock).toHaveBeenCalledTimes(4);
@@ -703,9 +710,119 @@ describe("turn-loop robustness (#599)", () => {
     infraMock.mockResolvedValue("Build failed");
     await drain(session, store);
 
-    expect(stepMock).toHaveBeenCalledTimes(4); // main + 3 follow-ups
+    expect(stepMock).toHaveBeenCalledTimes(3); // three failed deployments; reads have a separate budget
     expect(store.has("pendingTurn")).toBe(false);
-    expect(saved(store).messages.at(-1)!.content).toMatch(/^Stopped after 3 automatic attempts/);
+    expect(saved(store).messages.at(-1)!.content).toMatch(/^Stopped after 3 unsuccessful deployment attempts/);
+  });
+
+  it("preserves the repair goal across several successful reads before writing and retrying", async () => {
+    const goal = "Build the Chinese dictionary and deploy it";
+    const { session, store } = await started(goal);
+    const infraStep = (id: string, name: string): StepOutcome => ({
+      kind: "infra",
+      appended: [assistant("", [{ id, name, input: {} }])],
+      infraRequests: [{ toolCall: { id, name, input: {} } }],
+    });
+    const sent: Message[][] = [];
+    const steps: StepOutcome[] = [
+      infraStep("deploy", "deploy"),
+      infraStep("logs", "get_build_logs"),
+      infraStep("fetch1", "fetch_url"),
+      infraStep("fetch2", "fetch_url"),
+      {
+        kind: "continue",
+        appended: [
+          assistant("Fixing", [{ id: "write", name: "write_file", input: { path: "web/src/App.tsx" } }]),
+          { role: "tool_result", content: "", toolResults: [{ id: "write", content: "ok", isError: false }] },
+        ],
+      },
+      infraStep("retry", "push_update"),
+      { kind: "final", appended: [assistant("Fixed and live")] },
+    ];
+    stepMock.mockImplementation(async (_config, prepared, files) => {
+      sent.push(structuredClone(prepared.messages));
+      const next = steps.shift()!;
+      if (next.kind === "continue") files.set("web/src/App.tsx", "fixed");
+      return next;
+    });
+    infraMock.mockImplementation(async (call, ctx) => {
+      if (call.name === "deploy") {
+        await ctx.onDeployStatus({ phase: "error", error: "Missing SDK export" });
+        return "Deploy FAILED: Missing SDK export";
+      }
+      if (call.name === "push_update") {
+        await ctx.onDeployStatus({ phase: "live", appUrl: "https://dict.freeappstore.online" });
+        return "Pushed";
+      }
+      return "200 Diagnostic read succeeded";
+    });
+    await drain(session, store);
+    expect(stepMock).toHaveBeenCalledTimes(7);
+    expect((store.get("session") as any).files["web/src/App.tsx"]).toBe("fixed");
+    expect(saved(store).messages.at(-1)?.content).toBe("Fixed and live");
+    expect(sent[4]!.at(-1)?.content).toContain(goal);
+    expect(sent[4]!.at(-1)?.content).toContain("still unresolved");
+    expect(saved(store).errors.some((error) => error.source === "agent-incomplete")).toBe(false);
+  });
+
+  it("bounds repeated successful diagnostics and records the still-unresolved repair visibly", async () => {
+    const { session, store, d1Writes } = await started();
+    let count = 0;
+    stepMock.mockImplementation(async () => {
+      const call = { id: `action-${++count}`, name: count === 1 ? "deploy" : "get_build_logs", input: {} };
+      return { kind: "infra", appended: [assistant("", [call])], infraRequests: [{ toolCall: call }] };
+    });
+    infraMock.mockImplementation(async (call, ctx) => {
+      if (call.name === "deploy") {
+        await ctx.onDeployStatus({ phase: "error", error: "build failed" });
+        return "Deploy FAILED";
+      }
+      return "Diagnostic read succeeded";
+    });
+    await drain(session, store);
+    expect(count).toBe(11);
+    expect(store.has("pendingTurn")).toBe(false);
+    expect(saved(store).messages.at(-1)?.content).toContain("repair was still unresolved");
+    expect(saved(store).errors.at(-1)?.source).toBe("agent-incomplete");
+    expect(
+      latestTurnLog(store).events.some((event: any) => event.type === "error" && event.data.includes("repair was still unresolved")),
+    ).toBe(true);
+    expect(d1Writes.some((write) => write.errors.some((error: any) => error.source === "agent-incomplete"))).toBe(true);
+  });
+
+  it("does not let a successful diagnostic final answer silently abandon a failed repair", async () => {
+    const { session, store } = await started();
+    const call = { id: "deploy", name: "deploy", input: {} };
+    scriptSteps(
+      { kind: "infra", appended: [assistant("", [call])], infraRequests: [{ toolCall: call }] },
+      { kind: "final", appended: [assistant("I read the logs.")] },
+      { kind: "final", appended: [assistant("No more action.")] },
+    );
+    infraMock.mockResolvedValue("Deploy FAILED");
+    await drain(session, store);
+    expect(stepMock).toHaveBeenCalledTimes(3);
+    expect(saved(store).messages.at(-1)?.content).toContain("repair is still unresolved");
+    expect(saved(store).errors.at(-1)?.source).toBe("agent-incomplete");
+  });
+
+  it("bounds total model steps across phases instead of resetting the paid-work budget after reads", async () => {
+    const { session, store } = await started();
+    let count = 0;
+    stepMock.mockImplementation(async () => {
+      const id = `step-${++count}`;
+      const name = count % 5 === 0 ? "get_build_logs" : "write_file";
+      const call = { id, name, input: {} };
+      if (name === "get_build_logs") return { kind: "infra", appended: [assistant("", [call])], infraRequests: [{ toolCall: call }] };
+      return {
+        kind: "continue",
+        appended: [assistant("", [call]), { role: "tool_result", content: "", toolResults: [{ id, content: "ok", isError: false }] }],
+      };
+    });
+    infraMock.mockResolvedValue("Read completed");
+    await drain(session, store);
+    expect(count).toBe(25);
+    expect(saved(store).messages.at(-1)?.content).toContain("automatic action limit");
+    expect(store.has("pendingTurn")).toBe(false);
   });
 
   it("a thrown provider error stays in the transcript and the error log, without the key", async () => {

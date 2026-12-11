@@ -2,6 +2,10 @@ name = "fas-mcp-token-scope-test"
 main = "entry.ts"
 compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
+# Resolve the shared compliance parser from this Worker’s own dependency tree.
+[alias]
+"@babel/parser" = "@babel/parser/lib/index.js"
+
 [[kv_namespaces]]
 binding = "OAUTH_KV"
 id = "00000000000000000000000000000963"

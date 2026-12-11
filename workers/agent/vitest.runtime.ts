@@ -6,6 +6,7 @@
 // The stand-ins run in the Node process, so tests prove their effects through
 // the Worker's responses and D1, not by inspecting them.
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
 
@@ -35,6 +36,8 @@ async function platform(req: Request): Promise<Response> {
 const UPDATED_APP = "export default function App() { return <main>Updated title</main>; }";
 /** The commit the push creates; Actions reports success for exactly this SHA. */
 const PUSHED_SHA = "commit-dict-1";
+const BROKEN_APP = "export default function App() { return <main>Broken dictionary</main>; }";
+const FAILED_SHA = "commit-dict-failed";
 
 /** GitHub's Git Data + Actions APIs for push_update to freeappstore-online/dict. */
 async function githubPush(req: Request, url: URL): Promise<Response | null> {
@@ -45,15 +48,21 @@ async function githubPush(req: Request, url: URL): Promise<Response | null> {
   if (req.method === "GET" && path === "/git/ref/heads/main") return Response.json({ object: { sha: "parent-sha" } });
   if (req.method === "POST" && path === "/git/blobs") {
     const { content } = (await req.json()) as { content: string };
-    return content === UPDATED_APP ? Response.json({ sha: "blob-sha" }) : Response.json({ message: "unexpected blob" }, { status: 422 });
+    return content === UPDATED_APP || content === BROKEN_APP ? Response.json({ sha: "blob-sha" }) : Response.json({ message: "unexpected blob" }, { status: 422 });
   }
   if (req.method === "GET" && path === "/git/commits/parent-sha") return Response.json({ tree: { sha: "base-tree-sha" } });
   if (req.method === "POST" && path === "/git/trees") return Response.json({ sha: "tree-sha" });
-  if (req.method === "POST" && path === "/git/commits") return Response.json({ sha: PUSHED_SHA });
+  if (req.method === "POST" && path === "/git/commits") {
+    const { message } = await req.json() as { message: string };
+    return Response.json({ sha: message === "Repair first attempt" ? FAILED_SHA : PUSHED_SHA });
+  }
   if (req.method === "PATCH" && path === "/git/refs/heads/main") return Response.json({ ref: "refs/heads/main" });
   if (req.method === "GET" && path === "/actions/runs") {
-    return Response.json({ workflow_runs: [{ id: 7, status: "completed", conclusion: "success", head_sha: PUSHED_SHA }] });
+    const failed = { id: 8, name: "Deploy", status: "completed", conclusion: "failure", head_sha: FAILED_SHA };
+    return Response.json({ workflow_runs: url.searchParams.get("per_page") === "1" ? [failed] : [{ id: 7, status: "completed", conclusion: "success", head_sha: PUSHED_SHA }, failed] });
   }
+  if (path === "/actions/runs/8/jobs") return Response.json({ jobs: [{ id: 80, name: "build", status: "completed", conclusion: "failure", steps: [{ name: "Build", status: "completed", conclusion: "failure" }] }] });
+  if (path === "/actions/jobs/80/logs") return new Response("installing dependencies\n".repeat(1000) + '\nerror during build:\nMissing "./persist" specifier in "@freeappstore/sdk" package\n');
   return null;
 }
 
@@ -103,6 +112,21 @@ async function anthropic(req: Request): Promise<Response> {
   if (script.includes("overloaded")) return Response.json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, { status: 529 });
   const sawToolResult = JSON.stringify(body.messages.slice((latest?.i ?? -1) + 1)).includes("tool_result");
   if (script.includes("hold") && !sawToolResult) await new Promise<void>((release) => held.push(release));
+  if (script.includes("repair")) {
+    const transcript = JSON.stringify(body.messages.slice((latest?.i ?? -1) + 1));
+    if (!sawToolResult) return anthropicSSE([
+      { type: "tool_use", id: "repair_write", name: "write_file", input: { path: "web/src/App.tsx", content: BROKEN_APP } },
+      { type: "tool_use", id: "repair_push", name: "push_update", input: { id: "dict", message: "Repair first attempt" } },
+    ]);
+    const reads = (transcript.match(/"name":"get_build_logs"/g) ?? []).length;
+    if (reads < 3 || script.includes("readloop")) return anthropicSSE([{ type: "tool_use", id: `repair_logs_${reads + 1}`, name: "get_build_logs", input: { id: "dict" } }]);
+    if (!transcript.includes("./persist") || !transcript.includes("specifier")) return anthropicSSE([{ type: "text", text: "The log evidence is unavailable." }]);
+    if (!transcript.includes("repair_retry")) return anthropicSSE([
+      { type: "tool_use", id: "repair_fix", name: "write_file", input: { path: "web/src/App.tsx", content: UPDATED_APP } },
+      { type: "tool_use", id: "repair_retry", name: "push_update", input: { id: "dict", message: "Repair retry" } },
+    ]);
+    return anthropicSSE([{ type: "text", text: "Dictionary repaired and live." }]);
+  }
   if (script.includes("premature") && sawToolResult) {
     const transcript = JSON.stringify(body.messages);
     if (!transcript.includes("Continue the unfinished requested work") || script.includes("stubborn")) {
@@ -151,7 +175,10 @@ async function internet(req: Request): Promise<Response> {
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(import.meta.dirname, "../../packages/backend/migrations"));
   return {
-    resolve: { tsconfigPaths: true },
+    resolve: {
+      tsconfigPaths: true,
+      alias: { "@babel/parser": fileURLToPath(new URL("./node_modules/@babel/parser/lib/index.js", import.meta.url)) },
+    },
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },

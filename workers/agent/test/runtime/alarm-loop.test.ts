@@ -234,6 +234,39 @@ async function live(sessionId: string, lastEventId?: string) {
 }
 
 describe("deploy turn on a real Durable Object (#38)", () => {
+  async function importDictionary(id: string) {
+    await env.DB.prepare("INSERT OR IGNORE INTO apps (id, owner_login, created_at) VALUES ('dict', 'alice', 0)").run();
+    const response = await exports.default.fetch(new Request(`https://agent.freeappstore.online/session/${id}/import`, {
+      method: "POST", headers: { ...ALICE, "Content-Type": "application/json" }, body: JSON.stringify({ appId: "dict" }),
+    }));
+    expect(response.status).toBe(200);
+  }
+
+  it("keeps repairing after several diagnostic reads and confirms the retried deployment (#980)", async () => {
+    const id = "repair-continuity";
+    await importDictionary(id);
+    await startTurnAndLeave(id, "repair dictionary deployment");
+    await waitForTurnEnd(id, { evictBetween: true, timeoutMs: 40_000 });
+    const messages = (await history(id)).messages;
+    expect(messages.at(-1)?.content).toBe("Dictionary repaired and live.");
+    expect(messages.flatMap((message) => message.toolCalls ?? []).filter((call) => call.name === "get_build_logs")).toHaveLength(3);
+    const saved = await runInDurableObject(stubFor(id), (_instance, state) => state.storage.get<{ deployStatus: { phase: string }; files: Record<string, string> }>("session"));
+    expect(saved?.deployStatus.phase).toBe("live");
+    expect(saved?.files["web/src/App.tsx"]).toContain("Updated title");
+    const errors = JSON.parse((await sessionRow(id))!.errors ?? "[]");
+    expect(errors.some((error: { source: string }) => error.source === "agent-incomplete")).toBe(false);
+  }, 45_000);
+
+  it("stops repeated successful log reads with a visible unresolved-repair error (#980)", async () => {
+    const id = "repair-readloop";
+    await importDictionary(id);
+    await startTurnAndLeave(id, "repair readloop dictionary deployment");
+    await waitForTurnEnd(id, { timeoutMs: 30_000 });
+    expect((await history(id)).messages.at(-1)?.content).toContain("repair was still unresolved");
+    const row = (await sessionRow(id))!;
+    expect(row.output_tokens).toBe(220); // one failed deployment + ten diagnostic rounds
+    expect(JSON.parse(row.errors ?? "[]")).toContainEqual(expect.objectContaining({ source: "agent-incomplete" }));
+  }, 35_000);
   it(
     "runs model → push_update → CI poll → follow-up through real alarms, with deploy status in the live stream",
     async () => {
