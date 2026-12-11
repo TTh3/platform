@@ -3819,6 +3819,22 @@
       "discoveryRequestedAt": "2026-12-10T01:10:44.947Z",
       "creatorGithub": "AmberZ0110",
       "permissions": []
+    },
+    {
+      "id": "handict",
+      "name": "HanDict – Chinese Dictionary",
+      "category": "Learning",
+      "icon": "🌈",
+      "iconBg": "#dbeafe",
+      "description": "Look up Chinese characters and words — pinyin, tone colours, HSK levels, example sentences, and offline bookmarking.",
+      "appUrl": "https://handict.freeappstore.online",
+      "repo": "freeappstore-online/handict",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-11T03:55:42.863Z",
+      "creatorGithub": "serge-ivo"
     }
   ]
 }
