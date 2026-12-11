@@ -10,6 +10,7 @@ import {
 } from '../../../sdk/src/runtime-protocol.js';
 import { appExists } from '../lib/apps.js';
 import { requireAppUser, requireConsoleUser } from '../lib/auth.js';
+import { type RuntimeClient, runtimeClient, validateRuntimeClient } from '../lib/runtime-client.js';
 import { signPayload, verifyPayload, verifySession } from '../lib/session.js';
 import type { Env } from '../types.js';
 
@@ -20,6 +21,7 @@ interface RuntimeTicket {
   appId: string;
   sessionId: string;
   label: string;
+  client?: RuntimeClient;
   tools: RuntimeToolDefinition[];
   issuedAt: number;
   activatedAt?: number;
@@ -80,6 +82,7 @@ runtimeRoutes.post(
         appId,
         sessionId: crypto.randomUUID(),
         label: typeof body.label === 'string' ? body.label.trim() : '',
+        client: runtimeClient(c.req.header('user-agent')),
         tools: body.tools,
         issuedAt: session.iat,
         activatedAt: now,
@@ -116,6 +119,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
     !RUNTIME_SESSION_RE.test(ticket.sessionId) ||
     typeof ticket.label !== 'string' ||
     ticket.label.length > 64 ||
+    (ticket.client !== undefined && !validateRuntimeClient(ticket.client)) ||
     !validateRuntimeTools(ticket.tools) ||
     !Number.isFinite(ticket.exp) ||
     ticket.exp * 1000 <= now ||
@@ -142,6 +146,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
           ...(ticket.mode ? { mode: ticket.mode } : {}),
           sessionId: ticket.sessionId,
           label: ticket.label,
+          ...(ticket.client ? { client: ticket.client } : {}),
           tools: ticket.tools,
           issuedAt: ticket.issuedAt,
           ...(ticket.activatedAt === undefined ? {} : { activatedAt: ticket.activatedAt }),

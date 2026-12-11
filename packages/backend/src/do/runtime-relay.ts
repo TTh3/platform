@@ -11,6 +11,8 @@ import {
   validateRuntimeTools,
 } from '../../../sdk/src/runtime-protocol.js';
 
+import { type RuntimeClient, validateRuntimeClient } from '../lib/runtime-client.js';
+
 interface AccountUsage {
   minute: number;
   calls: number;
@@ -23,6 +25,8 @@ interface Peer {
   appId: string;
   id: string;
   label: string;
+  name?: string;
+  client?: RuntimeClient;
   tools: RuntimeToolDefinition[];
   expiresAt: number;
   issuedAt: number;
@@ -104,6 +108,7 @@ export class RuntimeRelay {
         RUNTIME_SESSION_RE.test(peer.id) &&
         (peer.mode === undefined || peer.mode === 'while-open') &&
         typeof peer.appId === 'string' &&
+        (peer.client === undefined || validateRuntimeClient(peer.client)) &&
         Array.isArray(peer.tools) &&
         Number.isFinite(peer.expiresAt) &&
         Number.isFinite(peer.activeAt) &&
@@ -226,6 +231,8 @@ export class RuntimeRelay {
           app_id: p.appId,
           session_id: p.id,
           label: p.label,
+          ...(p.name ? { name: p.name } : {}),
+          ...(p.client ? { client: p.client } : {}),
           expiresAt: p.expiresAt,
           ...(p.mode ? { mode: p.mode } : {}),
           tools: p.tools.map((t) => t.name),
@@ -298,6 +305,8 @@ export class RuntimeRelay {
         app_id: peer.appId,
         session_id: peer.id,
         label: peer.label,
+        ...(peer.name ? { name: peer.name } : {}),
+        ...(peer.client ? { client: peer.client } : {}),
         expiresAt: peer.expiresAt,
         ...(peer.mode ? { mode: peer.mode } : {}),
         tools: peer.tools.map((tool) => tool.name),
@@ -324,8 +333,8 @@ export class RuntimeRelay {
       return failure('invalid_request');
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return failure('invalid_request');
-    const { action, app_id: appId, session_id: sessionId } = body;
-    const targeted = action === 'disconnect';
+    const { action, app_id: appId, session_id: sessionId, name } = body;
+    const targeted = action === 'disconnect' || action === 'rename_session';
     const appAction = action === 'pause_app' || action === 'allow_app';
     if (
       (!targeted && !appAction && action !== 'pause_all' && action !== 'allow_all') ||
@@ -335,18 +344,33 @@ export class RuntimeRelay {
             'action',
             ...(targeted || appAction ? ['app_id'] : []),
             ...(targeted ? ['session_id'] : []),
+            ...(action === 'rename_session' ? ['name'] : []),
           ].includes(key),
       ) ||
       ((targeted || appAction) && (typeof appId !== 'string' || !APP_ID_RE.test(appId))) ||
-      (targeted && (typeof sessionId !== 'string' || !RUNTIME_SESSION_RE.test(sessionId)))
+      (targeted && (typeof sessionId !== 'string' || !RUNTIME_SESSION_RE.test(sessionId))) ||
+      (action === 'rename_session' &&
+        (typeof name !== 'string' ||
+          !name.trim() ||
+          name.length > 64 ||
+          [...name].some(
+            (character) =>
+              character.charCodeAt(0) < 32 ||
+              (character.charCodeAt(0) >= 127 && character.charCodeAt(0) <= 159),
+          )))
     )
       return failure('invalid_control');
     const peers = this.peers();
     if (targeted) {
       const selected = peers.find(({ peer }) => peer.appId === appId && peer.id === sessionId);
       if (!selected) return failure('session_unavailable_refresh_online_apps', 404);
-      // The known sticky reason also works with SDKs predating Console controls.
-      this.close(selected.socket, 'session_revoked');
+      if (action === 'rename_session') {
+        selected.peer.name = (name as string).trim();
+        this.save(selected.socket, selected.peer);
+      } else {
+        // The known sticky reason also works with SDKs predating Console controls.
+        this.close(selected.socket, 'session_revoked');
+      }
       return this.controlSnapshot(policy);
     }
     const now = Date.now();
@@ -391,6 +415,7 @@ export class RuntimeRelay {
       appId,
       sessionId,
       label,
+      client,
       tools,
       expiresAt,
       issuedAt,
@@ -416,6 +441,7 @@ export class RuntimeRelay {
       !RUNTIME_SESSION_RE.test(sessionId) ||
       typeof label !== 'string' ||
       label.length > 64 ||
+      (client !== undefined && !validateRuntimeClient(client)) ||
       !validateRuntimeTools(tools) ||
       typeof expiresAt !== 'number' ||
       expiresAt <= Date.now() ||
@@ -511,6 +537,7 @@ export class RuntimeRelay {
       appId,
       id: sessionId,
       label,
+      ...(client ? { client: client as RuntimeClient } : {}),
       tools,
       expiresAt: leaseUntil,
       issuedAt,

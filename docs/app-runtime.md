@@ -36,10 +36,24 @@ mutation. Do not automatically retry it.
 
 Open [Console → Online apps](https://freeappstore.online/app/online-apps) to see
 this account's currently available AI-enabled app sessions. The list shows app and
-device/tab labels, availability mode, expiry and exposed tool names, never food
+device/tab labels, reported browser/OS/device class, availability mode, expiry and exposed tool names, never food
 logs, sheets, photos or other app content. Refresh checks routing metadata without
 keeping sessions alive or spending a device's tool-call allowance. An app session
 being online does not grant an assistant OAuth permission to read or change it.
+
+Browser/device hints come from the app browser that requested the activation,
+not the browser viewing the Console. Only bounded family/class labels are kept;
+raw User-Agent strings, IP addresses, hardware models and fingerprints are not
+retained for this view. Some browsers hide or mimic these details (an iPad in
+desktop mode can look like a Mac). Sessions created before this metadata was added
+show details unavailable until they next reconnect; they are not forced offline.
+
+Use **Rename** to distinguish otherwise similar devices, for example
+“Kitchen laptop” and “Work phone”. The friendly name is scoped to that exact active
+session and survives relay hibernation, but a new connection starts with the app's
+normal label. The short connection ID remains visible to distinguish tabs or
+sessions that have identical browser/OS hints. This is not a persistent device
+registration or a guarantee of physical device identity.
 
 - **Disconnect** stops one exact session. Automatic recovery stays stopped for that
   running instance; reopening an app with remembered consent can connect again.

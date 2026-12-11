@@ -522,6 +522,54 @@ describe('hibernating hosted runtime relay', () => {
     expect(socket.attachment).toEqual(before);
     expect(r.storage.put).toHaveBeenCalledTimes(writes);
   });
+  it('retains optional normalized browser details through hibernation and renames only an exact live session', async () => {
+    const r = setup();
+    const client = { browser: 'Chrome', os: 'macOS', deviceType: 'computer' };
+    const a = (await r.connect('pantry', { client })).socket;
+    const b = (
+      await r.connect('pantry', {
+        client: { browser: 'Firefox', os: 'Windows', deviceType: 'computer' },
+      })
+    ).socket;
+    const legacy = (await r.connect('other')).socket;
+    const before = structuredClone(a.attachment);
+    const rename = (app_id: string, session_id: string, name: unknown) =>
+      r.request('control', { action: 'rename_session', app_id, session_id, name });
+    expect((await rename('other', a.attachment.id, 'Kitchen laptop')).status).toBe(404);
+    for (const name of ['', '   ', 'x'.repeat(65), 'bad\nname', 'bad\u0080name', 123])
+      expect((await rename('pantry', a.attachment.id, name)).status).toBe(400);
+    expect(
+      (
+        await r.request('control', {
+          action: 'rename_session',
+          app_id: 'pantry',
+          session_id: a.attachment.id,
+          name: 'Laptop',
+          uid: 'other',
+        })
+      ).status,
+    ).toBe(400);
+    const result = (await (
+      await rename('pantry', a.attachment.id, ' Kitchen laptop ')
+    ).json()) as any;
+    expect(
+      result.sessions.find((session: any) => session.session_id === a.attachment.id),
+    ).toMatchObject({ name: 'Kitchen laptop', client });
+    expect(b.attachment.name).toBeUndefined();
+    expect(a.attachment).toEqual({ ...before, name: 'Kitchen laptop' });
+    r.rehydrate();
+    const list = (await (await r.request('apps')).json()) as any;
+    expect(
+      list.sessions.find((session: any) => session.session_id === a.attachment.id),
+    ).toMatchObject({ name: 'Kitchen laptop', client });
+    expect(
+      list.sessions.find((session: any) => session.session_id === legacy.attachment.id),
+    ).not.toHaveProperty('client');
+    expect(a.readyState).toBe(1);
+    expect(
+      (await r.connect('invalid', { client: { ...client, rawUA: 'never-store' } })).response.status,
+    ).toBe(400);
+  });
   it('disconnects only the exact session, cancelling pending work with an unknown outcome', async () => {
     const r = setup();
     const a = (await r.connect()).socket;

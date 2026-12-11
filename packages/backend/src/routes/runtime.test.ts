@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUNTIME_AVAILABILITY_LIMITS, RUNTIME_LIMITS } from '../../../sdk/src/runtime-protocol.js';
 import { app } from '../index.js';
-import { signSession, verifyPayload } from '../lib/session.js';
+import { signPayload, signSession, verifyPayload } from '../lib/session.js';
 
 const KEY = 'runtime-test-key'.repeat(6);
 const tools = [
@@ -191,6 +191,65 @@ describe('hosted app runtime routes', () => {
         )
       ).status,
     ).toBe(401);
+  });
+  it('signs only normalized app-browser details and never substitutes the connecting Console browser', async () => {
+    const s = setup();
+    const ua =
+      'Mozilla/5.0 (Linux; Android 14; PrivateModel-XYZ) AppleWebKit/537.36 Chrome/142.0 Mobile Safari/537.36 EdgA/142.0';
+    const issued = await app.request(
+      '/v1/apps/pantry/runtime/ticket',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: await bearer(),
+          'Content-Type': 'application/json',
+          'User-Agent': ua,
+        },
+        body: JSON.stringify({ tools, label: 'Phone' }),
+      },
+      s.env as never,
+    );
+    const { ticket } = (await issued.json()) as { ticket: string };
+    const data = await verifyPayload<any>(ticket, KEY);
+    expect(data.client).toEqual({ browser: 'Edge', os: 'Android', deviceType: 'phone' });
+    expect(JSON.stringify(data)).not.toContain('PrivateModel-XYZ');
+    const join = await app.request(
+      `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(ticket)}`,
+      { headers: { Upgrade: 'websocket', 'User-Agent': 'Console-Safari-Mac' } },
+      s.env as never,
+    );
+    expect(join.status).toBe(200);
+    expect(JSON.parse(s.requests[0]!.headers.get('X-Runtime-Metadata')!).client).toEqual(
+      data.client,
+    );
+    expect(s.requests[0]!.headers.get('User-Agent')).toBeNull();
+    expect(
+      (await issue(s, 'pantry', 'pantry', { tools, client: { browser: 'fake' } })).status,
+    ).toBe(400);
+    const invalid = await signPayload({ ...data, client: { ...data.client, userAgent: ua } }, KEY);
+    expect(
+      (
+        await app.request(
+          `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(invalid)}`,
+          { headers: { Upgrade: 'websocket' } },
+          s.env as never,
+        )
+      ).status,
+    ).toBe(401);
+    delete data.client;
+    const legacy = await signPayload(data, KEY);
+    expect(
+      (
+        await app.request(
+          `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(legacy)}`,
+          { headers: { Upgrade: 'websocket' } },
+          s.env as never,
+        )
+      ).status,
+    ).toBe(200);
+    expect(JSON.parse(s.requests[1]!.headers.get('X-Runtime-Metadata')!)).not.toHaveProperty(
+      'client',
+    );
   });
   it('uses console account authority for discovery/calls without app ownership', async () => {
     const s = setup();
