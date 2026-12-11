@@ -13,6 +13,8 @@ import type { StudioSettings } from "../components/studio/types";
 import { useAuth } from "../hooks/useAuth";
 import { useAgent, type AIConfig } from "../hooks/useAgent";
 import { useSpeech } from "../hooks/useSpeech";
+import { registerConsoleReloadGuard } from "../../console-update";
+import { saveBuilderDraft, useBuilderDraftInput } from "../../useBuilderDraftInput";
 import { PROVIDERS, MODEL_OPTIONS, fetchVaultStatus, getKey, getDefaultProvider, toVaultProvider, fromVaultProvider, type VaultKeyStatus } from "../lib/ai-keys";
 
 export function Create() {
@@ -43,9 +45,10 @@ export function Create() {
   const [temperature, setTemperature] = useState(0.7);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [vaultKeys, setVaultKeys] = useState<VaultKeyStatus[]>([]);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValue, setInputValue] = useBuilderDraftInput(user?.id ?? null, agent.currentProjectId);
   const [visibleCount, setVisibleCount] = useState(10);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
+  const [workspaceActive, setWorkspaceActive] = useState(false);
   const wasStreamingRef = useRef(false);
 
   // Sync the URL's app id into the selected project.
@@ -88,6 +91,12 @@ export function Create() {
     fetchVaultStatus().then(setVaultKeys);
   }, [user?.id]);
   useEffect(() => { speech.cancel(); }, [agent.currentProjectId]);
+  useEffect(() => { setWorkspaceActive(false); }, [agent.currentProjectId]);
+  useEffect(() => registerConsoleReloadGuard(() => {
+    if (agent.isStreaming || workspaceActive) return "Wait for the current build to finish before updating.";
+    if (agent.queuedMessages.length) return "Wait for queued requests to finish before updating.";
+    return null;
+  }, () => saveBuilderDraft(user?.id ?? null, agent.currentProjectId, inputValue)), [user?.id, agent.currentProjectId, agent.isStreaming, workspaceActive, agent.queuedMessages.length, inputValue]);
 
   const vaultMap = new Map(vaultKeys.map((k) => [k.provider, k]));
   const providerCfg = PROVIDERS.find((p) => p.type === provider);
@@ -360,7 +369,7 @@ export function Create() {
             ) : (
               <span className="text-xs text-muted flex-1">Draft workspace</span>
             )}
-            <button type="button" disabled={agent.isStreaming || !keyReady} onClick={() => {
+            <button type="button" disabled={agent.isStreaming || workspaceActive || !keyReady} onClick={() => {
               setMobileTab("chat");
               void agent.sendMessage("Publish the current draft without rewriting its features. Use the normal deploy or push_update action, run the required Actions checks, and report the deployment outcome honestly. A provisioned repository alone is not a live app.", { provider, model, apiKey: getKey(provider), temperature, maxTokens: 16384 } as AIConfig);
             }} className="text-xs px-3 py-1 rounded-control-sm font-semibold shrink-0 bg-accent text-white border-0 cursor-pointer disabled:opacity-50">Publish draft</button>
@@ -379,6 +388,7 @@ export function Create() {
             isStreaming={agent.isStreaming}
             updateSignal={agent.messages.length}
             liveUrl={previewUrl}
+            onActivityChange={setWorkspaceActive}
             onRepair={() => {
               setMobileTab("chat");
               void agent.sendMessage("Fix the current browser preview errors and update the draft. Keep it as a draft; do not deploy.", { provider, model, apiKey: getKey(provider), temperature, maxTokens: 16384 } as AIConfig);

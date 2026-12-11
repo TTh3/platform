@@ -50,3 +50,44 @@ export function previewCss(css) {
   if (unsupported.length) throw new Error(`CSS imports need the production build: ${unsupported.join(', ')}.`);
   return css.replace(/@import\s+["']tailwindcss["'];?/g, '').replace(/@source\s+[^;]+;/g, '');
 }
+
+/** Resolve CSS before execution so browser URLs never point at the runtime host. */
+export function resolveStylesheet(files, path, assetUrl, stack = []) {
+  if (stack.includes(path)) return ''; // Browsers ignore circular CSS imports.
+  let css = files[path];
+  if (typeof css !== 'string') throw new Error(`Missing stylesheet: ${path}`);
+  css = css.replace(/\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?([^;]*);/g, (statement, request, conditions) => {
+    if (!request || request === 'tailwindcss' || /^https:\/\//.test(request)) return statement;
+    if (!request.startsWith('.') && !request.startsWith('/')) throw new Error(`CSS import ${request} in ${path} needs the production build.`);
+    if (conditions.trim()) throw new Error(`Conditional CSS import ${request} in ${path} needs the production build.`);
+    let imported;
+    try { imported = resolveLocal(files, path, request); }
+    catch (error) {
+      const root = path.startsWith('web/') ? 'web/' : '';
+      imported = request.startsWith('/') ? publicAsset(files, root, request, 'https://preview.invalid/')?.path : null;
+      if (!imported) throw error;
+    }
+    return resolveStylesheet(files, imported, assetUrl, [...stack, path]);
+  });
+  css = previewCss(css);
+  return css.replace(/\/\*[\s\S]*?\*\/|url\(\s*(?:["']([^"']*)["']|([^\s)]*))\s*\)/g, (expression, quoted, bare) => {
+    const request = quoted ?? bare;
+    if (!request || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(request)) return expression;
+    const [file] = request.split(/[?#]/);
+    const root = path.startsWith('web/') ? 'web/' : '';
+    const asset = file.startsWith('/') ? normalizePath(`${root}public/${file}`) : normalizePath(`${path.slice(0, path.lastIndexOf('/') + 1)}${file}`);
+    if (!Object.hasOwn(files, asset)) throw new Error(`Cannot find asset ${request} referenced by ${path}.`);
+    const hash = request.includes('#') ? request.slice(request.indexOf('#')) : '';
+    return `url("${assetUrl(asset)}${hash}")`;
+  });
+}
+
+/** Match only actual public files, leaving application navigation URLs intact. */
+export function publicAsset(files, root, value, base) {
+  const url = new URL(value, base);
+  if (url.origin !== new URL(base).origin) return null;
+  let pathname;
+  try { pathname = decodeURIComponent(url.pathname); } catch { return null; }
+  const path = normalizePath(`${root}public/${pathname}`);
+  return path.startsWith(`${root}public/`) && Object.hasOwn(files, path) ? { path, hash: url.hash } : null;
+}

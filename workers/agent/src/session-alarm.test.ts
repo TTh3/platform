@@ -459,7 +459,7 @@ describe("alarm()", () => {
 
     const msgs = (store.get("session") as any).messages as Message[];
     expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "tool_result", "user", "assistant"]);
-    expect(msgs[2]!.toolResults).toEqual([{ id: "d1", content: "Deployed timer" }]);
+    expect(msgs[2]!.toolResults).toEqual([{ id: "d1", content: "Deployed timer", isError: false }]);
     expect(msgs[3]!.content).toMatch(/Summarize the result/);
     expect((store.get("session") as any).appId).toBe("timer");
     const types = latestTurnLog(store).events.map((e: any) => e.type);
@@ -529,6 +529,52 @@ describe("alarm()", () => {
     expect(events.map((e) => e.id)).toEqual(["1", "2"]);
     expect(events.map((e) => e.data.type)).toEqual(["text", "done"]);
     expect(events[0]!.data.data).toBe("complete");
+  });
+
+  it("keeps tool arguments and results out of live events, legacy replay, history and D1", async () => {
+    const { state, store } = fakeState();
+    const { env, d1Writes } = fakeEnv();
+    const session = new AgentSession(state, env);
+    const res = await session.fetch(chatRequest());
+    await res.body?.cancel();
+    const call = {
+      id: "w1",
+      name: "write_file",
+      input: { path: "web/src/App.tsx", content: "private-body-marker", credential: "secret-argument-marker" },
+    };
+    scriptSteps(
+      async (_files, emit) => {
+        await emit({ type: "tool_progress", data: JSON.stringify({ ...call, phase: "preparing" }) });
+        // Progress is durable before the model has finished generating the write.
+        expect(latestTurnLog(store).events[0].data).toContain("web/src/App.tsx");
+        expect(JSON.stringify(latestTurnLog(store))).not.toContain("private-body-marker");
+        await emit({ type: "tool_call", data: JSON.stringify(call) });
+        await emit({
+          type: "tool_result",
+          data: JSON.stringify({ id: "w1", tool: "write_file", isError: false, phase: "completed", result: "private-result-marker" }),
+        });
+        return {
+          kind: "continue",
+          appended: [
+            assistant("", [call]),
+            { role: "tool_result", content: "", toolResults: [{ id: "w1", content: "private-result-marker", isError: false }] },
+          ],
+        };
+      },
+      { kind: "final", appended: [assistant("Updated")] },
+    );
+    await drain(session, store);
+    expect(JSON.stringify(latestTurnLog(store))).not.toMatch(/private-body-marker|secret-argument-marker|private-result-marker/);
+    expect(JSON.stringify(d1Writes)).not.toMatch(/private-body-marker|secret-argument-marker|private-result-marker/);
+    const history = await session.fetch(new Request("https://agent/history", { headers: { Authorization: "Bearer tok" } }));
+    expect(await history.text()).not.toMatch(/private-body-marker|secret-argument-marker|private-result-marker/);
+    // An older stored event may predate projection. Reconnecting must still sanitize it.
+    const log = latestTurnLog(store);
+    log.events[0] = { ...log.events[0], type: "tool_call", data: JSON.stringify(call) };
+    const live = await session.fetch(new Request("https://agent/live", { headers: { Authorization: "Bearer tok" } }));
+    const replay = await live.text();
+    expect(replay).toContain("web/src/App.tsx");
+    expect(replay).not.toMatch(/private-body-marker|secret-argument-marker|private-result-marker/);
   });
 
   it("relays persisted events to a connected client, scrubbing the API key", async () => {

@@ -1,6 +1,8 @@
 /** Durable Object: one instance per agent session.
  *  Stores conversation history, virtual filesystem, token usage, deploy status. */
 
+import { activityPayload, readActivity } from "../../../packages/cli/src/lib/agent-activity";
+import { failedToolResult, publicEvent, publicHistory, toolResultEvent } from "./activity";
 import {
   addUsage,
   appendStallNudge,
@@ -22,11 +24,10 @@ import { corsHeaders, json } from "./cors";
 import type { DeployEnv, DeployStatus } from "./deploy";
 import type { Env } from "./index";
 import { editAccess, executeInfraTool, readAppOwner } from "./infra-exec";
-import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall } from "./providers/types";
+import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall, type ToolResult } from "./providers/types";
 import { type PushSubscription, sendWebPush } from "./push";
 import { fetchRepoFiles } from "./repo-import";
 import { APP_ARCHETYPES, type AppArchetype, type AppPreset, applyCapabilitiesToTemplate, getTemplateFiles } from "./template";
-
 import { type PreviewDiagnostics, parsePreviewDiagnostics, previewFiles, workspaceRevision } from "./workspace";
 
 interface ErrorEntry {
@@ -160,7 +161,7 @@ export interface PendingTurn {
   /** Set once the #37 read-only-stall nudge has been sent in this LLM phase. */
   nudged?: boolean;
   infraQueue: ToolCall[];
-  infraResults: { id: string; content: string }[];
+  infraResults: ToolResult[];
   /** Follow-up rounds already started in this turn. */
   followups?: number;
   /** True once the main phase's messages are committed. */
@@ -710,7 +711,8 @@ export class AgentSession implements DurableObject {
         if (log?.turnId === turnId) {
           for (const e of log.events) {
             if (e.seq <= seen) continue;
-            await writer.write(encoder.encode(`id: ${e.seq}\ndata: ${JSON.stringify({ type: e.type, data: e.data })}\n\n`));
+            const safe = publicEvent({ type: e.type, data: e.data }, turnId);
+            if (safe) await writer.write(encoder.encode(`id: ${e.seq}\ndata: ${JSON.stringify(safe)}\n\n`));
             seen = e.seq;
           }
         }
@@ -730,12 +732,17 @@ export class AgentSession implements DurableObject {
     const scrub = scrubber(pending.aiConfig);
     return async (event) => {
       this.lastProgressAt = Date.now();
-      const safe = event.type === "error" || event.type === "text" ? { ...event, data: scrub(event.data) } : event;
+      const projected = publicEvent(event, pending.turnId);
+      if (!projected) return;
+      const safe = { ...projected, data: scrub(projected.data) };
       if (!this.eventBuffer || this.eventBuffer.turnId !== pending.turnId) {
         this.eventBuffer = { turnId: pending.turnId, events: [], lastFlush: Date.now() };
       }
       this.eventBuffer.events.push(safe);
-      if (this.eventBuffer.events.length >= 20 || Date.now() - this.eventBuffer.lastFlush >= 250) await this.flushEvents();
+      // A large write may stream arguments for many seconds without another
+      // display event. Persist its filename now, before that generation ends.
+      if (event.type === "tool_progress" || this.eventBuffer.events.length >= 20 || Date.now() - this.eventBuffer.lastFlush >= 250)
+        await this.flushEvents();
     };
   }
 
@@ -876,8 +883,11 @@ export class AgentSession implements DurableObject {
     }
 
     pending.retries = 0;
-    pending.prepared.messages.push(...step.appended);
-    pending.newMessages.push(...step.appended);
+    const appended = step.appended.map((message) =>
+      message.toolCalls?.length || message.role === "tool_result" ? { ...message, turnId: pending.turnId } : message,
+    );
+    pending.prepared.messages.push(...appended);
+    pending.newMessages.push(...appended);
     session.files = Object.fromEntries(files);
     delete session.previewDiagnostics;
     if (step.kind === "final") {
@@ -948,6 +958,8 @@ export class AgentSession implements DurableObject {
     const tc = pending.infraQueue[pending.infraResults.length];
     const deployEnv = this.deployEnv();
     if (tc && deployEnv) {
+      const running = readActivity(tc, "running");
+      if (running) await emit({ type: "tool_progress", data: JSON.stringify(activityPayload(running)) });
       const files = new Map(Object.entries(session.files));
       const baselineFiles = new Map(Object.entries(session.baselineFiles));
       let toolResult: string;
@@ -991,15 +1003,16 @@ export class AgentSession implements DurableObject {
       session.files = Object.fromEntries(files);
       delete session.previewDiagnostics;
       session.baselineFiles = Object.fromEntries(baselineFiles);
-      await emit({ type: "tool_result", data: JSON.stringify({ id: tc.id, tool: tc.name }) });
-      pending.infraResults.push({ id: tc.id, content: toolResult.slice(0, 3000) });
+      const result = { id: tc.id, content: toolResult.slice(0, 3000), isError: failedToolResult(tc.name, { content: toolResult }) };
+      await emit({ type: "tool_result", data: JSON.stringify(toolResultEvent(tc, result)) });
+      pending.infraResults.push(result);
       if (pending.infraResults.length < pending.infraQueue.length) return 0;
     }
 
     // All infra tools done: one tool_result message matching the assistant's calls.
-    session.messages.push({ role: "tool_result", content: "", toolResults: pending.infraResults });
+    session.messages.push({ role: "tool_result", content: "", toolResults: pending.infraResults, turnId: pending.turnId });
     capMessages(session);
-    const hasError = pending.infraResults.some((r) => /error|fail|threw/i.test(r.content));
+    const hasError = pending.infraResults.some((r) => r.isError === true);
     const followups = pending.followups ?? 0;
     if (followups >= MAX_FOLLOWUPS) {
       if (hasError) {
@@ -1028,7 +1041,7 @@ export class AgentSession implements DurableObject {
     pending.infraResults = [];
     pending.messagesCursor = session.messages.length;
     pending.prepared = prepareTurn(pending.aiConfig, session.messages, followUpPrompt, this.config, this.sessionContext(session));
-    pending.newMessages = [{ role: "user", content: followUpPrompt }];
+    pending.newMessages = [{ role: "user", content: followUpPrompt, internal: true }];
     return 0;
   }
 
@@ -1198,7 +1211,7 @@ export class AgentSession implements DurableObject {
         `UPDATE agent_sessions SET messages = ?, deploy_log = ?, errors = ?, deploy_state = ?, updated_at = ? WHERE session_id = ?`,
       )
         .bind(
-          JSON.stringify(this.session.messages),
+          JSON.stringify(publicHistory(this.session.messages)),
           JSON.stringify(this.session.deployLog),
           JSON.stringify(this.session.errors),
           this.session.deployStatus ? JSON.stringify(this.session.deployStatus) : null,
@@ -1256,20 +1269,7 @@ export class AgentSession implements DurableObject {
   /** GET /history — return all conversation messages for restoring UI */
   private async handleHistory(request: Request): Promise<Response> {
     const session = await this.load();
-    const history = session.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      toolCalls: m.toolCalls?.map((tc) => ({
-        id: tc.id,
-        name: tc.name,
-        input: { path: tc.input.path, id: tc.input.id },
-      })),
-      toolResults: m.toolResults?.map((tr) => ({
-        id: tr.id,
-        content: tr.content.slice(0, 500),
-        isError: tr.isError ?? false,
-      })),
-    }));
+    const history = publicHistory(session.messages);
     return json(
       {
         messages: history,

@@ -25,6 +25,7 @@ on:
       - 'packages/cli/src/lib/starter-presets.ts'
       - 'packages/cli/src/lib/starter-dependencies.ts'
       - 'packages/cli/src/lib/starter-foundation.ts'
+      - 'packages/cli/src/lib/agent-activity.ts'
       - '.github/workflows/deploy-agent.yml'
   workflow_dispatch:
 

@@ -1,5 +1,7 @@
 /** Agent loop: send messages to AI, handle tool calls, repeat until done. */
 
+import { activityPayload, readActivity } from "../../../packages/cli/src/lib/agent-activity";
+import { failedToolResult, publicEvent, toolResultEvent } from "./activity";
 import type { StoreConfig } from "./config";
 import { type GatewayEnv, resolveGateway } from "./providers/ai-gateway";
 import { AnthropicAdapter } from "./providers/anthropic";
@@ -229,7 +231,10 @@ export async function runAgentStep(
       if (event.type === "error" && (event.data.includes("429") || event.data.includes("Rate limited"))) {
         return { kind: "rate_limited" };
       }
-      await emit(event);
+      // Providers retain complete arguments for execution. Public activity is
+      // projected separately so a write body never enters SSE replay storage.
+      const safe = publicEvent(event);
+      if (safe) await emit(safe);
       if (event.type === "text") {
         assistantText += event.data;
       } else if (event.type === "tool_call") {
@@ -258,15 +263,7 @@ export async function runAgentStep(
   // Execute file tools
   const results: ToolResult[] = [];
   for (const tc of fileToolCalls) {
-    const toolOutput = await executeTool(tc, files, storeConfig, freshTemplate);
-    // Truncate large results in conversation history (e.g. read_file returning full file)
-    // Capability plans are bounded by the bundled registry. Keep the complete
-    // plan so prerequisites and configuration instructions cannot be cut off.
-    const truncated = tc.name === "install_capabilities" ? toolOutput : { ...toolOutput, content: toolOutput.content.slice(0, 1500) };
-    results.push(truncated);
-    // No `result` on the wire: tool output (file bodies, search hits) must
-    // never reach the creator chat (#36). The client only needs `tool`.
-    await emit({ type: "tool_result", data: JSON.stringify({ id: tc.id, tool: tc.name }) });
+    results.push(await runFileTool(tc, files, storeConfig, freshTemplate, emit));
   }
 
   if (infraToolCalls.length > 0) {
@@ -279,6 +276,27 @@ export async function runAgentStep(
 
   // All tools were file tools — add results and continue the loop
   return { kind: "continue", appended: [assistantMsg, { role: "tool_result", content: "", toolResults: results }] };
+}
+
+async function runFileTool(
+  tc: ToolCall,
+  files: Map<string, string>,
+  config: StoreConfig,
+  freshTemplate: boolean,
+  emit: Emit,
+): Promise<ToolResult> {
+  const running = readActivity(tc, "running");
+  if (running) await emit({ type: "tool_progress", data: JSON.stringify(activityPayload(running)) });
+  let output: ToolResult;
+  try {
+    output = await executeTool(tc, files, config, freshTemplate);
+    output = { ...output, isError: failedToolResult(tc.name, output) };
+  } catch {
+    output = { id: tc.id, content: "The tool could not complete. Inspect the current files before retrying.", isError: true };
+  }
+  await emit({ type: "tool_result", data: JSON.stringify(toolResultEvent(tc, output)) });
+  // Capability plans are bounded; other model-facing results may contain large file bodies.
+  return tc.name === "install_capabilities" ? output : { ...output, content: output.content.slice(0, 1500) };
 }
 
 /**

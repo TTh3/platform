@@ -42,7 +42,7 @@ export interface TokenUsage {
 }
 
 export interface StreamEvent {
-  type: "text" | "tool_call" | "tool_result" | "done" | "error" | "usage";
+  type: "text" | "tool_progress" | "tool_call" | "tool_result" | "done" | "error" | "usage";
   /** For text: the delta. For tool_call: JSON of ToolCall. For usage: JSON of TokenUsage. */
   data: string;
 }
@@ -56,6 +56,8 @@ export interface ProviderAdapter {
 export interface Message {
   role: "user" | "assistant" | "tool_result";
   content: string;
+  /** Scope public activity ids across separate turns; ignored by provider serializers. */
+  turnId?: string;
   /** Only for tool_result messages */
   toolResults?: ToolResult[];
   /** Only for assistant messages that include tool calls */

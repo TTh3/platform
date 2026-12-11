@@ -230,7 +230,9 @@ describe("deploy turn on a real Durable Object (#38)", () => {
       const types = events.map((e) => e.type);
       const phases = events.filter((e) => e.type === "deploy_status").map((e) => (JSON.parse(e.data) as { phase: string }).phase);
       expect(phases).toEqual(["pushing", "building", "live"]);
-      expect(events).toContainEqual(expect.objectContaining({ type: "tool_result", data: JSON.stringify({ id: "tu_p", tool: "push_update" }) }));
+      expect(events.filter((event) => event.type === "tool_result").map((event) => JSON.parse(event.data))).toContainEqual(
+        expect.objectContaining({ id: "tu_p", tool: "push_update", isError: false, phase: "completed", input: { id: "dict" } }),
+      );
       expect(types.at(-1)).toBe("done");
       expect(types).not.toContain("error");
       expect((await history(id)).messages.at(-1)).toMatchObject({ role: "assistant", content: "Updated and live." });

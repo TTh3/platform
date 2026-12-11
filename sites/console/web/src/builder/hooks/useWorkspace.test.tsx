@@ -63,3 +63,45 @@ it('keeps preview updates running after reopening an active server build', async
   act(() => vi.advanceTimersByTime(4000)); await flush();
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('retains known server activity across a refresh failure and retries until the build finishes', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ ...snapshot('a'), active: true }))
+    .mockRejectedValueOnce(new Error('Temporary disconnect'))
+    .mockResolvedValue(json({ ...snapshot('b'), active: false }));
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root.render(<Probe project="A" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  expect(result.active).toBe(true);
+  act(() => result.refresh());
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  expect(result.error).toBe('Temporary disconnect');
+  act(() => vi.advanceTimersByTime(2001)); await flush();
+  expect(result.snapshot?.revision).toBe('b'.repeat(64));
+  expect(result.active).toBe(false);
+  expect(result.error).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it('stops background polling when the account is no longer authorized', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...snapshot('a'), active: true }))
+    .mockResolvedValue(new Response('Unauthorized', { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root.render(<Probe project="A" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  act(() => vi.advanceTimersByTime(2001)); await flush();
+  expect(result.error).toContain('Sign in again');
+  act(() => vi.advanceTimersByTime(10000)); await flush();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('does not rewrite unchanged source into IndexedDB on every active-build poll', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...snapshot('a'), active: true }))
+    .mockResolvedValue(json({ ...snapshot('a'), active: false }));
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root.render(<Probe project="A" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  act(() => vi.advanceTimersByTime(2001)); await flush();
+  expect(result.active).toBe(false);
+  expect(vi.mocked(saveDraft)).toHaveBeenCalledTimes(1);
+});

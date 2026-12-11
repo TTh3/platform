@@ -1,7 +1,8 @@
 import type { GatewayConfig } from "./ai-gateway";
 import { BaseAdapter } from "./base";
 import { readSSELines } from "./sse";
-import type { Message, StreamEvent, ToolCall, ToolDef } from "./types";
+import { ToolCallBuffer } from "./tool-progress";
+import type { Message, StreamEvent, ToolDef } from "./types";
 
 export class OpenAIAdapter extends BaseAdapter {
   /** Provider base URL WITHOUT the `/chat/completions` suffix (appended below).
@@ -91,7 +92,7 @@ function toOpenAIMessages(messages: Message[]): unknown[] {
 }
 
 async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent> {
-  const toolAccum: Map<number, { id: string; name: string; argsBuf: string }> = new Map();
+  const toolAccum = new Map<number, ToolCallBuffer>();
 
   for await (const raw of readSSELines(body)) {
     let chunk: any;
@@ -115,25 +116,15 @@ async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent
     if (delta.tool_calls) {
       for (const tc of delta.tool_calls) {
         const idx = tc.index;
-        if (tc.id) toolAccum.set(idx, { id: tc.id, name: tc.function?.name || "", argsBuf: "" });
+        if (tc.id) toolAccum.set(idx, new ToolCallBuffer(tc.id, tc.function?.name || ""));
         const acc = toolAccum.get(idx);
-        if (acc && tc.function?.arguments) {
-          acc.argsBuf += tc.function.arguments;
-          if (tc.function.name) acc.name = tc.function.name;
-        }
+        yield* acc?.update(tc.function?.name, tc.function?.arguments) ?? [];
       }
     }
 
     if (chunk.choices?.[0]?.finish_reason && toolAccum.size > 0) {
       for (const [, acc] of toolAccum) {
-        let input: Record<string, unknown> = {};
-        try {
-          input = JSON.parse(acc.argsBuf);
-        } catch {
-          /* partial args */
-        }
-        const call: ToolCall = { id: acc.id, name: acc.name, input };
-        yield { type: "tool_call", data: JSON.stringify(call) };
+        yield { type: "tool_call", data: JSON.stringify(acc.finish()) };
       }
       toolAccum.clear();
     }

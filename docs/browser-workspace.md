@@ -51,3 +51,24 @@ reload persistence, isolated storage, missing-import diagnostics and repair.
 Worker tests also cover owner authorization, stale diagnostic rejection and
 serving the runtime from R2. Chromium is verified; other browser engines and
 physical devices are not claimed by this gate.
+
+The preview finishes one compilation at a time. While it compiles, newer saved
+revisions replace a single pending snapshot. The last working iframe stays
+visible and interactive until the replacement runs. Missing imports and early
+runtime errors retain that working preview and show diagnostics. Public asset
+URLs, CSS imports and HTML-linked styles resolve from the draft workspace.
+
+Tool progress includes safe file paths and explicit outcomes, for example
+`Preparing web/src/App.tsx…`, `Writing web/src/App.tsx…`, then
+`Wrote web/src/App.tsx` or `Could not write web/src/App.tsx`. Streaming and
+restored history use the same labels. Source bodies and raw tool results are
+excluded from these progress events. A deploy tool returning means its request
+was submitted; only deployment status confirms the app is live (#977).
+
+Open consoles check for shell updates on focus, reconnect and once per minute.
+An update notice offers an explicit reload, guarded while a build or queued
+request is active. Unsent builder input is saved synchronously in sessionStorage
+per account/project and restored after reload. Failed draft storage blocks the
+update until the user can preserve their text. Worker activation never forces
+an open tab to navigate. Tabs predating this update need one manual refresh to
+load the new shell and update notice (#978).

@@ -23,8 +23,16 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Keep a long-running build or unsent prompt intact. The shell registers
+      // explicitly and offers updates; worker activation never forces a reload.
+      registerType: 'prompt',
+      injectRegister: false,
       workbox: {
+        // Activate new caches without navigating clients. Legacy shells had no
+        // update UI: leaving a worker waiting would keep normal reloads trapped
+        // on their old cached HTML. The notice alone controls page reloads.
+        skipWaiting: true,
+        clientsClaim: true,
         // Brand URLs carry a kit version; use their current precached bytes offline.
         ignoreURLParametersMatching: [/^v$/, /^utm_/, /^fbclid$/],
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,wasm,json}'],

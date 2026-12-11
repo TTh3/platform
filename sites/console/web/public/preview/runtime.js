@@ -1,4 +1,4 @@
-import { packageName, previewCss, readProject, resolveLocal } from './files.js';
+import { packageName, publicAsset, readProject, resolveLocal, resolveStylesheet } from './files.js';
 
 // MIT-licensed browser compilers; no licensed Node emulation or server build.
 const ESBUILD = 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.25.12';
@@ -8,10 +8,11 @@ let connected = false;
 let port;
 let revision;
 let running = false;
+let failed = false;
 const urls = [];
 const send = (type, extra = {}) => port?.postMessage({ type, revision, ...extra });
 const describe = (error) => String(error?.message || error || 'Unknown preview error').slice(0, 2000);
-const fail = (error) => send('error', { error: describe(error) });
+const fail = (error) => { failed = true; send('error', { error: describe(error) }); };
 window.addEventListener('error', (event) => fail(event.error || event.message));
 window.addEventListener('unhandledrejection', (event) => fail(event.reason));
 window.addEventListener('pagehide', () => { for (const url of urls) URL.revokeObjectURL(url); port?.close(); });
@@ -61,7 +62,17 @@ async function start(files) {
   const esbuild = await import(`${ESBUILD}/esm/browser.min.js`);
   await esbuild.initialize({ wasmURL: `${ESBUILD}/esbuild.wasm` });
   send('status', { message: 'Compiling preview…' });
-  const styles = [];
+  let hasStyles = false;
+  const assetUrls = new Map();
+  function assetUrl(path) {
+    if (!assetUrls.has(path)) {
+      const mime = { svg: 'image/svg+xml', txt: 'text/plain', json: 'application/json' }[path.split('.').pop()];
+      if (!mime) throw new Error(`Asset ${path} needs the production asset pipeline. Browser previews support text and SVG assets.`);
+      const url = URL.createObjectURL(new Blob([files[path]], { type: mime }));
+      urls.push(url); assetUrls.set(path, url);
+    }
+    return assetUrls.get(path);
+  }
   const result = await esbuild.build({
     entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022', jsx: 'automatic',
     sourcemap: 'inline', sourcesContent: true,
@@ -77,7 +88,13 @@ async function start(files) {
         const text = files[args.path];
         if (typeof text !== 'string') throw new Error(`Missing file: ${args.path}`);
         if (/\bimport\.meta\.glob\b|\?worker\b|\bnew\s+Worker\b/.test(text)) throw new Error(`${args.path} uses a Vite or worker transform. Use the live app for this feature.`);
-        if (args.path.endsWith('.css')) { styles.push(previewCss(text)); return { contents: '', loader: 'js' }; }
+        if (args.path.endsWith('.css')) {
+          hasStyles = true;
+          const css = resolveStylesheet(files, args.path, assetUrl);
+          // Execute style insertions in module order, rather than asynchronous
+          // onLoad completion order (which can reverse the CSS cascade).
+          return { contents: `const style=document.createElement('style');style.type='text/tailwindcss';style.textContent=${JSON.stringify(css)};document.head.append(style);`, loader: 'js' };
+        }
         if (args.path.endsWith('.svg')) return { contents: text, loader: 'dataurl' };
         if (args.path.endsWith('.txt')) return { contents: text, loader: 'text' };
         const ext = args.path.split('.').pop();
@@ -95,25 +112,41 @@ async function start(files) {
   for (const element of app.querySelectorAll('base,meta[http-equiv],link[rel="manifest"]')) element.remove();
   for (const link of app.querySelectorAll('link[rel="stylesheet"]')) {
     const href = link.getAttribute('href');
-    if (href && !href.startsWith('https://')) throw new Error(`Stylesheet ${href} requires the production asset pipeline.`);
+    if (!href || href.startsWith('https://')) continue;
+    const cssPath = publicAsset(files, root, href, location.href)?.path || resolveLocal(files, `${root}index.html`, href);
+    const style = document.createElement('style'); style.type = 'text/tailwindcss';
+    style.textContent = resolveStylesheet(files, cssPath, assetUrl); link.replaceWith(style); hasStyles = true;
   }
-  // Text assets from public/ can be referenced by the starter's HTML.
-  for (const element of app.querySelectorAll('[src],[href]')) {
-    for (const attribute of ['src', 'href']) {
+  const attributes = ['src', 'href', 'poster'];
+  function rewriteAsset(element) {
+    if (!(element instanceof Element)) return;
+    for (const attribute of attributes) {
       const value = element.getAttribute(attribute);
-      if (!value?.startsWith('/')) continue;
-      const path = `${root}public${value.split(/[?#]/)[0]}`;
-      if (Object.hasOwn(files, path)) {
-        const url = URL.createObjectURL(new Blob([files[path]], { type: path.endsWith('.svg') ? 'image/svg+xml' : 'text/plain' }));
-        urls.push(url); element.setAttribute(attribute, url);
-      }
+      if (!value || /^(?:blob:|data:|#)/.test(value)) continue;
+      const asset = publicAsset(files, root, value, location.href);
+      if (asset) element.setAttribute(attribute, `${assetUrl(asset.path)}${asset.hash}`);
     }
   }
+  for (const element of app.querySelectorAll('[src],[href],[poster]')) rewriteAsset(element);
+  // React creates images after the HTML has loaded; remap their public asset
+  // URLs too. Navigation links with no corresponding file stay untouched.
+  const observer = new MutationObserver((records) => {
+    try {
+      for (const record of records) {
+        if (record.type === 'attributes') rewriteAsset(record.target);
+        for (const node of record.addedNodes) if (node instanceof Element) {
+          rewriteAsset(node);
+          for (const element of node.querySelectorAll('[src],[href],[poster]')) rewriteAsset(element);
+        }
+      }
+    } catch (error) { fail(error); }
+  });
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: attributes });
+  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
   document.querySelector('#preview-starting')?.remove();
   document.body.append(...app.body.childNodes);
   for (const node of app.head.childNodes) document.head.append(node);
-  if (styles.length) {
-    const style = document.createElement('style'); style.type = 'text/tailwindcss'; style.textContent = styles.join('\n'); document.head.append(style);
+  if (hasStyles) {
     await new Promise((resolve, reject) => {
       const script = document.createElement('script'); script.src = TAILWIND;
       script.onload = resolve; script.onerror = () => reject(new Error('Cannot load the preview styles compiler. Check your connection and retry.')); document.head.append(script);
@@ -122,5 +155,5 @@ async function start(files) {
   const output = result.outputFiles.find((file) => file.path.endsWith('.js')) || result.outputFiles[0];
   const url = URL.createObjectURL(new Blob([output.text], { type: 'text/javascript' })); urls.push(url);
   await import(url);
-  send('running');
+  if (!failed) send('running');
 }

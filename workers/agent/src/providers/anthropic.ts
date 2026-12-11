@@ -1,6 +1,7 @@
 import { BaseAdapter } from "./base";
 import { readSSELines } from "./sse";
-import type { Message, StreamEvent, ToolCall, ToolDef } from "./types";
+import { ToolCallBuffer } from "./tool-progress";
+import type { Message, StreamEvent, ToolDef } from "./types";
 
 export class AnthropicAdapter extends BaseAdapter {
   async *run(systemPrompt: string, messages: Message[], tools: ToolDef[]): AsyncGenerator<StreamEvent> {
@@ -83,7 +84,7 @@ function toAnthropicMessages(messages: Message[]): unknown[] {
 }
 
 async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEvent> {
-  const toolCalls: Map<number, { id: string; name: string; jsonBuf: string }> = new Map();
+  const toolCalls = new Map<number, ToolCallBuffer>();
 
   for await (const raw of readSSELines(body)) {
     let evt: any;
@@ -96,7 +97,9 @@ async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEv
     if (evt.type === "content_block_start") {
       const block = evt.content_block;
       if (block.type === "tool_use") {
-        toolCalls.set(evt.index, { id: block.id, name: block.name, jsonBuf: "" });
+        const call = new ToolCallBuffer(block.id, block.name);
+        toolCalls.set(evt.index, call);
+        yield* call.update();
       }
     } else if (evt.type === "content_block_delta") {
       const delta = evt.delta;
@@ -104,19 +107,12 @@ async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEv
         yield { type: "text", data: delta.text };
       } else if (delta.type === "input_json_delta") {
         const tc = toolCalls.get(evt.index);
-        if (tc) tc.jsonBuf += delta.partial_json;
+        yield* tc?.update(undefined, delta.partial_json) ?? [];
       }
     } else if (evt.type === "content_block_stop") {
       const tc = toolCalls.get(evt.index);
       if (tc) {
-        let input: Record<string, unknown> = {};
-        try {
-          input = JSON.parse(tc.jsonBuf);
-        } catch {
-          /* partial JSON */
-        }
-        const call: ToolCall = { id: tc.id, name: tc.name, input };
-        yield { type: "tool_call", data: JSON.stringify(call) };
+        yield { type: "tool_call", data: JSON.stringify(tc.finish()) };
         toolCalls.delete(evt.index);
       }
     } else if (evt.type === "message_start" && evt.message?.usage) {

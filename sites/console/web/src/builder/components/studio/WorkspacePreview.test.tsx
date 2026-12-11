@@ -22,15 +22,17 @@ it('drops a rejected repair from the project already left and enables repair in 
   const fetchMock = vi.fn(() => delayed);
   vi.stubGlobal('fetch', fetchMock);
   let project = 'a';
+  let active = false;
   workspace.mockImplementation(() => ({
     snapshot: { revision: project.repeat(64), files: { 'web/src/App.tsx': project } },
     origin: `https://preview-${project}.freeappstore.online`,
-    cached: false, error: null, storageProblem: null, refresh: vi.fn(),
+    cached: false, active, error: null, storageProblem: null, refresh: vi.fn(),
   }));
   const container = document.createElement('div'); document.body.append(container);
   const root = createRoot(container);
   const onRepair = vi.fn();
-  const render = () => root.render(<WorkspacePreview accountId="owner" sessionId={project} isStreaming={false} updateSignal={0} liveUrl={null} onRepair={onRepair} />);
+  const onActivityChange = vi.fn();
+  const render = () => root.render(<WorkspacePreview accountId="owner" sessionId={project} isStreaming={false} updateSignal={0} liveUrl={null} onRepair={onRepair} onActivityChange={onActivityChange} />);
   const error = async () => {
     const frame = container.querySelector('iframe')!;
     const source = { postMessage: vi.fn() } as unknown as Window;
@@ -53,6 +55,7 @@ it('drops a rejected repair from the project already left and enables repair in 
     await act(async () => render());
     expect(request.signal?.aborted).toBe(true);
     await error();
+    await act(async () => channels.at(-1)!.port1.onmessage!({ data: { type: 'running', revision: project.repeat(64) } }));
     rejectRepair(new Error('Old A request failed'));
     await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
     expect(container.textContent).not.toContain('Could not send diagnostics');
@@ -60,6 +63,14 @@ it('drops a rejected repair from the project already left and enables repair in 
     expect(container.textContent).toContain('Broken b');
     expect(onRepair).not.toHaveBeenCalled();
     const repairB = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Ask AI to fix')!;
+    expect(repairB.disabled).toBe(false);
+    active = true;
+    await act(async () => render());
+    expect(onActivityChange).toHaveBeenLastCalledWith(true);
+    expect(repairB.disabled).toBe(true);
+    active = false;
+    await act(async () => render());
+    expect(onActivityChange).toHaveBeenLastCalledWith(false);
     expect(repairB.disabled).toBe(false);
   } finally {
     act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers();

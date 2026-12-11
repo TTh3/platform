@@ -1,11 +1,11 @@
-﻿import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { Create } from "./Create";
 
 vi.mock("../components/Nav", () => ({ Nav: () => <nav>Studio navigation</nav> }));
 vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: null, loading: false, signIn: () => {} }) }));
-vi.mock("../hooks/useAgent", () => ({ useAgent: () => ({ projects: [], messages: [], currentProjectId: null }) }));
+vi.mock("../hooks/useAgent", () => ({ useAgent: () => ({ projects: [], messages: [], queuedMessages: [], currentProjectId: null }) }));
 vi.mock("../hooks/useSpeech", () => ({ useSpeech: () => ({ supported: false, enabled: false }) }));
 vi.stubGlobal("localStorage", { getItem: () => null });
 

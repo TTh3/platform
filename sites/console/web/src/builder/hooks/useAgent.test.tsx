@@ -87,3 +87,46 @@ it('reports a history error when the evicted DO is empty and the D1 copy fails (
   })
   expect(agent.historyError).toBe(true)
 })
+
+const config = { provider: 'anthropic', model: 'test', apiKey: '', temperature: 0.7, maxTokens: 1000 }
+const sse = (events: Array<{ type: string; data: unknown }>) => new Response(events.map((event) => `data: ${JSON.stringify({ type: event.type, data: typeof event.data === 'string' ? event.data : JSON.stringify(event.data) })}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+
+it('shows named file outcomes once even when stream events replay out of order', async () => {
+  const call = { id: 'w1', name: 'write_file', turnId: 'turn-1', input: { path: 'web/src/App.tsx', content: 'PRIVATE BODY' } }
+  await mount((url) => url.endsWith('/chat') ? sse([
+    { type: 'tool_progress', data: { ...call, phase: 'preparing' } },
+    { type: 'tool_call', data: { ...call, phase: 'queued' } },
+    { type: 'tool_result', data: { id: 'w1', tool: 'write_file', isError: false, turnId: 'turn-1' } },
+    { type: 'tool_call', data: call },
+    { type: 'text', data: 'Updated the app.' },
+  ]) : url.endsWith('/history') ? history('before') : json({}))
+  await act(async () => agent.sendMessage('Update it', config))
+  const tools = agent.messages.filter((message) => message.role === 'tool')
+  expect(tools.map((message) => message.content)).toEqual(['Wrote web/src/App.tsx'])
+  expect(JSON.stringify(tools)).not.toContain('PRIVATE BODY')
+})
+
+it.each(['live', 'error'])('preserves terminal %s deployment status when tool_result follows it', async (phase) => {
+  const status = phase === 'live' ? { phase, appUrl: 'https://timer.freeappstore.online' } : { phase, error: 'Build failed' }
+  await mount((url) => url.endsWith('/chat') ? sse([
+    { type: 'tool_call', data: { id: 'd1', name: 'deploy', input: { id: 'timer' }, turnId: 'turn-1' } },
+    { type: 'deploy_status', data: status },
+    { type: 'tool_result', data: { id: 'd1', tool: 'deploy', isError: phase === 'error', turnId: 'turn-1' } },
+    { type: 'text', data: 'Checked the deployment.' },
+  ]) : url.endsWith('/history') ? history('before') : json({}))
+  await act(async () => agent.sendMessage('Publish it', config))
+  expect(agent.deployState).toEqual(status)
+})
+
+it('restores file-specific results from the rich D1 fallback without source bodies', async () => {
+  await mount((url) => {
+    if (url.endsWith('/history')) return json({ messages: [] })
+    if (url.endsWith('/v1/agent/sessions/A')) return json({ session: { messages: [
+      { role: 'assistant', turnId: 'old-turn', toolCalls: [{ id: 'r1', name: 'read_file', input: { path: 'web/src/App.tsx', secret: 'key-marker' } }] },
+      { role: 'tool_result', turnId: 'old-turn', toolResults: [{ id: 'r1', isError: false, content: 'source-body-marker' }] },
+    ] } })
+    return json({})
+  })
+  expect(agent.messages.map((message) => message.content)).toEqual(['Read web/src/App.tsx'])
+  expect(JSON.stringify(agent.messages)).not.toMatch(/key-marker|source-body-marker/)
+})

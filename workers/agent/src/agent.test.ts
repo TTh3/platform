@@ -124,23 +124,23 @@ function mockFetch(responseBody: string, status = 200) {
 }
 
 /** Make a minimal SSE body that yields a single Anthropic error event (non-2xx path). */
-function makeAnthropicErrorBody(status: number, errorText: string) {
+function makeAnthropicErrorBody(_status: number, errorText: string) {
   // Non-2xx: body is plain text error, not SSE
   return errorText;
 }
 
 /** Make an SSE body that simulates a read_file tool call then stop. */
-function makeReadFileSSE(): string {
-  const toolUseBlock = { type: "tool_use", id: "tu_1", name: "read_file", input: {} };
+function makeReadFileSSE(name = "read_file", input: Record<string, unknown> = { path: "web/src/App.tsx" }): string {
+  const toolUseBlock = { type: "tool_use", id: "tu_1", name, input: {} };
   const lines: string[] = [
     `data: ${JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 20 } } })}`,
     `data: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: toolUseBlock })}`,
-    `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"web/src/App.tsx"}' } })}`,
+    `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } })}`,
     `data: ${JSON.stringify({ type: "content_block_stop", index: 0 })}`,
     `data: ${JSON.stringify({ type: "message_delta", delta: {}, usage: { output_tokens: 10 } })}`,
     `data: ${JSON.stringify({ type: "message_stop" })}`,
   ];
-  return lines.join("\n") + "\n";
+  return `${lines.join("\n")}\n`;
 }
 
 describe("token usage (#16)", () => {
@@ -200,9 +200,7 @@ describe("runAgentStep — provider errors (#40)", () => {
 });
 
 describe("runAgentStep — tool_result SSE redaction (#36)", () => {
-  // Invariant: tool_result events carry only { id, tool }. Tool output (file
-  // bodies, search hits, error text) must never be streamed to the builder
-  // chat. session.ts emits the same shape for infra tools.
+  // Safe path/outcome metadata may be public; file bodies and raw results may not.
   it("tool_result events carry no result payload and no file content", async () => {
     mockFetch(makeReadFileSSE());
     const secret = "export default function App() { return <div className='leak-marker'/>; }";
@@ -214,8 +212,23 @@ describe("runAgentStep — tool_result SSE redaction (#36)", () => {
     const toolResults = events.filter((e) => e.type === "tool_result");
     expect(toolResults).toHaveLength(1);
     const payload = JSON.parse(toolResults[0].data as string);
-    expect(payload).toEqual({ id: "tu_1", tool: "read_file" });
+    expect(payload).toEqual({ id: "tu_1", tool: "read_file", input: { path: "web/src/App.tsx" }, isError: false, phase: "completed" });
     expect(toolResults[0].data).not.toContain("leak-marker");
+  });
+
+  it("streams safe write progress before execution without exposing its arguments", async () => {
+    const body = "export default function App() { return <div>private-source-marker</div>; }";
+    mockFetch(makeReadFileSSE("write_file", { path: "web/src/App.tsx", content: body, credential: "credential-marker" }));
+    const files = new Map<string, string>();
+    const { run, events } = step(undefined, files);
+    const outcome = await run();
+    expect(outcome.kind).toBe("continue");
+    expect(files.get("web/src/App.tsx")).toBe(body);
+    expect(JSON.stringify(events)).not.toMatch(/private-source-marker|credential-marker/);
+    const activity = events.filter((event) => event.type.startsWith("tool_")).map((event) => JSON.parse(event.data));
+    expect(activity.map((event) => event.phase)).toEqual(["preparing", "preparing", "queued", "running", "completed"]);
+    expect(activity[1].input.path).toBe("web/src/App.tsx");
+    expect(outcome.kind === "continue" && outcome.appended[0]?.toolCalls?.[0]?.input.content).toBe(body);
   });
 });
 

@@ -9,16 +9,14 @@ import {
   type QueuedMessage,
 } from "../lib/messageQueue";
 import { useProjects, type Project } from "./useProjects";
+import { activityFromEvent, activitySummary, applyActivity, finishActivities, restoreMessages, type ActivityMessage } from "../lib/agent-progress";
 
 export type { Project };
 
 /** The full shape returned by useAgent — for typing components that receive it. */
 export type Agent = ReturnType<typeof useAgent>;
 
-export interface ChatMessage {
-  role: "user" | "assistant" | "tool" | "system";
-  content: string;
-}
+export type ChatMessage = ActivityMessage;
 
 export interface DeployState {
   phase: string;
@@ -169,7 +167,7 @@ export function useAgent() {
         const msgs = data.session?.messages;
         if (messagesRef.current.some((m) => m.role === "user")) return;
         skipNextSyncRef.current = true;
-        setMessages(msgs?.length ? msgs : DEFAULT_MSG);
+        setMessages(msgs?.length ? restoreMessages(msgs) : DEFAULT_MSG);
         setDeployState(data.session?.deployState ?? null);
       }
       // The DO had no history (it answers an empty list once evicted) and D1
@@ -291,14 +289,14 @@ export function useAgent() {
     let assistantText = "";
     let lastEventId: string | null = null;
     // What the turn did, for when it ends without any reply text (#965).
-    let toolCalls = 0;
     let deployPhase: string | null = null;
+    const localTurnId = crypto.randomUUID();
+    const turnIds = new Set<string>([localTurnId]);
+    let turnActivity: ActivityMessage[] = [];
     const noTextSummary = () =>
       deployPhase === "error"
         ? "The build failed. The details are in the build status. Send a message and I'll keep fixing it."
-        : toolCalls > 0
-          ? "Done. I've made the changes."
-          : "I didn't get a reply that time. Please send your message again.";
+        : activitySummary(turnActivity, turnIds);
 
     // Update the LAST assistant message in the array
     const updateAssistant = (content: string) => {
@@ -322,15 +320,16 @@ export function useAgent() {
           assistantText += evt.data;
           updateAssistant(assistantText);
           break;
-        case "tool_call": {
-          toolCalls++;
-          const tc = JSON.parse(evt.data);
-          setMessages((prev) => [...prev, { role: "tool", content: toolLabel(tc) }]);
-          break;
-        }
+        case "tool_progress":
+        case "tool_call":
         case "tool_result": {
-          const tr = JSON.parse(evt.data);
-          if (tr.tool === "deploy") setDeployState({ phase: "provisioning", steps: [] });
+          let value: unknown;
+          try { value = JSON.parse(evt.data); } catch { break; }
+          const activity = activityFromEvent(evt.type, value, localTurnId, turnActivity);
+          if (!activity) break;
+          if (activity.turnId) turnIds.add(activity.turnId);
+          turnActivity = applyActivity(turnActivity, activity);
+          setMessages((previous) => applyActivity(previous, activity));
           break;
         }
         case "usage": {
@@ -454,6 +453,7 @@ export function useAgent() {
       }
     } finally {
       if (following()) {
+        setMessages((previous) => finishActivities(previous, turnIds));
         streamAbortRef.current = null;
         isStreamingRef.current = false;
         setIsStreaming(false);
@@ -502,41 +502,4 @@ export function useAgent() {
     sendMessage, editQueuedMessage, deleteQueuedMessage,
     createProject, switchProject, openApp, retryHistory: loadHistory,
   };
-}
-
-// ── Helpers ──
-
-// Creator-facing progress copy. Never include tool names, file paths, search
-// patterns or tool output — the builder chat is for non-technical creators (#36).
-function toolLabel(tc: { name: string }): string {
-  switch (tc.name) {
-    case "deploy": return "Deploying app...";
-    case "push_update": return "Pushing update...";
-    case "write_file": return "Writing code...";
-    case "read_file": return "Reviewing the app...";
-    case "list_files": return "Checking project files...";
-    case "delete_file": return "Updating project files...";
-    case "run_compliance_check": return "Checking quality...";
-    case "search_files": return "Looking through the code...";
-    default: return "Working on it...";
-  }
-}
-
-// The Durable Object stores the rich agent-message format (assistant turns
-// carry toolCalls; tool_result rows carry toolResults). Flatten that into the
-// UI's {role, content} bubbles, the same shape D1 returns directly.
-function restoreMessages(serverMessages: any[]): ChatMessage[] {
-  const restored: ChatMessage[] = [];
-  for (const m of serverMessages || []) {
-    if (m.role === "assistant") {
-      if (m.content) restored.push({ role: "assistant", content: m.content });
-      for (const tc of m.toolCalls || []) restored.push({ role: "tool", content: toolLabel(tc) });
-    } else if (m.role === "user") {
-      // Platform-authored prompts (the #37 stall nudge) are not the creator's words.
-      if (!m.internal) restored.push({ role: "user", content: m.content });
-    } else if (m.role === "system") {
-      restored.push({ role: "system", content: m.content });
-    }
-  }
-  return restored;
 }
