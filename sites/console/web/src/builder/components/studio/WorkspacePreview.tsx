@@ -76,13 +76,16 @@ export function WorkspacePreview({ accountId, sessionId, isStreaming, updateSign
       <button type="button" onClick={() => setMode('draft')} aria-pressed={mode === 'draft'} className={`px-2 py-1 rounded-control-sm border border-line ${mode === 'draft' ? 'bg-accent text-white' : 'bg-transparent text-ink'}`}>Draft</button>
       {liveUrl && <button type="button" onClick={() => setMode('live')} aria-pressed={mode === 'live'} className={`px-2 py-1 rounded-control-sm border border-line ${mode === 'live' ? 'bg-accent text-white' : 'bg-transparent text-ink'}`}>Published</button>}
       <span role="status" className="min-w-0 flex-1 truncate text-muted">{status}</span>
+      {mode === 'draft' && <details className="relative shrink-0">
+        <summary aria-label="About the draft preview" title="About the draft preview" className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full border border-line bg-transparent font-semibold text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden"><span aria-hidden="true">i</span></summary>
+        <p className="absolute right-0 top-full z-20 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-control-sm border border-line bg-panel p-3 text-xs text-ink shadow-lg">Draft changes appear before publishing. Preview data stays separate. Test sign-in and installation in the published app.</p>
+      </details>}
       <button type="button" onClick={() => {
         workspace.refresh();
         setRestart((n) => n + 1);
         if (mode === 'draft' && snapshot && workspace.origin) dispatch({ type: 'retry', scope, snapshot });
       }} className="px-2 py-1 border border-line rounded-control-sm bg-transparent text-ink">Retry</button>
     </div>
-    {mode === 'draft' && <p className="px-3 py-1 text-xs text-muted border-b border-line">Changes appear here before publishing, with separate preview data. Check sign-in and install features in the published app.</p>}
     {mode === 'draft' && workspace.storageProblem && <p role="status" className="px-3 py-2 text-xs text-warning">{workspace.storageProblem}</p>}
     {mode === 'draft' && workspace.error && <p role="alert" className="px-3 py-2 text-sm text-danger">{workspace.error}{workspace.cached ? ' Showing the last draft saved on this device.' : ''}</p>}
     {mode === 'draft' && repairError && <p role="alert" className="px-3 py-2 text-sm text-danger">{repairError}</p>}
