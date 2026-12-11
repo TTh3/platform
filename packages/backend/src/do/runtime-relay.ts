@@ -231,7 +231,14 @@ export class RuntimeRelay {
     if (!tool.readOnly) required.push('app_write');
     if (tool.destructive) required.push('app_destructive');
     if (required.some((p) => !permissions.includes(p)))
-      return failure('missing_app_runtime_permission', 403);
+      return json(
+        {
+          error: 'missing_app_runtime_permission',
+          outcome: 'not_executed',
+          required_scopes: required,
+        },
+        403,
+      );
     if (!validateRuntimeArgs(tool.inputSchema, body.args)) return failure('invalid_tool_arguments');
     if (peer.calls >= RUNTIME_LIMITS.callsPerSession)
       return failure('session_call_budget_reactivate', 429);

@@ -65,6 +65,16 @@ live read/change permissions without reading device data. An app's Connected
 status only confirms its relay session, independently of the assistant's grant.
 The consent page explains whether the client requested no live access, live
 read-only access, or live read/change access. It never expands a request.
+Live tool descriptors declare `_meta.securitySchemes` and missing permissions
+return `_meta["mcp/www_authenticate"]` OAuth challenges, allowing ChatGPT to
+request fresh explicit consent on the existing connection. `app_call` advertises
+the minimum read scope because it multiplexes read and write tools. The relay
+reports the actual selected tool's required scopes only before dispatch; only
+that confirmed non-execution result can trigger write/destructive step-up.
+Unknown mutation outcomes and server-enforced read-only policy never trigger it.
+`connection_permissions` also accepts optional `request_live_access: "read"`
+or `"read_write"` to request consent without accessing an app or executing a
+mutation. With no argument it remains a diagnostic; existing grants stay intact.
 `MCP_READ_ONLY=1` strips mutation permissions while
 allowing explicitly authorized app reads. Apps must expose their own bounded tools
 and the user must activate access in the app; no desktop companion is required.

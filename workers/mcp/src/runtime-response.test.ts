@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runtimeScopeChallenge } from "./runtime.js";
 import { RUNTIME_REPLY_BYTES, RUNTIME_REPLY_DEADLINE_MS, withRuntimeResponseBuffer } from "./runtime-response.js";
 
 const ctx = {} as ExecutionContext;
@@ -30,6 +31,21 @@ afterEach(() => {
 });
 
 describe("bounded edge runtime response delivery", () => {
+  it.each(["application/json", "text/event-stream"])("preserves OAuth step-up metadata on the %s wire", async (type) => {
+    const result = runtimeScopeChallenge(
+      { apiBase: "", token: "secret", scopes: ["app_read"] },
+      ["app_read", "app_write"],
+      "No app operation was executed.",
+    );
+    const message = { jsonrpc: "2.0", id: 1, result };
+    const body = type === "application/json" ? JSON.stringify(message) : `event: message\ndata: ${JSON.stringify(message)}\n\n`;
+    const inner = { fetch: async () => new Response(body, { headers: { "Content-Type": type } }) };
+    const reply = await withRuntimeResponseBuffer(inner).fetch(request(), {}, ctx);
+    const raw = await reply.text();
+    expect(raw).toBe(body);
+    expect(raw).toContain("mcp/www_authenticate");
+    expect(raw).not.toContain("secret");
+  });
   it("does not clone or parse builder-only requests after verified scope gating", async () => {
     const input = request(value("update_files"));
     const clone = vi.spyOn(input, "clone");

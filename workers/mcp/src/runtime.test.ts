@@ -8,7 +8,7 @@ import {
   registerRuntimeTools,
   runtimePermissions,
 } from "./runtime.js";
-import { MCP_SCOPES, parseScopes } from "./safety.js";
+import { MCP_SCOPES, parseScopes, type TextResult } from "./safety.js";
 
 const target = { app_id: "pantry", session_id: "12345678-1234-1234-1234-123456789abc" };
 const base: RuntimeContext = { apiBase: "https://api.test", token: "session-secret", scopes: ["app_read"] };
@@ -56,18 +56,58 @@ describe("runtime scope isolation", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("explains a read-only connector configuration without asking to reconnect it unchanged", async () => {
-    const handlers = createRuntimeHandlers(() => ({ ...base, scopes: ["read"] }));
+  it("requests tool-level OAuth step-up without dispatching or changing the current grant", async () => {
+    const context = { ...base, scopes: ["read"] };
+    const handlers = createRuntimeHandlers(() => context);
     const result = await handlers.listOpenApps();
     expect(result.isError).toBe(true);
     expect(body(result)).toContain('lacks MCP scope "app_read"');
     expect(body(result)).toContain("Granted scopes: read");
-    expect(body(result)).toContain("Update the connector/plugin");
-    expect(body(result)).toContain("Reconnecting an unchanged configuration will not add missing scopes");
+    expect(result._meta?.["mcp/www_authenticate"]).toEqual([
+      'Bearer resource_metadata="https://mcp.freeappstore.online/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="Approve the required live app permissions to continue", scope="read app_read"',
+    ]);
+    expect(context.scopes).toEqual(["read"]);
+    expect(JSON.stringify(result._meta)).not.toContain("session-secret");
+    expect((await createRuntimeHandlers(() => ({ ...context, disabled: true })).listOpenApps())._meta).toBeUndefined();
   });
 });
 
 describe("hosted runtime dispatch", () => {
+  it.each([
+    ["app_read", "app_write"],
+    ["app_read", "app_write", "app_destructive"],
+  ])("requests fresh consent for an actual tool's missing permissions %j before execution", async (...required) => {
+    const fetcher = vi.fn(async () =>
+      Response.json({ error: "missing_app_runtime_permission", outcome: "not_executed", required_scopes: required }, { status: 403 }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const snapshot = { ...base, scopes: ["read", "app_read"] };
+    const result = await createRuntimeHandlers(() => snapshot).appCall({ ...target, tool: "add" });
+    expect(result.isError).toBe(true);
+    expect(result._meta?.["mcp/www_authenticate"]).toEqual([expect.stringContaining(`scope="read ${required.join(" ")}"`)]);
+    expect(body(result)).toContain("No app operation was executed");
+    expect(snapshot.scopes).toEqual(["read", "app_read"]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const restricted = await createRuntimeHandlers(() => ({ ...snapshot, readOnly: true })).appCall({ ...target, tool: "add" });
+    expect(restricted._meta).toBeUndefined();
+    expect(body(restricted)).toContain("configured as read-only");
+  });
+
+  it.each([
+    { outcome: "unknown", required_scopes: ["app_read", "app_write"] },
+    { required_scopes: ["app_read", "app_write"] },
+    { outcome: "not_executed", required_scopes: ["app_read", "write"] },
+    { outcome: "not_executed", required_scopes: [] },
+    { outcome: "not_executed" },
+  ])("does not issue an OAuth retry challenge for uncertain or invalid permission replies %j", async (fields) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "missing_app_runtime_permission", ...fields }, { status: 403 })),
+    );
+    const result = await createRuntimeHandlers(() => base).appCall({ ...target, tool: "add" });
+    expect(result.isError).toBe(true);
+    expect(result._meta).toBeUndefined();
+  });
   it("uses the backend service binding with its receiver and configured URL, without public fetch", async () => {
     const publicFetch = vi.fn();
     vi.stubGlobal("fetch", publicFetch);
@@ -255,9 +295,10 @@ describe("hosted runtime dispatch", () => {
 
 describe("MCP runtime registration", () => {
   it("diagnoses the current connection without reading device data or exposing account credentials", async () => {
-    const callbacks = new Map<string, () => Promise<{ content: { text: string }[] }>>();
+    type Input = { request_live_access?: "read" | "read_write" };
+    const callbacks = new Map<string, (input: Input) => Promise<TextResult>>();
     const server = {
-      registerTool(name: string, _options: never, callback: () => Promise<{ content: { text: string }[] }>) {
+      registerTool(name: string, _options: never, callback: (input: Input) => Promise<TextResult>) {
         callbacks.set(name, callback);
       },
     } as unknown as McpServer;
@@ -265,7 +306,11 @@ describe("MCP runtime registration", () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     registerRuntimeTools(server, () => snapshot);
-    const diagnose = async () => JSON.parse(body(await callbacks.get("connection_permissions")!()));
+    const check = callbacks.get("connection_permissions")!;
+    const diagnose = async () => JSON.parse(body(await check({})));
+    const requested = await check({ request_live_access: "read_write" });
+    expect(requested._meta?.["mcp/www_authenticate"]).toEqual([expect.stringContaining('scope="read app_read app_write"')]);
+    expect(snapshot.scopes).toEqual(["read"]);
     expect(await diagnose()).toMatchObject({
       granted_scopes: ["read"],
       live_app_permissions: [],
@@ -274,9 +319,13 @@ describe("MCP runtime registration", () => {
     });
     snapshot = { ...base, scopes: ["app_read", "app_write"] };
     expect(await diagnose()).toMatchObject({ can_read_live_apps: true, can_change_live_apps: true });
+    expect((await check({ request_live_access: "read_write" }))._meta).toBeUndefined();
     snapshot = { ...snapshot, readOnly: true };
+    expect((await check({ request_live_access: "read_write" }))._meta).toBeUndefined();
+    expect(body(await check({ request_live_access: "read_write" }))).toContain("configured as read-only");
     expect(await diagnose()).toMatchObject({ read_only: true, can_read_live_apps: true, can_change_live_apps: false });
     snapshot = { ...snapshot, disabled: true };
+    expect((await check({ request_live_access: "read" }))._meta).toBeUndefined();
     expect(await diagnose()).toMatchObject({ live_access_enabled: false, live_app_permissions: [] });
     snapshot = { ...base, token: undefined };
     const signedOut = await diagnose();
@@ -288,7 +337,11 @@ describe("MCP runtime registration", () => {
   it("requires explicit session targeting and conservative directory hints", () => {
     const tools = new Map<
       string,
-      { annotations: Record<string, boolean>; inputSchema: Record<string, { safeParse(value: unknown): { success: boolean } }> }
+      {
+        annotations: Record<string, boolean>;
+        _meta: Record<string, unknown>;
+        inputSchema: Record<string, { safeParse(value: unknown): { success: boolean } }>;
+      }
     >();
     const server = {
       registerTool(name: string, options: never) {
@@ -297,6 +350,8 @@ describe("MCP runtime registration", () => {
     } as unknown as McpServer;
     registerRuntimeTools(server, () => base);
     expect([...tools.keys()]).toEqual(["connection_permissions", "list_open_apps", "app_tools", "app_call"]);
+    for (const name of ["list_open_apps", "app_tools", "app_call"])
+      expect(tools.get(name)?._meta.securitySchemes).toEqual([{ type: "oauth2", scopes: ["app_read"] }]);
     expect(tools.get("app_call")?.annotations).toEqual({
       readOnlyHint: false,
       destructiveHint: true,

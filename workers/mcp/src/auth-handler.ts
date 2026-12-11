@@ -300,7 +300,7 @@ function consentPage(nonce: string, clientName: string | undefined, redirectUri:
   const account = escapeHtml(consent.login || consent.userId);
   const scopes = consent.scopes.map((s) => `<li>${escapeHtml(SCOPE_TEXT[s])}</li>`).join("");
   const liveAccess = !consent.scopes.includes("app_read")
-    ? "<strong>Live app access was not requested.</strong> This connection cannot read or change data in an open phone/browser app, even if that app says Connected. The connector/plugin must request <code>app_read</code> to read data and <code>app_write</code> to make changes. Update its permissions, then reconnect."
+    ? "<strong>Live app access was not requested.</strong> This connection cannot read or change data in an open phone/browser app, even if that app says Connected. After connecting, ask your assistant to list your open apps; it will request separate approval for <code>app_read</code>. Changing data also requires <code>app_write</code>."
     : !consent.scopes.includes("app_write")
       ? "<strong>Live app access is read-only.</strong> This connection can read your activated app sessions but cannot add meals or change other app data. To make changes, the connector/plugin must also request <code>app_write</code>; reconnect after updating it."
       : "<strong>Live app access requested.</strong> After allowing, open the app and activate its remote AI session using the same FreeAppStore account.";

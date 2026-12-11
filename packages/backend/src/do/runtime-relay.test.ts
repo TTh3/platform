@@ -280,8 +280,20 @@ describe('hibernating hosted runtime relay', () => {
     const r = setup(),
       a = (await r.connect()).socket;
     await r.connect('other');
-    expect((await r.call(a, 'add', { quantity: 1 }, ['app_read'])).status).toBe(403);
-    expect((await r.call(a, 'clear', {}, ['app_read', 'app_write'])).status).toBe(403);
+    const writeDenied = await r.call(a, 'add', { quantity: 1 }, ['app_read']);
+    expect(writeDenied.status).toBe(403);
+    expect(await writeDenied.json()).toEqual({
+      error: 'missing_app_runtime_permission',
+      outcome: 'not_executed',
+      required_scopes: ['app_read', 'app_write'],
+    });
+    const destructiveDenied = await r.call(a, 'clear', {}, ['app_read', 'app_write']);
+    expect(destructiveDenied.status).toBe(403);
+    expect(await destructiveDenied.json()).toEqual({
+      error: 'missing_app_runtime_permission',
+      outcome: 'not_executed',
+      required_scopes: ['app_read', 'app_write', 'app_destructive'],
+    });
     expect((await r.call(a, 'read', {}, ['app_write'])).status).toBe(403);
     expect((await r.call(a, 'add', { quantity: 0 })).status).toBe(400);
     expect((await r.call(a, 'missing')).status).toBe(404);
