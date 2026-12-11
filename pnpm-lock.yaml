@@ -107,6 +107,9 @@ importers:
 
   packages/compliance:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.12
+        version: 7.29.12
       postcss:
         specifier: ^8.5.32
         version: 8.5.32

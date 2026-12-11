@@ -257,7 +257,7 @@ describe("run_compliance_check", () => {
     expect(result.content).toContain("PASS: No payments (free tier)");
     expect(result.content).toContain("PASS: No ads");
     expect(result.content).toContain("FAIL: APPNAME placeholders");
-    expect(result.content).toContain("13 pass, 1 fail");
+    expect(result.content).toContain("14 pass, 1 fail");
   });
 
   it("detects APPNAME placeholders", async () => {

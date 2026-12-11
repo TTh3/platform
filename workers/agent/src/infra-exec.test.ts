@@ -682,3 +682,16 @@ describe("executeInfraTool — owner id and store (#566, #571, #575)", () => {
     expect(isReservedAppId("null")).toBe(true);
   });
 });
+
+it("blocks legacy SDK/source conflicts before pushing even without fas.json (#984)", async () => {
+  const ctx = makeCtx({ appId: "weather-app", ownerLogin: "alice", apps: new Map([["weather-app", "alice"]]) });
+  ctx.files.delete("fas.json");
+  ctx.files.set("web/package.json", JSON.stringify({ dependencies: { "@freeappstore/sdk": "^0.14.25" } }));
+  ctx.files.set("web/src/data/saved.ts", 'import { getPreference } from "@freeappstore/sdk/persist";');
+  const result = await executeInfraTool({ id: "legacy-sdk", name: "push_update", input: {} }, ctx);
+  expect(result).toContain("Deploy BLOCKED");
+  expect(result).toContain("web/src/data/saved.ts");
+  expect(result).toContain("first published in 0.16.18");
+  expect(ctx.onAppDeployed).not.toHaveBeenCalled();
+  expect(ctx.onDeployStatus).toHaveBeenCalledWith(expect.objectContaining({ phase: "error" }));
+});

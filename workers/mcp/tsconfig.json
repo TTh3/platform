@@ -9,7 +9,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "paths": { "@babel/parser": ["./node_modules/@babel/parser"] }
   },
   "include": ["src", "test/runtime", "test/token-scopes"]
 }

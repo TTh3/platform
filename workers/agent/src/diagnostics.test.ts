@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { publicHistory } from "./activity";
-import { checksFromReport, readCheckDiagnostic } from "./check-diagnostics";
+import { checksFromReport, explainChecks, readCheckDiagnostic } from "./check-diagnostics";
 import { getConfig } from "./config";
 import { classifyDiagnostic, sessionDiagnostics } from "./diagnostics";
 import type { Message } from "./providers/types";
@@ -213,4 +213,18 @@ describe("owner diagnostics projection (#982)", () => {
       }),
     ).toEqual({ kind: "compliance", recordedAt: 1000, checks: [{ code: "license", status: "fail" }] });
   });
+});
+
+it("preserves SDK compatibility failures as safe named diagnostics (#984)", () => {
+  const checks = checksFromReport(
+    "Compliance: 14 pass, 1 fail\nFAIL: SDK import dependencies — source filename, Bearer private-token and arbitrary diagnostic text\n",
+  );
+  expect(checks).toEqual([{ code: "sdk_imports", status: "fail" }]);
+  const read = readCheckDiagnostic({ kind: "compliance", recordedAt: 123, checks });
+  expect(read?.checks).toEqual(checks);
+  expect(explainChecks(checks)).toEqual([
+    { code: "sdk_imports", status: "fail", name: "SDK import dependencies", remediation: expect.stringContaining("compatible SDK") },
+  ]);
+  expect(JSON.stringify(read)).not.toContain("private-token");
+  expect(JSON.stringify(read)).not.toContain("source filename");
 });

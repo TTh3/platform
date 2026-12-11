@@ -96,7 +96,7 @@ async function anthropic(req: Request): Promise<Response> {
   // tool results or the platform's follow-up prompt, so each turn picks its own.
   const typed = body.messages
     .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.role === "user" && typeof m.content === "string" && !/^(?:The (?:action completed|tool action above)|Continue the unfinished requested work)/.test(m.content));
+    .filter(({ m }) => m.role === "user" && typeof m.content === "string" && !/^(?:The (?:action completed|tool action above)|Continue the unfinished requested work|Original user request:)/.test(m.content));
   const latest = typed.at(-1);
   const script = JSON.stringify(latest?.m.content ?? "");
   if (script.includes("truncated")) return new Response('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Now let me build"}}\n\n');
@@ -151,6 +151,7 @@ async function internet(req: Request): Promise<Response> {
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(import.meta.dirname, "../../packages/backend/migrations"));
   return {
+    resolve: { tsconfigPaths: true },
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.toml" },

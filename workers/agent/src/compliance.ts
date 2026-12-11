@@ -7,6 +7,7 @@
 // adapter below stands in for the package's mapFileSource.
 import { checkNoAds } from "../../../packages/compliance/src/checks/no-ads";
 import { checkNoPayments } from "../../../packages/compliance/src/checks/no-payments";
+import { checkSdkImports } from "../../../packages/compliance/src/checks/sdk-imports";
 import type { FileSource } from "../../../packages/compliance/src/lib/file-source";
 import type { CheckResult } from "../../../packages/compliance/src/types";
 import type { StoreConfig } from "./config";
@@ -25,12 +26,13 @@ function mapSource(files: Map<string, string>): FileSource {
 
 /**
  * The shared platform rules both stores forbid outright: payments and ads.
+ * SDK dependency compatibility is also checked for legacy drafts without fas.json.
  * These are hard rules, so deploy and push_update refuse to ship a failure
  * (infra-exec.ts) rather than leave it to app CI after the push.
  */
 export function runSharedChecks(files: Map<string, string>): Promise<CheckResult[]> {
   const source = mapSource(files);
-  return Promise.all([checkNoPayments(source), checkNoAds(source)]);
+  return Promise.all([checkNoPayments(source), checkNoAds(source), checkSdkImports(source)]);
 }
 
 /** One FAIL line per failing shared check, with its fix. */

@@ -10,7 +10,8 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "paths": { "@babel/parser": ["./node_modules/@babel/parser"] }
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]

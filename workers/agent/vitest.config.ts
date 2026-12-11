@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 export default defineConfig({
+  resolve: { tsconfigPaths: true },
   test: {
     environment: "node",
     // Unit tests only; test/runtime/ runs in workerd via vitest.runtime (#7).

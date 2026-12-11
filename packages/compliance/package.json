@@ -49,6 +49,7 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@babel/parser": "7.29.12",
     "postcss": "^8.5.32"
   }
 }

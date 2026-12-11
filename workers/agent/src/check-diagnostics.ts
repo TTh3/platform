@@ -5,6 +5,10 @@ const CHECKS = {
   tracking: ["No tracking SDKs", "Remove forbidden tracking SDK references from source and dependencies."],
   payments: ["No payments (free tier)", "Remove payment APIs, checkout SDKs, payment links and payment manifest members."],
   ads: ["No ads", "Remove ad network scripts, SDKs and packages."],
+  sdk_imports: [
+    "SDK import dependencies",
+    "Inspect the declared and installed SDK public exports. Select a compatible SDK and refresh its lockfile, or change unsupported imports; preserve newer existing SDK dependencies.",
+  ],
   fonts: ["Brand fonts", "Include Manrope and Fraunces in web/src/index.css."],
   css_tokens: ["CSS variables", "Define --paper, --ink and --accent in web/src/index.css."],
   html_meta: ["HTML meta tags", "Set lang, viewport and title in web/index.html."],
@@ -27,6 +31,7 @@ const NAMES: Record<string, CheckCode> = {
   "No payments (free tier)": "payments",
   "No ads": "ads",
   "No ads (free tier)": "ads",
+  "SDK import dependencies": "sdk_imports",
   "Brand fonts": "fonts",
   "Brand fonts (Manrope + Fraunces)": "fonts",
   "CSS variables": "css_tokens",

@@ -192,3 +192,18 @@ describe('workflowDeployProblems', () => {
     expect(workflowDeployProblems(`# do not use secrets.R2_ here\n${keyless}`)).toEqual([]);
   });
 });
+
+it('blocks SDK imports whose declared range cannot provide the entry', async () => {
+  const result = await run(
+    app({
+      'web/package.json': JSON.stringify({
+        scripts: { build: 'vite build' },
+        dependencies: { '@freeappstore/sdk': '^0.14.25' },
+      }),
+      'web/src/App.tsx':
+        'import { getPreference } from "@freeappstore/sdk/persist"; export default () => null;',
+    }),
+  );
+  expect(result.ok).toBe(false);
+  expect(result.failures.join('\n')).toContain('first published in 0.16.18');
+});
