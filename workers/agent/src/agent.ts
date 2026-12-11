@@ -319,13 +319,34 @@ export function emptyNoOutputError(newMessages: Message[], infraRequests: InfraR
 export const STALL_NUDGE = "Now write all the project files using write_file, then call deploy.";
 /** Shown to the creator when the build still stalls after the nudge (#37). */
 export const STALL_VISIBLE_ERROR = "The build stopped before writing any files — please try again.";
+export const UNFINISHED_NUDGE =
+  "Continue the unfinished requested work now using the available tools. Do not stop after announcing a next step. If you cannot continue, explain the concrete blocker.";
+export const UNFINISHED_VISIBLE_ERROR =
+  "The agent stopped before completing the requested work. Your files are saved. Send a message to continue.";
+
+/** Conservative recovery: a next-action announcement after tool use is not a completion summary. */
+export function unfinishedTask(newMessages: Message[], anyToolCallsMade: boolean): boolean {
+  if (!anyToolCallsMade) return false;
+  const reversed = [...newMessages].reverse();
+  const last = reversed.find((message) => !message.internal && message.role === "assistant");
+  if (!last || last.toolCalls?.length) return false;
+  const nudgeMessage = reversed.find((message) => message.internal && message.content === UNFINISHED_NUDGE);
+  const nudge = nudgeMessage ? newMessages.indexOf(nudgeMessage) : -1;
+  if (
+    nudge >= 0 &&
+    !newMessages.slice(nudge + 1).some((message) => message.toolCalls?.length) &&
+    !/\b(?:cannot|can't|unable|blocked|missing|need your|please provide|sign in)\b/i.test(last.content)
+  )
+    return true;
+  return /(?:^|\n)(?:now[,!]?\s+|next[,!]?\s+)?(?:let me|i['’]ll|i will|i am going to|i['’]m going to)\s+(?:now\s+)?(?:build|create|write|implement|add|update|fix|finish|complete|deploy|publish|check|test|read|search)\b[^.!?]*[.:]?\s*$/i.test(
+    last.content.trim(),
+  );
+}
 
 /**
- * What to do when an LLM phase ends in a final answer (#37). A turn on an app
- * that isn't deployed yet, which read files and then answered without writing
- * or requesting infra, is the stall from #37: nudge the model once, and if it
- * stalls again, give up visibly. Deployed apps are left alone, since a
- * read-then-answer turn there is usually a legitimate question.
+ * Recover once from a next-action announcement after tools (#980), or a new
+ * app's read-only stall (#37). Ordinary summaries/questions on deployed apps
+ * remain final. The shared nudge budget prevents repeated paid continuations.
  */
 export function readOnlyStallAction(
   newMessages: Message[],
@@ -333,7 +354,7 @@ export function readOnlyStallAction(
   appId: string | null | undefined,
   alreadyNudged: boolean,
 ): "nudge" | "give_up" | undefined {
-  if (appId || !emptyNoOutputError(newMessages, [], anyToolCallsMade)) return undefined;
+  if (!unfinishedTask(newMessages, anyToolCallsMade) && (appId || !emptyNoOutputError(newMessages, [], anyToolCallsMade))) return undefined;
   return alreadyNudged ? "give_up" : "nudge";
 }
 
@@ -342,11 +363,11 @@ export function readOnlyStallAction(
  * messages. A stalled final answer can be completely empty; providers reject an
  * empty assistant message before a user one, so that one is dropped first.
  */
-export function appendStallNudge(modelMessages: Message[], newMessages: Message[]): void {
+export function appendStallNudge(modelMessages: Message[], newMessages: Message[], prompt = STALL_NUDGE): void {
   for (const list of [modelMessages, newMessages]) {
     const last = list[list.length - 1];
     if (last?.role === "assistant" && !last.content && !last.toolCalls?.length) list.pop();
-    list.push({ role: "user", content: STALL_NUDGE, internal: true });
+    list.push({ role: "user", content: prompt, internal: true });
   }
 }
 

@@ -87,6 +87,35 @@ async function history(sessionId: string) {
 }
 
 describe("alarm loop on a real Durable Object (#41)", () => {
+  it("continues an unfinished announcement after scaffold writes, including across eviction (#980)", async () => {
+    const id = "alarm-premature";
+    await startTurnAndLeave(id, "premature dictionary build");
+    await waitForTurnEnd(id, { evictBetween: true });
+    const files = await runInDurableObject(stubFor(id), async (_i, state) => (await state.storage.get<{ files: Record<string, string> }>("session"))?.files);
+    expect(files?.["web/src/dictionary.ts"]).toContain("hello");
+    const messages = (await history(id)).messages;
+    expect(messages.at(-1)?.content).toBe("Done — finished the dictionary.");
+    expect(messages.filter((message) => message.role === "user")).toHaveLength(2); // public history marks the internal nudge
+    expect(JSON.parse((await sessionRow(id))!.errors ?? "[]")).toEqual([]);
+  });
+
+  it("bounds narrative recovery to one attempt and persists a visible incomplete result (#980)", async () => {
+    const id = "alarm-premature-stubborn";
+    await startTurnAndLeave(id, "premature stubborn dictionary build");
+    await waitForTurnEnd(id);
+    expect((await history(id)).messages.at(-1)?.content).toContain("stopped before completing");
+    const row = (await sessionRow(id))!;
+    expect(JSON.parse(row.errors ?? "[]")).toContainEqual(expect.objectContaining({ source: "agent-incomplete" }));
+    expect(row.output_tokens).toBe(60); // write + premature final + one recovery
+  });
+
+  it("records an interrupted provider EOF instead of silently finishing (#980)", async () => {
+    const id = "alarm-truncated";
+    await startTurnAndLeave(id, "truncated dictionary build");
+    await waitForTurnEnd(id);
+    expect((await history(id)).messages.at(-1)?.content).toContain("anthropic/incomplete-stream");
+    expect(JSON.parse((await sessionRow(id))!.errors ?? "[]")).toContainEqual(expect.objectContaining({ source: "agent-stream", message: expect.stringContaining("incomplete-stream") }));
+  });
   it("finishes a build with the tab closed: one step per alarm, persisted, mirrored to D1", async () => {
     await startTurnAndLeave("alarm-closed-tab", "build a timer");
     expect(await pendingOf("alarm-closed-tab")).toMatchObject({ phase: "main" });

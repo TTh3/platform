@@ -96,12 +96,21 @@ async function anthropic(req: Request): Promise<Response> {
   // tool results or the platform's follow-up prompt, so each turn picks its own.
   const typed = body.messages
     .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.role === "user" && typeof m.content === "string" && !/^The (action completed|tool action above)/.test(m.content));
+    .filter(({ m }) => m.role === "user" && typeof m.content === "string" && !/^(?:The (?:action completed|tool action above)|Continue the unfinished requested work)/.test(m.content));
   const latest = typed.at(-1);
   const script = JSON.stringify(latest?.m.content ?? "");
+  if (script.includes("truncated")) return new Response('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Now let me build"}}\n\n');
   if (script.includes("overloaded")) return Response.json({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, { status: 529 });
   const sawToolResult = JSON.stringify(body.messages.slice((latest?.i ?? -1) + 1)).includes("tool_result");
   if (script.includes("hold") && !sawToolResult) await new Promise<void>((release) => held.push(release));
+  if (script.includes("premature") && sawToolResult) {
+    const transcript = JSON.stringify(body.messages);
+    if (!transcript.includes("Continue the unfinished requested work") || script.includes("stubborn")) {
+      return anthropicSSE([{ type: "text", text: "Now let me build the core dictionary data and screens:" }]);
+    }
+    if (!transcript.includes("tu_resume")) return anthropicSSE([{ type: "tool_use", id: "tu_resume", name: "write_file", input: { path: "web/src/dictionary.ts", content: "export const words = ['hello'];" } }]);
+    return anthropicSSE([{ type: "text", text: "Done — finished the dictionary." }]);
+  }
   if (script.includes("update")) {
     if (sawToolResult) return anthropicSSE([{ type: "text", text: "Updated and live." }]);
     return anthropicSSE([

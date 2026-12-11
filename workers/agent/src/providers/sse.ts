@@ -8,7 +8,14 @@ export async function* readSSELines(body: ReadableStream): AsyncGenerator<string
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buf += decoder.decode();
+        if (buf.startsWith("data: ")) {
+          const raw = buf.slice(6).trim();
+          if (raw && raw !== "[DONE]") yield raw;
+        }
+        break;
+      }
       buf += decoder.decode(value, { stream: true });
       const lines = buf.split("\n");
       buf = lines.pop() || "";

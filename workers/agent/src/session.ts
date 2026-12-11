@@ -17,6 +17,9 @@ import {
   type SessionContext,
   STALL_VISIBLE_ERROR,
   stepDelayMs,
+  UNFINISHED_NUDGE,
+  UNFINISHED_VISIBLE_ERROR,
+  unfinishedTask,
 } from "./agent";
 import type { StoreConfig } from "./config";
 import { getConfig } from "./config";
@@ -840,7 +843,13 @@ export class AgentSession implements DurableObject {
     if (pending.phase === "main-infra" || pending.phase === "followup-infra") return this.runInfraStep(session, pending);
 
     const emit = this.emitter(pending);
-    if (pending.loopIndex >= MAX_LOOPS || !pending.prepared) return this.finishLlmPhase(session, pending);
+    if (pending.loopIndex >= MAX_LOOPS) {
+      const message = "The agent reached this turn's step limit before finishing. Your files are saved. Send a message to continue.";
+      await emit({ type: "error", data: message });
+      pending.newMessages.push({ role: "assistant", content: message });
+      return this.finishLlmPhase(session, pending, `step-limit: ${message}`);
+    }
+    if (!pending.prepared) return this.finishLlmPhase(session, pending);
 
     const files = new Map(Object.entries(session.files));
     const counted = collectUsage(emit);
@@ -891,17 +900,20 @@ export class AgentSession implements DurableObject {
     session.files = Object.fromEntries(files);
     delete session.previewDiagnostics;
     if (step.kind === "final") {
+      const unfinished = unfinishedTask(pending.newMessages, pending.anyToolCalls);
       const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
       if (stall === "nudge") {
         pending.nudged = true;
-        appendStallNudge(pending.prepared.messages, pending.newMessages);
+        appendStallNudge(pending.prepared.messages, pending.newMessages, unfinished ? UNFINISHED_NUDGE : undefined);
         this.commitPhaseMessages(session, pending);
         pending.loopIndex++;
         return stepDelayMs(pending.aiConfig);
       }
       if (stall === "give_up") {
-        await emit({ type: "error", data: STALL_VISIBLE_ERROR });
-        pending.newMessages.push({ role: "assistant", content: STALL_VISIBLE_ERROR });
+        const message = unfinished ? UNFINISHED_VISIBLE_ERROR : STALL_VISIBLE_ERROR;
+        await emit({ type: "error", data: message });
+        pending.newMessages.push({ role: "assistant", content: message });
+        if (unfinished) return this.finishLlmPhase(session, pending, `incomplete-task: ${message}`);
       } else if (step.appended.length === 0 && pending.phase === "main") {
         // Nothing came back at all. A missing follow-up summary needs no notice.
         await emit({ type: "error", data: EMPTY_REPLY_ERROR });
@@ -930,7 +942,15 @@ export class AgentSession implements DurableObject {
         pending.infraQueue.map((toolCall) => ({ toolCall })),
         pending.anyToolCalls,
       );
-    if (terminal) this.logError(terminal.startsWith("empty-no-output") ? "agent-empty" : "agent-stream", terminal);
+    if (terminal)
+      this.logError(
+        terminal.startsWith("empty-no-output")
+          ? "agent-empty"
+          : terminal.startsWith("incomplete-task") || terminal.startsWith("step-limit")
+            ? "agent-incomplete"
+            : "agent-stream",
+        terminal,
+      );
     this.commitPhaseMessages(session, pending);
     if (session.errors.length > MAX_ERRORS) session.errors = session.errors.slice(-MAX_ERRORS);
     this.trimFiles(session);

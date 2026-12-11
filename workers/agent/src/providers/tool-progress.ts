@@ -27,10 +27,12 @@ export class ToolCallBuffer {
   finish(): ToolCall {
     let input: Record<string, unknown> = {};
     try {
-      input = JSON.parse(this.arguments);
+      input = JSON.parse(this.arguments || "{}");
     } catch {
-      /* Execution reports malformed arguments. */
+      throw new Error("Model tool arguments were incomplete. No tools from this step were run. Send a message to continue.");
     }
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new Error("Model tool arguments were invalid. No tools from this step were run.");
     return { id: this.id, name: this.name, input };
   }
 }

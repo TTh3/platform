@@ -1,4 +1,5 @@
 import { BaseAdapter } from "./base";
+import { completionError } from "./completion";
 import { readSSELines } from "./sse";
 import type { Message, StreamEvent, ToolCall, ToolDef } from "./types";
 
@@ -69,6 +70,7 @@ function toGoogleContents(messages: Message[]): unknown[] {
 }
 
 async function* parseGoogleSSE(body: ReadableStream): AsyncGenerator<StreamEvent> {
+  let finish: unknown;
   for await (const raw of readSSELines(body)) {
     let chunk: any;
     try {
@@ -84,8 +86,13 @@ async function* parseGoogleSSE(body: ReadableStream): AsyncGenerator<StreamEvent
       };
     }
 
-    const parts = chunk.candidates?.[0]?.content?.parts;
-    if (!parts) continue;
+    if (chunk.error || chunk.promptFeedback?.blockReason) {
+      yield { type: "error", data: "Model response interrupted (google/provider-error). Send a message to continue." };
+      return;
+    }
+    const candidate = chunk.candidates?.[0];
+    if (candidate?.finishReason) finish = candidate.finishReason;
+    const parts = candidate?.content?.parts ?? [];
 
     for (const part of parts) {
       if (part.text) {
@@ -102,5 +109,7 @@ async function* parseGoogleSSE(body: ReadableStream): AsyncGenerator<StreamEvent
     }
   }
 
-  yield { type: "done", data: "" };
+  const error = completionError("google", finish, !!finish);
+  if (error) yield error;
+  else yield { type: "done", data: "" };
 }

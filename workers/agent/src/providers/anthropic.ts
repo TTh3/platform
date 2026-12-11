@@ -1,4 +1,5 @@
 import { BaseAdapter } from "./base";
+import { completionError } from "./completion";
 import { readSSELines } from "./sse";
 import { ToolCallBuffer } from "./tool-progress";
 import type { Message, StreamEvent, ToolDef } from "./types";
@@ -85,6 +86,8 @@ function toAnthropicMessages(messages: Message[]): unknown[] {
 
 async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEvent> {
   const toolCalls = new Map<number, ToolCallBuffer>();
+  let stopped = false;
+  let reason: unknown;
 
   for await (const raw of readSSELines(body)) {
     let evt: any;
@@ -94,6 +97,12 @@ async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEv
       continue;
     }
 
+    if (evt.type === "error") {
+      yield { type: "error", data: "Model response interrupted (anthropic/provider-error). Send a message to continue." };
+      return;
+    }
+    if (evt.type === "message_stop") stopped = true;
+    if (evt.type === "message_delta" && evt.delta?.stop_reason) reason = evt.delta.stop_reason;
     if (evt.type === "content_block_start") {
       const block = evt.content_block;
       if (block.type === "tool_use") {
@@ -122,5 +131,7 @@ async function* parseAnthropicSSE(body: ReadableStream): AsyncGenerator<StreamEv
     }
   }
 
-  yield { type: "done", data: "" };
+  const error = completionError("anthropic", reason, stopped && toolCalls.size === 0);
+  if (error) yield error;
+  else yield { type: "done", data: "" };
 }

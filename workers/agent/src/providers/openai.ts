@@ -1,5 +1,6 @@
 import type { GatewayConfig } from "./ai-gateway";
 import { BaseAdapter } from "./base";
+import { completionError } from "./completion";
 import { readSSELines } from "./sse";
 import { ToolCallBuffer } from "./tool-progress";
 import type { Message, StreamEvent, ToolDef } from "./types";
@@ -93,6 +94,7 @@ function toOpenAIMessages(messages: Message[]): unknown[] {
 
 async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent> {
   const toolAccum = new Map<number, ToolCallBuffer>();
+  let finish: unknown;
 
   for await (const raw of readSSELines(body)) {
     let chunk: any;
@@ -106,8 +108,13 @@ async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent
       yield { type: "usage", data: JSON.stringify({ input: chunk.usage.prompt_tokens || 0, output: chunk.usage.completion_tokens || 0 }) };
     }
 
-    const delta = chunk.choices?.[0]?.delta;
-    if (!delta) continue;
+    if (chunk.error) {
+      yield { type: "error", data: "Model response interrupted (openai/provider-error). Send a message to continue." };
+      return;
+    }
+    const choice = chunk.choices?.[0];
+    if (choice?.finish_reason) finish = choice.finish_reason;
+    const delta = choice?.delta ?? {};
 
     if (delta.content) {
       yield { type: "text", data: delta.content };
@@ -122,7 +129,7 @@ async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent
       }
     }
 
-    if (chunk.choices?.[0]?.finish_reason && toolAccum.size > 0) {
+    if ((finish === "tool_calls" || finish === "stop") && toolAccum.size > 0) {
       for (const [, acc] of toolAccum) {
         yield { type: "tool_call", data: JSON.stringify(acc.finish()) };
       }
@@ -130,5 +137,7 @@ async function* parseOpenAISSE(body: ReadableStream): AsyncGenerator<StreamEvent
     }
   }
 
-  yield { type: "done", data: "" };
+  const error = completionError("openai", finish, !!finish && toolAccum.size === 0);
+  if (error) yield error;
+  else yield { type: "done", data: "" };
 }

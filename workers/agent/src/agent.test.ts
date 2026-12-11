@@ -4,7 +4,17 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { appendStallNudge, collectUsage, emptyNoOutputError, prepareTurn, readOnlyStallAction, runAgentStep, STALL_NUDGE } from "./agent";
+import {
+  appendStallNudge,
+  collectUsage,
+  emptyNoOutputError,
+  prepareTurn,
+  readOnlyStallAction,
+  runAgentStep,
+  STALL_NUDGE,
+  UNFINISHED_NUDGE,
+  unfinishedTask,
+} from "./agent";
 import { getConfig } from "./config";
 import type { AIConfig, StreamEvent } from "./providers/types";
 
@@ -181,6 +191,20 @@ const step = (prepared = prepareTurn(aiConfig, [], "Update the app", storeConfig
 };
 
 describe("runAgentStep — provider errors (#40)", () => {
+  it("does not execute even a closed tool block if the overall generation hits its response limit", async () => {
+    const body = makeReadFileSSE("write_file", { path: "web/src/App.tsx", content: "must-not-write" });
+    mockFetch(
+      body.replace(
+        'data: {"type":"message_stop"}',
+        'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\ndata: {"type":"message_stop"}',
+      ),
+    );
+    const files = new Map([["web/src/App.tsx", "original"]]);
+    const { run, events } = step(undefined, files);
+    expect(await run()).toMatchObject({ kind: "stream_error", message: expect.stringContaining("response-limit") });
+    expect(files.get("web/src/App.tsx")).toBe("original");
+    expect(events.some((event) => event.type === "tool_result")).toBe(false);
+  });
   it("returns stream_error, and emits it, when Anthropic answers non-2xx", async () => {
     mockFetch(makeAnthropicErrorBody(529, "Overloaded"), 529);
     const { run, events } = step();
@@ -242,6 +266,38 @@ describe("read-only stall helpers (#37)", () => {
     expect(readOnlyStallAction(readOnly, true, null, false)).toBe("nudge");
     expect(readOnlyStallAction(readOnly, true, null, true)).toBe("give_up");
     expect(readOnlyStallAction(readOnly, true, "dict", false)).toBeUndefined();
+  });
+
+  it("recovers a next-action announcement after writes once without treating summaries or questions as unfinished", () => {
+    const writes = [{ role: "assistant" as const, content: "", toolCalls: [{ id: "w", name: "write_file", input: {} }] }];
+    const pending = [...writes, { role: "assistant" as const, content: "Now let me build the core dictionary data and screens:" }];
+    expect(readOnlyStallAction(pending, true, null, false)).toBe("nudge");
+    expect(readOnlyStallAction(pending, true, "existing-app", true)).toBe("give_up");
+    for (const content of [
+      "Done — built it.",
+      "I added the requested screens.",
+      "Should I add search?",
+      "Here is an example: let me build a house.",
+    ]) {
+      expect(unfinishedTask([...writes, { role: "assistant", content }], true)).toBe(false);
+    }
+    expect(unfinishedTask([{ role: "assistant", content: "Now let me explain the design:" }], false)).toBe(false);
+    expect(
+      unfinishedTask(
+        [...pending, { role: "user", content: UNFINISHED_NUDGE, internal: true }, { role: "assistant", content: "On it!" }],
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      unfinishedTask(
+        [
+          ...pending,
+          { role: "user", content: UNFINISHED_NUDGE, internal: true },
+          { role: "assistant", content: "I cannot continue without your API credentials." },
+        ],
+        true,
+      ),
+    ).toBe(false);
   });
 
   it("drops an empty stalled answer so the nudge request stays valid", () => {
