@@ -22,6 +22,7 @@ interface RuntimeTicket {
   label: string;
   tools: RuntimeToolDefinition[];
   issuedAt: number;
+  activatedAt?: number;
   expiresAt: number;
   exp: number;
 }
@@ -81,6 +82,7 @@ runtimeRoutes.post(
         label: typeof body.label === 'string' ? body.label.trim() : '',
         tools: body.tools,
         issuedAt: session.iat,
+        activatedAt: now,
         expiresAt: Math.min(
           now + runtimeLeaseMs(body.mode === 'while-open' ? 'while-open' : 'manual'),
           session.exp * 1000,
@@ -120,7 +122,9 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
     !Number.isFinite(ticket.expiresAt) ||
     ticket.expiresAt <= now ||
     ticket.expiresAt > now + runtimeLeaseMs(ticket.mode) ||
-    !Number.isFinite(ticket.issuedAt)
+    !Number.isFinite(ticket.issuedAt) ||
+    (ticket.activatedAt !== undefined &&
+      (!Number.isFinite(ticket.activatedAt) || ticket.activatedAt > now))
   )
     return c.json({ error: 'invalid_ticket' }, 401);
   const row = await c.env.DB.prepare('SELECT sessions_valid_after FROM users WHERE id = ?')
@@ -140,6 +144,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
           label: ticket.label,
           tools: ticket.tools,
           issuedAt: ticket.issuedAt,
+          ...(ticket.activatedAt === undefined ? {} : { activatedAt: ticket.activatedAt }),
           ticketExpiresAt: ticket.exp * 1000,
           expiresAt: ticket.expiresAt,
         }).replace(
@@ -151,7 +156,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
   );
 });
 
-for (const operation of ['apps', 'tools', 'call'] as const) {
+for (const operation of ['apps', 'tools', 'call', 'control'] as const) {
   const handler = async (c: import('hono').Context<{ Bindings: Env }>) => {
     const user = await requireConsoleUser(c);
     if (c.env.RUNTIME_RATE && !(await c.env.RUNTIME_RATE.limit({ key: user.id })).success)
@@ -164,7 +169,7 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     if (!row) return c.json({ error: 'account_not_found' }, 401);
     const headers = new Headers({ 'X-Runtime-Valid-After': String(row.sessions_valid_after ?? 0) });
     let body: string | undefined;
-    if (operation !== 'apps') {
+    if (operation !== 'apps' && c.req.method !== 'GET') {
       body = await c.req.text();
       if (new TextEncoder().encode(body).length > RUNTIME_LIMITS.maxFrameBytes)
         return c.json({ error: 'request_too_large', outcome: 'not_executed' }, 413);
@@ -173,7 +178,7 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     const id = c.env.APP_RUNTIME!.idFromName(user.id);
     const response = await c.env.APP_RUNTIME!.get(id).fetch(
       new Request(`https://runtime.internal/${operation}`, {
-        method: operation === 'apps' ? 'GET' : 'POST',
+        method: c.req.method,
         headers,
         ...(body === undefined ? {} : { body }),
       }),
@@ -192,8 +197,9 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     }
     return response;
   };
-  if (operation === 'apps') runtimeRoutes.get('/runtime/apps', handler);
-  else
+  if (operation === 'apps' || operation === 'control')
+    runtimeRoutes.get(`/runtime/${operation}`, handler);
+  if (operation !== 'apps')
     runtimeRoutes.post(
       `/runtime/${operation}`,
       bodyLimit({ maxSize: RUNTIME_LIMITS.maxFrameBytes }),

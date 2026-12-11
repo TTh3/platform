@@ -232,6 +232,42 @@ describe('hosted app runtime routes', () => {
     expect(s.requests[1]!.headers.get('Authorization')).toBeNull();
     expect(s.requests[1]!.headers.get('X-Runtime-Valid-After')).toBe('0');
   });
+  it('reserves Console control authority to the authenticated account and forwards exact POST controls', async () => {
+    const s = setup();
+    for (const method of ['GET', 'POST']) {
+      const path = '/v1/runtime/control?uid=other';
+      expect((await app.request(path, { method }, s.env as never)).status).toBe(401);
+      expect(
+        (
+          await app.request(
+            path,
+            { method, headers: { Authorization: await bearer('pantry') } },
+            s.env as never,
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await app.request(
+            path,
+            {
+              method,
+              headers: { Authorization: await bearer('console', 'owner') },
+              ...(method === 'POST' ? { body: JSON.stringify({ action: 'pause_all' }) } : {}),
+            },
+            s.env as never,
+          )
+        ).status,
+      ).toBe(200);
+    }
+    expect(s.names).toEqual(['owner', 'owner']);
+    expect(s.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/control',
+      '/control',
+    ]);
+    expect(await s.requests[1]!.json()).toEqual({ action: 'pause_all' });
+    expect(s.requests[0]!.headers.get('Authorization')).toBeNull();
+  });
   it('refuses successful call content if the account is deleted during the device wait', async () => {
     const s = setup();
     s.state.deleteOnFetch = true;

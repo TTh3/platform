@@ -32,6 +32,33 @@ No offline command queue exists. An unknown outcome means
 an operation might already have run: inspect current state before issuing a new
 mutation. Do not automatically retry it.
 
+## Console controls
+
+Open [Console → Online apps](https://freeappstore.online/app/online-apps) to see
+this account's currently available AI-enabled app sessions. The list shows app and
+device/tab labels, availability mode, expiry and exposed tool names, never food
+logs, sheets, photos or other app content. Refresh checks routing metadata without
+keeping sessions alive or spending a device's tool-call allowance. An app session
+being online does not grant an assistant OAuth permission to read or change it.
+
+- **Disconnect** stops one exact session. Automatic recovery stays stopped for that
+  running instance; reopening an app with remembered consent can connect again.
+- **Pause app** stops all current sessions for that app and blocks new ones across
+  browsers and reloads until **Allow app** is chosen in the Console.
+- **Pause all app access** does the same for the account. **Allow app access** lifts
+  the account pause and preserves individual app pauses.
+
+Allowing access does not reactivate sessions or enable an app's consent settings.
+Reconnect or reopen the app when ready. Revoking during an in-flight action has an
+unknown outcome: it may already have run. Inspect app state and never blindly retry
+a mutation. Pauses do not erase local data, sign the account out or change an
+assistant's OAuth grant. These first-party account controls are not available to
+app-scoped sessions.
+
+The relay persists only bounded access policy metadata. Pauses and resumes update
+a signed-activation cutoff so already-held or legacy activation tickets cannot
+bypass revocation. Policy survives hibernation and daily admission-quota cleanup.
+
 ## App integration
 
 Call `fas.runtime.expose` in response to an explicit user action. Display connection

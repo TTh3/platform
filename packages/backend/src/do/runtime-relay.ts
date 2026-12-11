@@ -41,6 +41,14 @@ interface DailyJoins {
   consumed: Array<{ id: string; expiresAt: number }>;
   account?: AccountUsage;
 }
+interface RuntimeControl {
+  paused: boolean;
+  cutoff: number;
+  apps: Record<string, { paused: boolean; cutoff: number }>;
+}
+const CONTROL_KEY = 'accessControl';
+const MAX_CONTROL_APPS = 128;
+const APP_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 interface Pending {
   socket: WebSocket;
   done: (response: Response) => void;
@@ -160,6 +168,8 @@ export class RuntimeRelay {
       return failure('runtime_disabled', 503);
     }
     const url = new URL(request.url);
+    if (url.pathname === '/control')
+      return this.state.blockConcurrencyWhile(() => this.control(request));
     if (url.pathname === '/connect')
       return this.state.blockConcurrencyWhile(() => this.connect(request));
     let body: Record<string, unknown> = {};
@@ -275,6 +285,99 @@ export class RuntimeRelay {
       }
     });
   }
+  private async accessControl(): Promise<RuntimeControl> {
+    const stored = await this.state.storage.get<RuntimeControl>(CONTROL_KEY);
+    return stored ?? { paused: false, cutoff: 0, apps: {} };
+  }
+
+  private controlSnapshot(policy: RuntimeControl): Response {
+    return json({
+      paused: policy.paused,
+      pausedApps: Object.keys(policy.apps).filter((appId) => policy.apps[appId]!.paused),
+      sessions: this.peers().map(({ peer }) => ({
+        app_id: peer.appId,
+        session_id: peer.id,
+        label: peer.label,
+        expiresAt: peer.expiresAt,
+        ...(peer.mode ? { mode: peer.mode } : {}),
+        tools: peer.tools.map((tool) => tool.name),
+      })),
+    });
+  }
+
+  /** First-party Console controls. Only policy and routing metadata are stored. */
+  private async control(request: Request): Promise<Response> {
+    const policy = await this.accessControl();
+    const validAfter = Number(request.headers.get('X-Runtime-Valid-After') ?? 0);
+    for (const socket of this.state.getWebSockets()) {
+      const peer = this.peer(socket);
+      if (peer && peer.issuedAt <= validAfter) this.close(socket, 'session_revoked');
+    }
+    if (request.method === 'GET') return this.controlSnapshot(policy);
+    if (request.method !== 'POST') return failure('unknown_runtime_operation', 404);
+    let body: Record<string, unknown>;
+    try {
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).length > 1024) return failure('request_too_large', 413);
+      body = JSON.parse(raw);
+    } catch {
+      return failure('invalid_request');
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return failure('invalid_request');
+    const { action, app_id: appId, session_id: sessionId } = body;
+    const targeted = action === 'disconnect';
+    const appAction = action === 'pause_app' || action === 'allow_app';
+    if (
+      (!targeted && !appAction && action !== 'pause_all' && action !== 'allow_all') ||
+      Object.keys(body).some(
+        (key) =>
+          ![
+            'action',
+            ...(targeted || appAction ? ['app_id'] : []),
+            ...(targeted ? ['session_id'] : []),
+          ].includes(key),
+      ) ||
+      ((targeted || appAction) && (typeof appId !== 'string' || !APP_ID_RE.test(appId))) ||
+      (targeted && (typeof sessionId !== 'string' || !RUNTIME_SESSION_RE.test(sessionId)))
+    )
+      return failure('invalid_control');
+    const peers = this.peers();
+    if (targeted) {
+      const selected = peers.find(({ peer }) => peer.appId === appId && peer.id === sessionId);
+      if (!selected) return failure('session_unavailable_refresh_online_apps', 404);
+      // The known sticky reason also works with SDKs predating Console controls.
+      this.close(selected.socket, 'session_revoked');
+      return this.controlSnapshot(policy);
+    }
+    const now = Date.now();
+    // Cutoffs only need to outlive held short-lived tickets. Persistent pauses
+    // survive indefinitely; the metadata map is bounded even for malicious input.
+    for (const id of Object.keys(policy.apps))
+      if (
+        !policy.apps[id]!.paused &&
+        policy.apps[id]!.cutoff < now - RUNTIME_LIMITS.ticketSeconds * 1000
+      )
+        delete policy.apps[id];
+    if (appAction) {
+      const id = appId as string;
+      if (!Object.hasOwn(policy.apps, id) && !peers.some(({ peer }) => peer.appId === id))
+        return failure('app_unavailable_refresh_online_apps', 404);
+      if (!Object.hasOwn(policy.apps, id) && Object.keys(policy.apps).length >= MAX_CONTROL_APPS)
+        return failure('paused_app_limit_allow_one_and_wait', 429);
+      policy.apps[id] = { paused: action === 'pause_app', cutoff: now };
+    } else {
+      policy.paused = action === 'pause_all';
+      policy.cutoff = now;
+    }
+    // Persist before acknowledging revocation. A fresh DO and an app reload
+    // obey the same policy; paused sockets never consume admission slots.
+    await this.state.storage.put(CONTROL_KEY, policy);
+    if (action === 'pause_all' || action === 'pause_app')
+      for (const { socket, peer } of peers)
+        if (action === 'pause_all' || peer.appId === appId) this.close(socket, 'session_revoked');
+    return this.controlSnapshot(policy);
+  }
+
   private async connect(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return failure('expected_websocket');
@@ -284,7 +387,17 @@ export class RuntimeRelay {
     } catch {
       return failure('invalid_connection');
     }
-    const { appId, sessionId, label, tools, expiresAt, issuedAt, ticketExpiresAt, mode } = metadata;
+    const {
+      appId,
+      sessionId,
+      label,
+      tools,
+      expiresAt,
+      issuedAt,
+      activatedAt,
+      ticketExpiresAt,
+      mode,
+    } = metadata;
     if (
       (mode !== undefined && mode !== 'while-open') ||
       typeof ticketExpiresAt !== 'number' ||
@@ -294,6 +407,11 @@ export class RuntimeRelay {
       typeof issuedAt !== 'number' ||
       !Number.isFinite(issuedAt) ||
       typeof appId !== 'string' ||
+      !APP_ID_RE.test(appId) ||
+      (activatedAt !== undefined &&
+        (typeof activatedAt !== 'number' ||
+          !Number.isFinite(activatedAt) ||
+          activatedAt > Date.now())) ||
       typeof sessionId !== 'string' ||
       !RUNTIME_SESSION_RE.test(sessionId) ||
       typeof label !== 'string' ||
@@ -304,6 +422,15 @@ export class RuntimeRelay {
       expiresAt > Date.now() + runtimeLeaseMs(mode === 'while-open' ? mode : undefined)
     )
       return failure('invalid_connection');
+    const policy = await this.accessControl();
+    const appPolicy = policy.apps[appId];
+    const cutoff = Math.max(policy.cutoff, appPolicy?.cutoff ?? 0);
+    if (
+      policy.paused ||
+      appPolicy?.paused ||
+      (cutoff > 0 && (typeof activatedAt !== 'number' || activatedAt <= cutoff))
+    )
+      return this.rejectedSocket('session_revoked');
     const peers = this.peers();
     if (peers.some(({ peer }) => peer.id === sessionId))
       return failure('activation_already_connected', 409);
@@ -515,7 +642,8 @@ export class RuntimeRelay {
         return;
       }
       await this.state.storage.deleteAlarm();
-      await this.state.storage.deleteAll();
+      // Access policy must survive the daily quota cleanup.
+      await this.state.storage.delete('dailyJoins');
     });
   }
 }

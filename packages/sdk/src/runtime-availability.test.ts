@@ -158,6 +158,27 @@ describe('remembered while-open availability', () => {
     expect(availability.status).toBe('error');
   });
 
+  it.each(['error', 'close'])(
+    'keeps a Console revocation stopped after a %s signal and lifecycle changes',
+    async (kind) => {
+      const availability = keep();
+      await flush();
+      if (kind === 'error') latest().message({ kind: 'error', error: 'session_revoked' });
+      else {
+        latest().welcome();
+        await flush();
+        latest().onclose?.({ reason: 'session_revoked' });
+      }
+      await flush();
+      for (const event of ['online', 'pageshow']) windowTarget.dispatchEvent(new Event(event));
+      documentTarget.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(RUNTIME_AVAILABILITY_LIMITS.leaseMs + 1000);
+      expect(availability.error?.code).toBe('session_revoked');
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it('does not retry budget exhaustion or disabled service in the background', async () => {
     const availability = keep();
     await flush();

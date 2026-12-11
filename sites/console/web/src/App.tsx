@@ -18,6 +18,7 @@ import { AudioLibrary } from './AudioLibrary'
 import { TranslationLibrary } from './TranslationLibrary'
 import { Landing } from './Landing'
 import { LibraryTabs } from './LibraryTabs'
+import { OnlineApps } from './OnlineApps'
 import { BASE, SiteNav, go } from './SiteNav'
 
 // Lazy — the builder is a large react-router island; keep it out of the console's
@@ -29,7 +30,7 @@ const fas = initApp({ appId: 'console' })
 // arrow would refetch every panel on each App render (#772).
 const getToken = () => fas.auth.token
 
-type View = 'dashboard' | 'app-detail' | 'publish' | 'generate' | 'ui-library' | 'builder' | 'audio-library' | 'translations'
+type View = 'dashboard' | 'app-detail' | 'publish' | 'generate' | 'ui-library' | 'builder' | 'audio-library' | 'translations' | 'online-apps'
 
 interface AppEntry {
   id: string
@@ -93,6 +94,7 @@ function parseRoute(): { view: View; appId: string | null } {
   const appMatch = path.match(/^\/apps\/([a-z0-9-]+)(?:\/(.+))?$/)
   if (appMatch) return { view: 'app-detail', appId: appMatch[1] }
   if (path === '/publish') return { view: 'publish', appId: null }
+  if (path === '/online-apps') return { view: 'online-apps', appId: null }
   if (path === '/translations') return { view: 'translations', appId: null }
   if (path === '/library' || path === '/audio-library') return { view: 'audio-library', appId: null }
   if (path === '/generate') return { view: 'generate', appId: null }
@@ -219,6 +221,7 @@ export default function App() {
           />
         )}
         {view === 'publish' && <PublishView getToken={getToken} />}
+        {view === 'online-apps' && <OnlineApps accountId={user.id} getToken={getToken} />}
         {view === 'generate' && <GeneratePage fas={fas} />}
         {view === 'ui-library' && <UILibraryView />}
       </main>

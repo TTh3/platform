@@ -17,6 +17,7 @@ export function go(path: string) {
 
 const SECTIONS = [
   { path: '/', label: 'Apps' },
+  { path: '/online-apps', label: 'Online apps' },
   { path: '/build', label: 'Build' },
   { path: '/publish', label: 'Publish' },
   { path: '/generate', label: 'Generate' },
@@ -28,6 +29,7 @@ function currentSection(): string | null {
   if (path === '/' || path.startsWith('/apps/')) return '/'
   if (path === '/build' || path === '/build/' || path.startsWith('/build/app/')) return '/build'
   if (path === '/publish') return '/publish'
+  if (path === '/online-apps') return '/online-apps'
   if (['/library', '/audio-library', '/translations'].includes(path)) return '/library'
   if (path === '/generate') return '/generate'
   return null
