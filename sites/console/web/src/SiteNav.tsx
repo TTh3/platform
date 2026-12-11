@@ -20,7 +20,7 @@ const SECTIONS = [
   { path: '/build', label: 'Build' },
   { path: '/publish', label: 'Publish' },
   { path: '/generate', label: 'Generate' },
-  { path: '/audio-library', label: 'Audio' },
+  { path: '/library', label: 'Library' },
 ]
 
 function currentSection(): string | null {
@@ -28,7 +28,7 @@ function currentSection(): string | null {
   if (path === '/' || path.startsWith('/apps/')) return '/'
   if (path === '/build' || path === '/build/' || path.startsWith('/build/app/')) return '/build'
   if (path === '/publish') return '/publish'
-  if (path === '/audio-library') return '/audio-library'
+  if (['/library', '/audio-library', '/translations'].includes(path)) return '/library'
   if (path === '/generate') return '/generate'
   return null
 }

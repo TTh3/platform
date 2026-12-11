@@ -46,7 +46,7 @@ export function Landing({ onSignIn }: { onSignIn: (provider: 'github' | 'apple')
             Sign in with GitHub
           </button>
         </div>
-        <p className="mt-6 text-sm"><a href={`${BASE}/audio-library`} className="text-accent hover:underline">Browse the public audio library</a></p>
+        <p className="mt-6 text-sm"><a href={`${BASE}/library`} className="text-accent hover:underline">Browse the public audio and translation library</a></p>
         <p className="mt-6 text-xs text-muted">
           Part of{' '}
           <a href="https://freeappstore.online" target="_blank" rel="noopener noreferrer" className="underline hover:text-ink">
