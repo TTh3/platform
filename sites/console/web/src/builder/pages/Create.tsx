@@ -353,7 +353,6 @@ export function Create() {
                 {appId && (
                   <button onClick={() => navigate(`/app/${appId}/keys`)} title="Manage this app's API keys" className="text-xs font-semibold shrink-0 text-muted bg-transparent border-0 cursor-pointer">APIs</button>
                 )}
-
               </>
             ) : (
               <span className="text-xs text-muted flex-1">Draft workspace</span>
@@ -384,7 +383,6 @@ export function Create() {
           />
         </div>
       </div>
-
     </div>
   );
 }

@@ -23,6 +23,8 @@ export function WorkspacePreview({ accountId, sessionId, isStreaming, updateSign
   const snapshot = workspace.snapshot;
   const revision = snapshot?.revision;
   const errors = diagnostics && diagnostics.revision === revision ? diagnostics.errors : [];
+  const repairScope = useRef('');
+  repairScope.current = `${accountId}:${sessionId}:${revision}`;
 
   useEffect(() => { setMode('draft'); setDiagnostics(null); }, [accountId, sessionId]);
 
@@ -93,10 +95,12 @@ export function WorkspacePreview({ accountId, sessionId, isStreaming, updateSign
       <pre className="whitespace-pre-wrap break-words text-xs mt-1 text-ink">{errors.join('\n\n')}</pre>
       <button type="button" disabled={repairing || isStreaming || workspace.cached} onClick={async () => {
         if (!sessionId || !revision) return;
+        const scope = repairScope.current;
         setRepairing(true);
         setRepairError(null);
         try {
           const response = await fetch(`${AGENT_URL}/session/${sessionId}/workspace`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ revision, errors }) });
+          if (repairScope.current !== scope) return;
           if (!response.ok) { setRepairError(response.status === 409 ? 'The draft changed. Wait for its new preview, then try again.' : 'Could not send diagnostics. Retry when connected.'); workspace.refresh(); return; }
           onRepair();
         } catch {
