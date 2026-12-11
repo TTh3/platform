@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Nav } from "../components/Nav";
 import { ChatMessage } from "../components/ChatMessage";
-import { DeployLog } from "../components/DeployLog";
+import { WorkspacePreview } from "../components/studio/WorkspacePreview";
 import { MyAppsConsole } from "../components/MyAppsConsole";
 import { Segmented } from "../components/studio/Segmented";
 import { SettingsPanel } from "../components/studio/SettingsPanel";
 import { Toolbar } from "../components/studio/Toolbar";
 import { CopyLogButton } from "../components/studio/CopyLogButton";
-import { PublishModal } from "../components/studio/PublishModal";
 import { DeployStatusBar } from "../components/studio/DeployStatusBar";
 import type { StudioSettings } from "../components/studio/types";
 import { useAuth } from "../hooks/useAuth";
 import { useAgent, type AIConfig } from "../hooks/useAgent";
 import { useSpeech } from "../hooks/useSpeech";
+import { registerConsoleReloadGuard } from "../../console-update";
+import { saveBuilderDraft, useBuilderDraftInput } from "../../useBuilderDraftInput";
 import { PROVIDERS, MODEL_OPTIONS, fetchVaultStatus, getKey, getDefaultProvider, toVaultProvider, fromVaultProvider, type VaultKeyStatus } from "../lib/ai-keys";
 
 export function Create() {
@@ -44,11 +45,10 @@ export function Create() {
   const [temperature, setTemperature] = useState(0.7);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [vaultKeys, setVaultKeys] = useState<VaultKeyStatus[]>([]);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValue, setInputValue] = useBuilderDraftInput(user?.id ?? null, agent.currentProjectId);
   const [visibleCount, setVisibleCount] = useState(10);
   const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat");
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [publishResult, setPublishResult] = useState<{ url: string; audit: any } | null>(null);
+  const [workspaceActive, setWorkspaceActive] = useState(false);
   const wasStreamingRef = useRef(false);
 
   // Sync the URL's app id into the selected project.
@@ -59,13 +59,14 @@ export function Create() {
   // or mistyped links) would silently show the newest project under the wrong
   // URL. Send it to the project bound to that app, else to the list (#590).
   useEffect(() => {
-    if (!routeId || agent.projectsLoading || agent.projectsError) return;
+    // Auth and project loading settle in separate effects. An empty list in
+    // between them is not evidence that this draft URL is invalid; successful
+    // first-time loading seeds a project, so validation can wait for that list.
+    if (!user || loading || !routeId || agent.projectsLoading || agent.projectsError || agent.projects.length === 0) return;
     if (agent.projects.some((p) => p.id === routeId)) return;
     const bound = agent.projects.find((p) => p.appId === routeId);
     navigate(bound ? `/app/${bound.id}` : "/", { replace: true });
-  }, [routeId, agent.projectsLoading, agent.projectsError, agent.projects]);
-  // The publish banner belongs to the project it was published from.
-  useEffect(() => { setPublishResult(null); }, [agent.currentProjectId]);
+  }, [user?.id, loading, routeId, agent.projectsLoading, agent.projectsError, agent.projects]);
 
   // Auto-speak: when a turn finishes (streaming true→false) and auto-speak is
   // on, read the latest assistant message aloud.
@@ -90,6 +91,12 @@ export function Create() {
     fetchVaultStatus().then(setVaultKeys);
   }, [user?.id]);
   useEffect(() => { speech.cancel(); }, [agent.currentProjectId]);
+  useEffect(() => { setWorkspaceActive(false); }, [agent.currentProjectId]);
+  useEffect(() => registerConsoleReloadGuard(() => {
+    if (agent.isStreaming || workspaceActive) return "Wait for the current build to finish before updating.";
+    if (agent.queuedMessages.length) return "Wait for queued requests to finish before updating.";
+    return null;
+  }, () => saveBuilderDraft(user?.id ?? null, agent.currentProjectId, inputValue)), [user?.id, agent.currentProjectId, agent.isStreaming, workspaceActive, agent.queuedMessages.length, inputValue]);
 
   const vaultMap = new Map(vaultKeys.map((k) => [k.provider, k]));
   const providerCfg = PROVIDERS.find((p) => p.type === provider);
@@ -173,7 +180,6 @@ export function Create() {
   const appId = currentProject?.appId;
   const previewUrl = currentProject?.appUrl
     || (appId ? `https://${appId}.freeappstore.online` : null);
-  const showPreview = !!previewUrl;
 
   if (!user) {
     return (
@@ -182,7 +188,7 @@ export function Create() {
         <main className="flex flex-col items-center justify-center text-center min-h-[60vh] p-[4rem_1.5rem] max-w-[640px] m-[0_auto]">
           <h1 className="font-display text-5xl font-extrabold tracking-tight mb-3 text-ink-strong">VibeCode</h1>
           <p className="text-lg mb-8 text-muted max-w-[480px]">
-            Describe the app you want. An AI agent builds it, deploys it, and you get a live app on FreeAppStore — in minutes.
+            Describe the app you want. An AI agent builds your draft. Try it in the preview, then publish when you are ready.
           </p>
           <button onClick={signIn} className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold text-white bg-accent">
             Sign in with GitHub to start
@@ -359,15 +365,14 @@ export function Create() {
                 {appId && (
                   <button onClick={() => navigate(`/app/${appId}/keys`)} title="Manage this app's API keys" className="text-xs font-semibold shrink-0 text-muted bg-transparent border-0 cursor-pointer">APIs</button>
                 )}
-                {publishResult ? (
-                  <a href={publishResult.url} target="_blank" rel="noopener" className="text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 bg-success text-white no-underline">Live</a>
-                ) : (
-                  <button onClick={() => setPublishOpen(true)} className="text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 bg-accent text-white border-0 cursor-pointer">Publish</button>
-                )}
               </>
             ) : (
-              <span className="text-xs text-muted">No preview yet</span>
+              <span className="text-xs text-muted flex-1">Draft workspace</span>
             )}
+            <button type="button" disabled={agent.isStreaming || workspaceActive || !keyReady} onClick={() => {
+              setMobileTab("chat");
+              void agent.sendMessage("Publish the current draft without rewriting its features. Use the normal deploy or push_update action, run the required Actions checks, and report the deployment outcome honestly. A provisioned repository alone is not a live app.", { provider, model, apiKey: getKey(provider), temperature, maxTokens: 16384 } as AIConfig);
+            }} className="text-xs px-3 py-1 rounded-control-sm font-semibold shrink-0 bg-accent text-white border-0 cursor-pointer disabled:opacity-50">Publish draft</button>
           </div>
           <DeployStatusBar
             isStreaming={agent.isStreaming}
@@ -377,28 +382,20 @@ export function Create() {
             retryConfig={{ provider, model, apiKey: getKey(provider), temperature, maxTokens: 16384 } as AIConfig}
             onSwitchToChat={() => setMobileTab("chat")}
           />
-          {publishResult && (
-            <div className="flex items-center gap-2 shrink-0 text-xs p-[0.35rem_0.75rem] bg-[color-mix(in_srgb,_var(--success)_10%,_var(--panel))] border-b border-line">
-              <span className="text-success">●</span>
-              <span>Published at <a href={publishResult.url} target="_blank" rel="noopener" className="font-semibold text-accent">{publishResult.url.replace("https://", "")}</a></span>
-              {publishResult.audit && <span className="text-muted">· Audit: {publishResult.audit.pass} pass{publishResult.audit.fail > 0 ? `, ${publishResult.audit.fail} fail` : ""}</span>}
-            </div>
-          )}
-          <div className="flex-1 flex items-center justify-center bg-(--paper-deep) min-h-0 overflow-hidden">
-            {showPreview ? <iframe src={previewUrl} title="Preview" sandbox="allow-scripts allow-same-origin" className="w-full h-full border-0 bg-(--paper-deep)"  /> :
-             agent.deployState ? <DeployLog state={agent.deployState} /> :
-             <div className="text-center p-8 text-muted"><p>Your app will appear here once deployed.</p></div>}
-          </div>
+          <WorkspacePreview
+            accountId={String(user.id)}
+            sessionId={agent.currentProjectId}
+            isStreaming={agent.isStreaming}
+            updateSignal={agent.messages.length}
+            liveUrl={previewUrl}
+            onActivityChange={setWorkspaceActive}
+            onRepair={() => {
+              setMobileTab("chat");
+              void agent.sendMessage("Fix the current browser preview errors and update the draft. Keep it as a draft; do not deploy.", { provider, model, apiKey: getKey(provider), temperature, maxTokens: 16384 } as AIConfig);
+            }}
+          />
         </div>
       </div>
-      {publishOpen && appId && (
-        <PublishModal
-          appId={appId}
-          appName={currentProject?.name || appId}
-          onClose={() => setPublishOpen(false)}
-          onPublished={(url, audit) => setPublishResult({ url, audit })}
-        />
-      )}
     </div>
   );
 }

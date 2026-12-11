@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Resolve the shared compliance parser from this Worker’s own dependency tree.
+[alias]
+"@babel/parser" = "@babel/parser/lib/index.js"
+
 [vars]
 RUNTIME_ENABLED = "1"
 API_BASE = "https://api.freeappstore.online"
@@ -14,6 +18,11 @@ AGENT_BASE = "https://agent.freeappstore.online"
 [[services]]
 binding = "API_SERVICE"
 service = "freeappstore-api"
+
+# Read-only agent inspection retains all agent owner/audience checks.
+[[services]]
+binding = "AGENT_SERVICE"
+service = "freeappstore-agent"
 
 [[routes]]
 pattern = "mcp.freeappstore.online/*"

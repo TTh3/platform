@@ -4,7 +4,17 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { appendStallNudge, collectUsage, emptyNoOutputError, prepareTurn, readOnlyStallAction, runAgentStep, STALL_NUDGE } from "./agent";
+import {
+  appendStallNudge,
+  collectUsage,
+  emptyNoOutputError,
+  prepareTurn,
+  readOnlyStallAction,
+  runAgentStep,
+  STALL_NUDGE,
+  UNFINISHED_NUDGE,
+  unfinishedTask,
+} from "./agent";
 import { getConfig } from "./config";
 import type { AIConfig, StreamEvent } from "./providers/types";
 
@@ -124,23 +134,23 @@ function mockFetch(responseBody: string, status = 200) {
 }
 
 /** Make a minimal SSE body that yields a single Anthropic error event (non-2xx path). */
-function makeAnthropicErrorBody(status: number, errorText: string) {
+function makeAnthropicErrorBody(_status: number, errorText: string) {
   // Non-2xx: body is plain text error, not SSE
   return errorText;
 }
 
 /** Make an SSE body that simulates a read_file tool call then stop. */
-function makeReadFileSSE(): string {
-  const toolUseBlock = { type: "tool_use", id: "tu_1", name: "read_file", input: {} };
+function makeReadFileSSE(name = "read_file", input: Record<string, unknown> = { path: "web/src/App.tsx" }): string {
+  const toolUseBlock = { type: "tool_use", id: "tu_1", name, input: {} };
   const lines: string[] = [
     `data: ${JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 20 } } })}`,
     `data: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: toolUseBlock })}`,
-    `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"web/src/App.tsx"}' } })}`,
+    `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } })}`,
     `data: ${JSON.stringify({ type: "content_block_stop", index: 0 })}`,
     `data: ${JSON.stringify({ type: "message_delta", delta: {}, usage: { output_tokens: 10 } })}`,
     `data: ${JSON.stringify({ type: "message_stop" })}`,
   ];
-  return lines.join("\n") + "\n";
+  return `${lines.join("\n")}\n`;
 }
 
 describe("token usage (#16)", () => {
@@ -181,6 +191,20 @@ const step = (prepared = prepareTurn(aiConfig, [], "Update the app", storeConfig
 };
 
 describe("runAgentStep — provider errors (#40)", () => {
+  it("does not execute even a closed tool block if the overall generation hits its response limit", async () => {
+    const body = makeReadFileSSE("write_file", { path: "web/src/App.tsx", content: "must-not-write" });
+    mockFetch(
+      body.replace(
+        'data: {"type":"message_stop"}',
+        'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\ndata: {"type":"message_stop"}',
+      ),
+    );
+    const files = new Map([["web/src/App.tsx", "original"]]);
+    const { run, events } = step(undefined, files);
+    expect(await run()).toMatchObject({ kind: "stream_error", message: expect.stringContaining("response-limit") });
+    expect(files.get("web/src/App.tsx")).toBe("original");
+    expect(events.some((event) => event.type === "tool_result")).toBe(false);
+  });
   it("returns stream_error, and emits it, when Anthropic answers non-2xx", async () => {
     mockFetch(makeAnthropicErrorBody(529, "Overloaded"), 529);
     const { run, events } = step();
@@ -200,9 +224,7 @@ describe("runAgentStep — provider errors (#40)", () => {
 });
 
 describe("runAgentStep — tool_result SSE redaction (#36)", () => {
-  // Invariant: tool_result events carry only { id, tool }. Tool output (file
-  // bodies, search hits, error text) must never be streamed to the builder
-  // chat. session.ts emits the same shape for infra tools.
+  // Safe path/outcome metadata may be public; file bodies and raw results may not.
   it("tool_result events carry no result payload and no file content", async () => {
     mockFetch(makeReadFileSSE());
     const secret = "export default function App() { return <div className='leak-marker'/>; }";
@@ -214,8 +236,23 @@ describe("runAgentStep — tool_result SSE redaction (#36)", () => {
     const toolResults = events.filter((e) => e.type === "tool_result");
     expect(toolResults).toHaveLength(1);
     const payload = JSON.parse(toolResults[0].data as string);
-    expect(payload).toEqual({ id: "tu_1", tool: "read_file" });
+    expect(payload).toEqual({ id: "tu_1", tool: "read_file", input: { path: "web/src/App.tsx" }, isError: false, phase: "completed" });
     expect(toolResults[0].data).not.toContain("leak-marker");
+  });
+
+  it("streams safe write progress before execution without exposing its arguments", async () => {
+    const body = "export default function App() { return <div>private-source-marker</div>; }";
+    mockFetch(makeReadFileSSE("write_file", { path: "web/src/App.tsx", content: body, credential: "credential-marker" }));
+    const files = new Map<string, string>();
+    const { run, events } = step(undefined, files);
+    const outcome = await run();
+    expect(outcome.kind).toBe("continue");
+    expect(files.get("web/src/App.tsx")).toBe(body);
+    expect(JSON.stringify(events)).not.toMatch(/private-source-marker|credential-marker/);
+    const activity = events.filter((event) => event.type.startsWith("tool_")).map((event) => JSON.parse(event.data));
+    expect(activity.map((event) => event.phase)).toEqual(["preparing", "preparing", "queued", "running", "completed"]);
+    expect(activity[1].input.path).toBe("web/src/App.tsx");
+    expect(outcome.kind === "continue" && outcome.appended[0]?.toolCalls?.[0]?.input.content).toBe(body);
   });
 });
 
@@ -229,6 +266,38 @@ describe("read-only stall helpers (#37)", () => {
     expect(readOnlyStallAction(readOnly, true, null, false)).toBe("nudge");
     expect(readOnlyStallAction(readOnly, true, null, true)).toBe("give_up");
     expect(readOnlyStallAction(readOnly, true, "dict", false)).toBeUndefined();
+  });
+
+  it("recovers a next-action announcement after writes once without treating summaries or questions as unfinished", () => {
+    const writes = [{ role: "assistant" as const, content: "", toolCalls: [{ id: "w", name: "write_file", input: {} }] }];
+    const pending = [...writes, { role: "assistant" as const, content: "Now let me build the core dictionary data and screens:" }];
+    expect(readOnlyStallAction(pending, true, null, false)).toBe("nudge");
+    expect(readOnlyStallAction(pending, true, "existing-app", true)).toBe("give_up");
+    for (const content of [
+      "Done — built it.",
+      "I added the requested screens.",
+      "Should I add search?",
+      "Here is an example: let me build a house.",
+    ]) {
+      expect(unfinishedTask([...writes, { role: "assistant", content }], true)).toBe(false);
+    }
+    expect(unfinishedTask([{ role: "assistant", content: "Now let me explain the design:" }], false)).toBe(false);
+    expect(
+      unfinishedTask(
+        [...pending, { role: "user", content: UNFINISHED_NUDGE, internal: true }, { role: "assistant", content: "On it!" }],
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      unfinishedTask(
+        [
+          ...pending,
+          { role: "user", content: UNFINISHED_NUDGE, internal: true },
+          { role: "assistant", content: "I cannot continue without your API credentials." },
+        ],
+        true,
+      ),
+    ).toBe(false);
   });
 
   it("drops an empty stalled answer so the nudge request stays valid", () => {

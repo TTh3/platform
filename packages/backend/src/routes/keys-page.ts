@@ -13,9 +13,9 @@ export function renderKeysPage(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>API Keys — FreeAppStore</title>
   <style>
-    :root { --accent: #2563eb; --paper: #ffffff; --panel: #f8fafc; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --danger: #dc2626; --success: #16a34a; }
+    :root { color-scheme: light dark; --accent: #2563eb; --paper: #ffffff; --panel: #f8fafc; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --danger: #dc2626; --success: #16a34a; --info-bg: #eff6ff; --info-ink: #1d4ed8; --info-line: #93c5fd; }
     @media (prefers-color-scheme: dark) {
-      :root { --paper: #0f172a; --panel: #1e293b; --ink: #f1f5f9; --muted: #94a3b8; --line: #334155; }
+      :root { --paper: #0f172a; --panel: #1e293b; --ink: #f1f5f9; --muted: #94a3b8; --line: #334155; --info-bg: #172554; --info-ink: #bfdbfe; --info-line: #1e40af; }
     }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; background: var(--paper); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 15px; line-height: 1.5; }
@@ -29,7 +29,7 @@ export function renderKeysPage(opts: {
     .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 9999px; font-size: 0.7rem; font-weight: 700; }
     .badge-on { background: #dcfce7; color: var(--success); }
     .badge-off { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
-    input[type="password"], input[type="text"] { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--paper); color: var(--ink); font-size: 0.85rem; font-family: inherit; margin: 0.5rem 0; }
+    input[type="password"], input[type="text"], input[type="email"] { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--paper); color: var(--ink); font-size: 0.85rem; font-family: inherit; margin: 0.5rem 0; }
     input:focus { outline: none; border-color: var(--accent); }
     .btn { display: inline-block; padding: 0.45rem 1rem; border: none; border-radius: 0.5rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; font-family: inherit; }
     .btn-primary { background: var(--accent); color: #fff; }
@@ -38,7 +38,7 @@ export function renderKeysPage(opts: {
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
     .alert { padding: 0.75rem 1rem; border-radius: 0.5rem; font-size: 0.85rem; margin-bottom: 1rem; }
-    .alert-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd; }
+    .alert-info { background: var(--info-bg); color: var(--info-ink); border: 1px solid var(--info-line); }
     .back { display: inline-block; margin-top: 1.5rem; color: var(--accent); text-decoration: none; font-size: 0.85rem; font-weight: 600; }
     .docs-link { font-size: 0.75rem; color: var(--accent); text-decoration: none; }
     #status { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }

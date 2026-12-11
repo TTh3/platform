@@ -22,17 +22,17 @@ const broad = 'read write runtime app_read app_write app_destructive';
 async function exchange(body, previous = false) {
   return fetch(`${origin}/${previous ? 'previous-token' : 'token'}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
 }
-async function authorize(codeScope, legacy = false, previous = false) {
+async function authorize(codeScope, legacy = false, previous = false, requested = broad, existingClient) {
   const redirect = `${origin}/client-callback`;
-  const registered = await fetch(`${origin}/register`, {
+  const registered = existingClient ? undefined : await fetch(`${origin}/register`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_name: 'Scope regression fixture', redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
   });
-  assert(registered.ok, `registration HTTP ${registered.status}`);
-  const client = await registered.json();
+  if (registered) assert(registered.ok, `registration HTTP ${registered.status}`);
+  const client = existingClient ? { client_id: existingClient } : await registered.json();
   const verifier = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
   const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
-  const query = new URLSearchParams({ client_id: client.client_id, redirect_uri: redirect, response_type: 'code', scope: broad, code_challenge: challenge, code_challenge_method: 'S256', ...(legacy ? { legacy: '1' } : {}) });
+  const query = new URLSearchParams({ client_id: client.client_id, redirect_uri: redirect, response_type: 'code', scope: requested, code_challenge: challenge, code_challenge_method: 'S256', ...(legacy ? { legacy: '1' } : {}) });
   const authorized = await fetch(`${origin}/authorize?${query}`, { redirect: 'manual' });
   assert.equal(authorized.status, 302);
   const code = new URL(authorized.headers.get('location')).searchParams.get('code');
@@ -69,6 +69,33 @@ try {
   assert.equal(full.canWrite, true);
   assert.equal(full.tokenScopeVersion, 1);
   assert(full.appPermissions.includes('app_write'));
+  // Reproduce ChatGPT's original read-only link. Follow the tool challenge into
+  // fresh explicit consent using the same registered client, never a token edit.
+  const readLink = await authorize(undefined, false, false, 'read');
+  async function challenge(token, path, expected) {
+    const denied = await fetch(`${origin}/api/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(denied.status, 403);
+    const error = await denied.json();
+    assert.equal(error.isError, true);
+    const value = error._meta['mcp/www_authenticate'][0];
+    assert.match(value, /error="insufficient_scope"/);
+    const scope = value.match(/(?:^|, )scope="([^"]+)"/)[1];
+    assert.equal(scope, expected);
+    return scope;
+  }
+  const readStepScope = await challenge(readLink.access_token, 'app-read', 'read app_read');
+  const readStep = await authorize(undefined, false, false, readStepScope, readLink.client);
+  assert.deepEqual((await props(readStep.access_token)).appPermissions, ['app_read']);
+  const writeStepScope = await challenge(readStep.access_token, 'app-write', 'read app_read app_write');
+  const writeStep = await authorize(undefined, false, false, writeStepScope, readLink.client);
+  assert.deepEqual((await props(writeStep.access_token)).appPermissions, ['app_read', 'app_write']);
+  assert.deepEqual((await props(readLink.access_token)).scopes, ['read'], 'step-up must not broaden or revoke the original read token');
+  assert.deepEqual((await props(readStep.access_token)).scopes, ['read', 'app_read']);
+  const stepRefresh = await exchange({ grant_type: 'refresh_token', client_id: writeStep.client, refresh_token: writeStep.refresh_token, scope: 'read app_read' });
+  assert(stepRefresh.ok);
+  const narrowedStepToken = (await stepRefresh.json()).access_token;
+  assert.deepEqual((await props(narrowedStepToken)).appPermissions, ['app_read']);
+  await challenge(narrowedStepToken, 'app-write', 'read app_read app_write');
   const narrowedCode = await authorize('read app_read');
   const codeProps = await props(narrowedCode.access_token);
   assert.deepEqual(codeProps.scopes, ['read', 'app_read']);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checkArtifactFiles, registersServiceWorker } from './artifact.js';
 
@@ -24,6 +25,19 @@ describe('built artifact compliance', () => {
 });
 
 describe('service worker registration', () => {
+  it('finds the actual console bootstrap that registers the shell worker', () => {
+    const script = readFileSync(
+      new URL('../../../sites/console/web/public/register-shell.js', import.meta.url),
+      'utf8',
+    );
+    const html = readFileSync(
+      new URL('../../../sites/console/web/index.html', import.meta.url),
+      'utf8',
+    );
+    expect(html).toContain('<script src="./register-shell.js"></script>');
+    expect(registersServiceWorker('register-shell.js', script)).toBe(true);
+  });
+
   it('finds a minified registration call', () => {
     expect(
       registersServiceWorker('assets/i.js', 'navigator.serviceWorker.register(e,{scope:"/"})'),

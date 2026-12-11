@@ -3,6 +3,32 @@ type AgentStatus = {
   appUrl?: string | null;
   deployStatus?: { phase?: string; error?: string } | null;
   messageCount?: number;
+  fileCount?: number;
+  diagnostics?: {
+    turn?: { phase?: string | null; loopIndex?: number | null; heartbeatAgeMs?: number | null; heartbeatStale?: boolean | null };
+    steps?: {
+      items?: Array<{
+        name: string;
+        phase: string;
+        checks?: Array<{ name: string; status: string; remediation?: string }>;
+        issues?: Array<{
+          code: string;
+          explanation: string;
+          packageEntry?: string;
+          file?: string;
+          compilerCode?: string;
+          expectedArguments?: number;
+          actualArguments?: number;
+        }>;
+      }>;
+    };
+    errors?: Array<{ code: string; explanation: string; httpStatus?: number }>;
+    preview?: {
+      revision?: string;
+      errors?: Array<{ code: string; explanation: string; packageEntry?: string; packageVersion?: string; importer?: string }>;
+    };
+    evidence?: { historicalLimit?: string };
+  };
   devStatus?: { state?: string; detail?: string } | null;
 };
 
@@ -10,6 +36,7 @@ type ActivityToolResult = { id: string; content?: string; isError?: boolean };
 
 type ActivityMessage = {
   role: string;
+  internal?: boolean;
   content?: string;
   toolCalls?: Array<{ id?: string; name: string; input?: { path?: string; id?: string } }>;
   toolResults?: ActivityToolResult[];
@@ -34,7 +61,34 @@ export function formatAgentStatus(sessionId: string, status: AgentStatus): strin
     `Deploy phase: ${status.deployStatus?.phase ?? "—"}${status.deployStatus?.error ? ` (${safeSummary(status.deployStatus.error, 200)})` : ""}`,
     status.appUrl ? `Live: ${status.appUrl}` : status.appId ? `URL (once live): https://${status.appId}.freeappstore.online` : "",
     `Messages: ${status.messageCount ?? 0}`,
+    status.fileCount !== undefined ? `Files: ${status.fileCount}` : "",
   ].filter(Boolean);
+  const diagnostics = status.diagnostics;
+  if (diagnostics) {
+    const turn = diagnostics.turn;
+    if (turn?.phase)
+      lines.push(
+        `Turn: ${turn.phase}, loop ${turn.loopIndex ?? "unknown"}${turn.heartbeatAgeMs !== null && turn.heartbeatAgeMs !== undefined ? `, heartbeat ${Math.round(turn.heartbeatAgeMs / 1000)}s ago` : ""}${turn.heartbeatStale ? " (stale; read did not alter the turn)" : ""}`,
+      );
+    for (const step of diagnostics.steps?.items ?? []) {
+      const failures = (step.checks ?? []).filter((check) => check.status === "fail");
+      for (const check of failures) lines.push(`Check failed: ${check.name}${check.remediation ? ` — ${check.remediation}` : ""}`);
+      for (const issue of step.issues ?? [])
+        lines.push(
+          `Build issue: ${issue.code} — ${issue.explanation}${issue.packageEntry ? ` Import: ${issue.packageEntry}.` : ""}${issue.file ? ` File: ${issue.file}.` : ""}${issue.compilerCode ? ` ${issue.compilerCode}.` : ""}`,
+        );
+      if (step.phase === "failed" && !failures.length)
+        lines.push(`Step failed: ${step.name}; detailed cause unavailable in retained evidence.`);
+    }
+    for (const error of (diagnostics.errors ?? []).slice(-3))
+      lines.push(`Recorded error: ${error.code}${error.httpStatus ? ` (HTTP ${error.httpStatus})` : ""} — ${error.explanation}`);
+    if (diagnostics.preview?.revision) lines.push(`Preview revision: ${diagnostics.preview.revision}`);
+    for (const error of diagnostics.preview?.errors ?? [])
+      lines.push(
+        `Preview error: ${error.code} — ${error.explanation}${error.packageEntry ? ` Import: ${error.packageEntry}${error.packageVersion ? `@${error.packageVersion}` : ""}.` : ""}${error.importer ? ` File: ${error.importer}.` : ""}`,
+      );
+    lines.push("Diagnostics cover retained evidence only; missing historical causes and timings are unavailable.");
+  }
   return lines.join("\n");
 }
 
@@ -58,6 +112,9 @@ function renderToolResults(message: ActivityMessage, callsById: Map<string, stri
 }
 
 export function formatAgentActivity(sessionId: string, messages: ActivityMessage[], limit = 30, appName?: string | null): string {
+  // Automatic repair/nudge prompts belong to the platform, never the creator.
+  // Keep any actual tool rows, but omit hidden model-facing instruction text.
+  messages = messages.filter((message) => !message.internal || message.toolCalls?.length || message.toolResults?.length);
   if (!messages.length) return `Session **${sessionId}**: no messages yet.`;
   const recent = messages.slice(-limit);
   const callsById = new Map<string, string>();

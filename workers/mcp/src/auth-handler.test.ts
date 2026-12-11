@@ -505,6 +505,35 @@ describe("consent step", () => {
     expect(publicFetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { scopes: ["read"], notice: "Live app access was not requested." },
+    { scopes: ["app_write"], notice: "Live app access was not requested." },
+    { scopes: ["app_read"], notice: "Live app access is read-only." },
+  ])("explains missing live access without expanding requested scopes: $scopes", async ({ scopes, notice }) => {
+    const { env, completeAuthorization } = makeEnv({ authRequest: { ...AUTH_REQUEST, scope: scopes } });
+    stubExchange(() => Response.json({ fas_session: SESSION }));
+    const flow = await startFlow(env);
+    const page = await callback(env, callbackUrl(flow), flow.cookie);
+    const html = await page.text();
+    expect(html).toContain(notice);
+    expect(html).toContain("https://freeappstore.online/connect-ai#permissions");
+    expect(completeAuthorization).not.toHaveBeenCalled();
+    // Even forged form scope fields cannot broaden the pending client request.
+    const response = await AuthHandler.request(
+      `${HTTPS}/callback`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: flow.cookie },
+        body: new URLSearchParams({ nonce: flow.nonce, decision: "allow", scope: "app_read app_write" }).toString(),
+      },
+      env,
+    );
+    expect(response.status).toBe(302);
+    const grant = completeAuthorization.mock.calls[0]?.[0];
+    expect(grant?.scope).toEqual(scopes);
+    expect(grant?.props?.scopes).toEqual(scopes);
+  });
+
   it("shows and grants explicit live app scopes independently of publishing permissions", async () => {
     const { env, parseAuthRequest, completeAuthorization } = makeEnv();
     const scopes = ["app_read", "app_write", "app_destructive"];
@@ -517,6 +546,8 @@ describe("consent step", () => {
     expect(html).toContain("results are sent to this AI client");
     expect(html).toContain("Change data in your activated phone/browser app sessions");
     expect(html).toContain("Run destructive tools in your activated phone/browser app sessions");
+    expect(html).toContain("Live app access requested.");
+    expect(html).not.toContain("Live app access was not requested.");
     expect(html).not.toContain("Create apps and change the code of apps you own");
     expect(completeAuthorization).not.toHaveBeenCalled();
     expect((await decide(env, flow, "allow", flow.cookie)).status).toBe(302);

@@ -17,9 +17,11 @@ export function go(path: string) {
 
 const SECTIONS = [
   { path: '/', label: 'Apps' },
+  { path: '/online-apps', label: 'Online apps' },
   { path: '/build', label: 'Build' },
   { path: '/publish', label: 'Publish' },
   { path: '/generate', label: 'Generate' },
+  { path: '/library', label: 'Library' },
 ]
 
 function currentSection(): string | null {
@@ -27,6 +29,8 @@ function currentSection(): string | null {
   if (path === '/' || path.startsWith('/apps/')) return '/'
   if (path === '/build' || path === '/build/' || path.startsWith('/build/app/')) return '/build'
   if (path === '/publish') return '/publish'
+  if (path === '/online-apps') return '/online-apps'
+  if (['/library', '/audio-library', '/translations'].includes(path)) return '/library'
   if (path === '/generate') return '/generate'
   return null
 }
@@ -111,7 +115,7 @@ export function SiteNav({ user, onSignIn, onSignOut }: {
           <img src={`${BASE}/favicon.svg?v=2026-11-18`} alt="FreeAppStore" width={32} height={32} className="size-8" />
           <span aria-hidden="true">Free<span className="text-accent">App</span>Store</span>
         </NavLink>
-        <nav className="order-3 flex basis-full items-center justify-center gap-1 sm:order-none sm:flex-1 sm:basis-auto sm:justify-start">
+        <nav className="order-3 flex basis-full flex-wrap items-center justify-center gap-1 sm:order-none sm:flex-1 sm:basis-auto sm:justify-start">
           {SECTIONS.map((s) => (
             <NavLink
               key={s.path}

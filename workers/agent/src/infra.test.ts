@@ -34,6 +34,37 @@ describe("checkDeployStatus", () => {
 });
 
 describe("getBuildLogs", () => {
+  it.each([false, true])("retains late failed-job evidence with signed redirect=%s and no forwarded credentials", async (redirect) => {
+    const signed = "https://productionresultssa1.blob.core.windows.net/logs/job?signature=private-signature";
+    const mock = vi.fn().mockImplementation(async (input: string, options?: RequestInit) => {
+      if (input.includes("/actions/runs?"))
+        return Response.json({ workflow_runs: [{ id: 123, status: "completed", conclusion: "failure", name: "Deploy" }] });
+      if (input.endsWith("/jobs"))
+        return Response.json({ jobs: [{ id: 456, name: "build", status: "completed", conclusion: "failure", steps: [] }] });
+      if (input.endsWith("/logs") && redirect) return new Response(null, { status: 302, headers: { Location: signed } });
+      if (input === signed) expect(options?.headers).toBeUndefined();
+      return new Response(
+        "installing dependencies\n".repeat(1000) +
+          '\nerror during build:\nMissing "./persist" specifier in "@freeappstore/sdk" package\nBearer private-log-token',
+      );
+    });
+    globalThis.fetch = mock;
+    const result = await getBuildLogs("timer", env, config);
+    expect(result).toContain('Missing "./persist" specifier');
+    expect(result.length).toBeLessThanOrEqual(6000);
+    expect(result).not.toMatch(/private-signature|private-log-token/);
+    expect(mock.mock.calls.find(([url]) => String(url).endsWith("/logs"))?.[1]?.redirect).toBe("manual");
+  });
+
+  it("does not follow an unexpected signed-log host or expose its URL", async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ workflow_runs: [{ id: 123, status: "completed", conclusion: "failure" }] }))
+      .mockResolvedValueOnce(Response.json({ jobs: [{ id: 456, name: "build", status: "completed", conclusion: "failure" }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/private-token" } }));
+    expect(await getBuildLogs("timer", env, config)).not.toMatch(/127\.0\.0\.1|private-token/);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
   it("returns job and step details", async () => {
     let callCount = 0;
     globalThis.fetch = vi.fn().mockImplementation(() => {

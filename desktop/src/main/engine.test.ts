@@ -32,6 +32,20 @@ function fakePort() {
 }
 
 describe('TtsProcess', () => {
+  it('keeps the actual background-priority result for diagnostics without failing speech', async () => {
+    const fake = fakePort();
+    const tts = new TtsProcess(() => fake.port);
+    const speech = tts.say('kokoro@v1.0', 'Hello.', 0, 1, 'en', 1);
+    fake.emitter.emit('message', {
+      type: 'scheduling',
+      priority: { requested: 'low', applied: false, error: 'unavailable' },
+    });
+    await speech;
+    expect(tts.scheduling).toEqual({ requested: 'low', applied: false, error: 'unavailable' });
+    tts.close();
+    expect(tts.scheduling?.applied).toBe(false);
+  });
+
   it('starts the process on first use, answers requests, and ends it on close', async () => {
     let forks = 0;
     const fake = fakePort();

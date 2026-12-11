@@ -299,6 +299,11 @@ function consentPage(nonce: string, clientName: string | undefined, redirectUri:
   const name = escapeHtml(clientName?.trim() || "An unnamed application");
   const account = escapeHtml(consent.login || consent.userId);
   const scopes = consent.scopes.map((s) => `<li>${escapeHtml(SCOPE_TEXT[s])}</li>`).join("");
+  const liveAccess = !consent.scopes.includes("app_read")
+    ? "<strong>Live app access was not requested.</strong> This connection cannot read or change data in an open phone/browser app, even if that app says Connected. After connecting, ask your assistant to list your open apps; it will request separate approval for <code>app_read</code>. Changing data also requires <code>app_write</code>."
+    : !consent.scopes.includes("app_write")
+      ? "<strong>Live app access is read-only.</strong> This connection can read your activated app sessions but cannot add meals or change other app data. To make changes, the connector/plugin must also request <code>app_write</code>; reconnect after updating it."
+      : "<strong>Live app access requested.</strong> After allowing, open the app and activate its remote AI session using the same FreeAppStore account.";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Allow access to FreeAppStore?</title>
@@ -308,12 +313,14 @@ main{max-width:420px;margin:48px auto;padding:24px;background:#fff;border:1px so
 h1{font-size:20px;margin:0 0 12px}.muted{color:#64748b;font-size:14px}ul{padding-left:20px}
 .row{display:flex;gap:8px;margin-top:20px}button{flex:1;min-height:44px;border-radius:10px;font:inherit;cursor:pointer}
 .allow{border:0;background:#2563eb;color:#fff;font-weight:600}.deny{border:1px solid #e2e8f0;background:#fff;color:inherit}
+.access{padding:12px;border:1px solid #94a3b8;border-radius:8px;font-size:14px}a{color:#2563eb}
 @media (prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}main{background:#1e293b;border-color:#334155}.deny{background:#1e293b;border-color:#334155}.muted{color:#94a3b8}}
 </style></head>
 <body><main>
 <h1>Allow ${name} to use your FreeAppStore account?</h1>
 <p class="muted">Signed in as <strong>${account}</strong>. Access will be sent to <strong>${escapeHtml(host)}</strong>.</p>
 <p>It will be able to:</p><ul>${scopes}</ul>
+<p class="access">${liveAccess} <a href="https://freeappstore.online/connect-ai#permissions" target="_blank" rel="noopener noreferrer">Connection permissions help</a></p>
 <p class="muted">Only allow this if you just connected FreeAppStore to this application yourself.</p>
 <form method="post" action="/callback"><input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <div class="row"><button class="deny" type="submit" name="decision" value="deny">Deny</button>

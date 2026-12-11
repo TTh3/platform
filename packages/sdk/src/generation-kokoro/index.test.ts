@@ -4,6 +4,7 @@ import { GenerationError } from '../generation.js';
 import {
   contributeKokoro,
   contributeKokoroApps,
+  isKokoroDownloaded,
   KokoroError,
   KokoroRunner,
   KokoroSkip,
@@ -200,6 +201,41 @@ describe('KokoroRunner', () => {
       device: 'wasm',
     });
     await expect(broken.load()).rejects.toThrow('offline');
+  });
+
+  it('terminates model initialization and settles its promise when cancelled', async () => {
+    const silent = fakeWorker(() => {});
+    const runner = new KokoroRunner({ createWorker: () => silent.worker, encoder, device: 'wasm' });
+    const controller = new AbortController();
+    const loading = runner.load(undefined, controller.signal);
+    controller.abort(new Error('Stopped'));
+    await expect(loading).rejects.toThrow('Stopped');
+    expect(silent.worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('ends a paused job at its hard two-hour cap even without sentence progress', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const now = Date.now();
+      const silent = fakeWorker(() => {});
+      const runner = new KokoroRunner({
+        createWorker: () => silent.worker,
+        encoder,
+        device: 'wasm',
+      });
+      runner.setPaused(true);
+      const current = job();
+      const pending = runner.generate(current).catch((error) => error);
+      current.leaseExpiresAt = now + 2 * 60 * 60_000; // renewed by the lease keeper
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      expect(await pending).toMatchObject({
+        message: 'the lease expired while generating or paused',
+      });
+      expect(silent.worker.terminate).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('skips a job it can’t do without starting the worker', async () => {
@@ -405,6 +441,30 @@ describe('contributeKokoro', () => {
     ]);
   });
 
+  it('renews the lease from worker heartbeats while resource pacing makes no sentence progress', async () => {
+    const { worker } = fakeWorker((request, send) => {
+      if (request.type !== 'narrate') return;
+      send({ type: 'heartbeat', id: request.id });
+      send({ type: 'heartbeat', id: request.id });
+      send({ type: 'done', id: request.id, file: new Blob(['ok']), segments: [[0, 4, 0, 1]] });
+    });
+    const runner = new KokoroRunner({
+      createWorker: () => worker,
+      encoder,
+      device: 'wasm',
+      compute: { threads: 1, restRatio: 9 },
+    });
+    const { gen, renew } = generation([job()]);
+    const events: unknown[] = [];
+    const result = await contributeKokoro(gen, {
+      runner,
+      signal: new AbortController().signal,
+      onEvent: (event) => events.push(event),
+    });
+    expect({ result, events }).toMatchObject({ result: { submitted: 1 } });
+    expect(renew).toHaveBeenCalledTimes(2);
+  });
+
   it('stops on abort and rethrows other errors', async () => {
     const silent = fakeWorker(() => {});
     const runner = new KokoroRunner({ createWorker: () => silent.worker, encoder, device: 'wasm' });
@@ -545,5 +605,24 @@ describe('contributeKokoro', () => {
       });
       expect(result).toEqual({ submitted: 2, stopped: 'aborted' });
     });
+  });
+});
+
+describe('cached model variants', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('requires the selected accelerator weights instead of accepting another cached variant', async () => {
+    vi.stubGlobal('caches', {
+      keys: async () => ['transformers-cache'],
+      open: async () => ({
+        keys: async () => [
+          {
+            url: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
+          },
+        ],
+      }),
+    });
+    expect(await isKokoroDownloaded()).toBe(true);
+    expect(await isKokoroDownloaded('webgpu')).toBe(true);
+    expect(await isKokoroDownloaded('wasm')).toBe(false);
   });
 });

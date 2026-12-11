@@ -3715,7 +3715,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:21:24.948Z",
-      "creatorGithub": "Pumpkin12345678910"
+      "creatorGithub": "Pumpkin12345678910",
+      "permissions": []
     },
     {
       "id": "christmassongsdiy",
@@ -3731,7 +3732,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:25:24.231Z",
-      "creatorGithub": "Pumpkin12345678910"
+      "creatorGithub": "Pumpkin12345678910",
+      "permissions": []
     },
     {
       "id": "christmassongsdiyhehehaha",
@@ -3747,7 +3749,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:27:00.592Z",
-      "creatorGithub": "Pumpkin12345678910"
+      "creatorGithub": "Pumpkin12345678910",
+      "permissions": []
     },
     {
       "id": "study-flashcards",
@@ -3763,7 +3766,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:43:49.149Z",
-      "creatorGithub": "AmberZ0110"
+      "creatorGithub": "AmberZ0110",
+      "permissions": []
     },
     {
       "id": "taco-terror",
@@ -3779,7 +3783,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:54:19.897Z",
-      "creatorGithub": "PATRICIA-AU"
+      "creatorGithub": "PATRICIA-AU",
+      "permissions": []
     },
     {
       "id": "asmr-wax-crack",
@@ -3795,7 +3800,8 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T00:54:49.285Z",
-      "creatorGithub": "PATRICIA-AU"
+      "creatorGithub": "PATRICIA-AU",
+      "permissions": []
     },
     {
       "id": "beat-polyrhythm-pad",
@@ -3811,7 +3817,24 @@
       "developer": "FreeAppStore",
       "discoveryStatus": "pending",
       "discoveryRequestedAt": "2026-12-10T01:10:44.947Z",
-      "creatorGithub": "AmberZ0110"
+      "creatorGithub": "AmberZ0110",
+      "permissions": []
+    },
+    {
+      "id": "handict",
+      "name": "HanDict – Chinese Dictionary",
+      "category": "Learning",
+      "icon": "🌈",
+      "iconBg": "#dbeafe",
+      "description": "Look up Chinese characters and words — pinyin, tone colours, HSK levels, example sentences, and offline bookmarking.",
+      "appUrl": "https://handict.freeappstore.online",
+      "repo": "freeappstore-online/handict",
+      "hostedOn": "r2",
+      "type": "standalone",
+      "developer": "FreeAppStore",
+      "discoveryStatus": "pending",
+      "discoveryRequestedAt": "2026-12-11T03:55:42.863Z",
+      "creatorGithub": "serge-ivo"
     }
   ]
 }

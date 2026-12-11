@@ -1,6 +1,8 @@
 /** Durable Object: one instance per agent session.
  *  Stores conversation history, virtual filesystem, token usage, deploy status. */
 
+import { activityPayload, readActivity } from "../../../packages/cli/src/lib/agent-activity";
+import { failedToolResult, publicEvent, publicHistory, toolResultEvent } from "./activity";
 import {
   addUsage,
   appendStallNudge,
@@ -15,17 +17,34 @@ import {
   type SessionContext,
   STALL_VISIBLE_ERROR,
   stepDelayMs,
+  UNFINISHED_NUDGE,
+  UNFINISHED_VISIBLE_ERROR,
+  unfinishedTask,
 } from "./agent";
 import type { StoreConfig } from "./config";
 import { getConfig } from "./config";
 import { corsHeaders, json } from "./cors";
 import type { DeployEnv, DeployStatus } from "./deploy";
+import { sessionDiagnostics } from "./diagnostics";
 import type { Env } from "./index";
 import { editAccess, executeInfraTool, readAppOwner } from "./infra-exec";
-import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall } from "./providers/types";
+import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall, type ToolResult } from "./providers/types";
 import { type PushSubscription, sendWebPush } from "./push";
+import {
+  actionLimitNotice,
+  continuationPrompt,
+  MAX_FAILED_DEPLOYMENTS,
+  MAX_INFRA_FOLLOWUPS,
+  MAX_MODEL_STEPS,
+  REPAIR_ATTEMPT_LIMIT,
+  REPAIR_UNRESOLVED,
+  trackRepair,
+} from "./repair";
 import { fetchRepoFiles } from "./repo-import";
 import { APP_ARCHETYPES, type AppArchetype, type AppPreset, applyCapabilitiesToTemplate, getTemplateFiles } from "./template";
+import { boundedToolOutput } from "./tool-output";
+import { type PreviewDiagnostics, parsePreviewDiagnostics, previewFiles, workspaceRevision } from "./workspace";
+import { patchWorkspace } from "./workspace-patch";
 
 interface ErrorEntry {
   timestamp: string;
@@ -38,9 +57,6 @@ const MAX_MESSAGES = 200;
  *  that also holds up to 2 x 750 KB of files, and a write_file call carries the
  *  file body. The model is sent at most 80k characters of history anyway (#599). */
 const MAX_MESSAGE_CHARS = 400_000;
-/** Follow-up rounds after an infra action: enough to read the build logs, fix
- *  and redeploy, bounded so a failing build cannot loop (#599). */
-const MAX_FOLLOWUPS = 3;
 const EMPTY_REPLY_ERROR = "The model stopped without a reply. Send a message to continue.";
 
 /** How many of the oldest messages to drop to fit both caps. The newest is always kept. */
@@ -76,6 +92,7 @@ interface DeployLogEntry {
 interface SessionState {
   messages: Message[];
   files: Record<string, string>;
+  previewDiagnostics?: PreviewDiagnostics;
   baselineFiles: Record<string, string>;
   /** Cumulative tokens the providers reported for this session (#16). */
   tokenUsage: TokenUsage;
@@ -157,9 +174,15 @@ export interface PendingTurn {
   /** Set once the #37 read-only-stall nudge has been sent in this LLM phase. */
   nudged?: boolean;
   infraQueue: ToolCall[];
-  infraResults: { id: string; content: string }[];
+  infraResults: ToolResult[];
   /** Follow-up rounds already started in this turn. */
   followups?: number;
+  /** Turn-wide model budget survives diagnostic infra phase transitions. */
+  totalSteps?: number;
+  deploymentRequested?: boolean;
+  repairPending?: boolean;
+  failedDeployments?: number;
+  repairNudged?: boolean;
   /** True once the main phase's messages are committed. */
   turnSaved: boolean;
   /** Date.now() at the last completed step. */
@@ -168,13 +191,15 @@ export interface PendingTurn {
 }
 
 interface TurnEventLog {
+  startedAt?: number;
+  completedAt?: number;
   turnId: string;
   nextSeq: number;
-  events: { seq: number; type: string; data: string }[];
+  events: { seq: number; type: string; data: string; timestamp?: number }[];
 }
 
 /** A provider StreamEvent, or a session-level event such as deploy_status. */
-type TurnEvent = { type: string; data: string };
+type TurnEvent = { type: string; data: string; timestamp?: number };
 
 class StallError extends Error {}
 
@@ -320,7 +345,11 @@ export class AgentSession implements DurableObject {
   }
 
   /** Validate Bearer token, bind session to user on first authenticated call. */
-  private async validateAuth(request: Request, requireAuth: boolean): Promise<{ userId: string | null; error: Response | null }> {
+  private async validateAuth(
+    request: Request,
+    requireAuth: boolean,
+    bindSession = true,
+  ): Promise<{ userId: string | null; error: Response | null }> {
     const authHeader = request.headers.get("Authorization");
     if (!authHeader?.startsWith("Bearer ")) {
       if (requireAuth) {
@@ -377,6 +406,10 @@ export class AgentSession implements DurableObject {
       return { userId: null, error: json({ error: "Session belongs to another user" }, 403, request, this.config.domain) };
     }
 
+    // Existing-only reads/patches authenticate without creating owner metadata
+    // or refreshing stored token caches as a side effect.
+    if (!bindSession) return { userId: user.id, error: null };
+
     // Bind or refresh session auth
     session.ownerId = user.id;
     // App ownership is a GitHub login (the backend checks githubLogin
@@ -428,11 +461,19 @@ export class AgentSession implements DurableObject {
   }
 
   private async routeRequest(request: Request, path: string, url: URL): Promise<Response> {
-    // Every endpoint exposes session data, /status included (#475).
-    const auth = await this.validateAuth(request, true);
+    // Authenticate before revealing whether an existing-only target exists,
+    // and never bind or scaffold an unknown session during that check.
+    const existingOnly = path === "/workspace/files" || path === "/diagnostics";
+    const auth = await this.validateAuth(request, true, !existingOnly);
     if (auth.error) return auth.error;
+    if (existingOnly) {
+      if (!(await this.state.storage.get("session"))) return json({ error: "No existing session found" }, 404, request, this.config.domain);
+      const session = await this.load();
+      if (!session.ownerId || session.ownerId !== auth.userId)
+        return json({ error: "Session owner verification required" }, 403, request, this.config.domain);
+    }
     // Only an authenticated owner may choose the starter (#741).
-    await this.captureSessionMetadata(request, url);
+    if (path !== "/diagnostics" && path !== "/workspace/files") await this.captureSessionMetadata(request, url);
 
     const route = `${request.method} ${path}`;
     switch (route) {
@@ -444,8 +485,20 @@ export class AgentSession implements DurableObject {
         return this.handleStatus(request);
       case "GET /files":
         return this.handleListFiles(request);
+      case "GET /workspace":
+        return this.handleWorkspace(request);
+      case "POST /workspace/files": {
+        const result = await patchWorkspace(request, { state: this.state, load: () => this.load(), save: () => this.save() });
+        const response = json(result.body, result.status, request, this.config.domain);
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      }
+      case "POST /workspace":
+        return this.handleWorkspaceErrors(request);
       case "GET /history":
         return this.handleHistory(request);
+      case "GET /diagnostics":
+        return this.handleDiagnostics(request);
       case "GET /errors":
         return this.handleErrors(request);
       case "POST /import":
@@ -574,6 +627,7 @@ export class AgentSession implements DurableObject {
   /** /chat: persist the turn, arm the alarm, relay events. */
   private async startAlarmTurn(request: Request, body: { message: string; aiConfig: AIConfig }): Promise<Response> {
     const session = await this.load();
+    const previewErrors = session.previewDiagnostics?.errors;
     const history = session.messages.slice();
     session.messages.push({ role: "user", content: body.message });
     capMessages(session);
@@ -589,7 +643,7 @@ export class AgentSession implements DurableObject {
       loopIndex: 0,
       retries: 0,
       messagesCursor: session.messages.length - 1,
-      prepared: prepareTurn(body.aiConfig, history, body.message, this.config, this.sessionContext(session)),
+      prepared: prepareTurn(body.aiConfig, history, body.message, this.config, { ...this.sessionContext(session), previewErrors }),
       newMessages: [{ role: "user", content: body.message }],
       anyToolCalls: false,
       infraQueue: [],
@@ -602,7 +656,12 @@ export class AgentSession implements DurableObject {
     if (previousTurnId && previousTurnId !== pending.turnId) await this.state.storage.delete(turnEventsKey(previousTurnId));
     await this.state.storage.put("pendingTurn", pending);
     await this.state.storage.put(LATEST_TURN_ID_KEY, pending.turnId);
-    await this.state.storage.put(turnEventsKey(pending.turnId), { turnId: pending.turnId, nextSeq: 1, events: [] } satisfies TurnEventLog);
+    await this.state.storage.put(turnEventsKey(pending.turnId), {
+      turnId: pending.turnId,
+      startedAt: now,
+      nextSeq: 1,
+      events: [],
+    } satisfies TurnEventLog);
     await this.state.storage.delete("turnEvents"); // pre-#43 compatibility key; do not replay stale turns.
     await this.state.storage.setAlarm(now);
     await this.syncToD1();
@@ -702,7 +761,8 @@ export class AgentSession implements DurableObject {
         if (log?.turnId === turnId) {
           for (const e of log.events) {
             if (e.seq <= seen) continue;
-            await writer.write(encoder.encode(`id: ${e.seq}\ndata: ${JSON.stringify({ type: e.type, data: e.data })}\n\n`));
+            const safe = publicEvent({ type: e.type, data: e.data }, turnId);
+            if (safe) await writer.write(encoder.encode(`id: ${e.seq}\ndata: ${JSON.stringify(safe)}\n\n`));
             seen = e.seq;
           }
         }
@@ -722,12 +782,17 @@ export class AgentSession implements DurableObject {
     const scrub = scrubber(pending.aiConfig);
     return async (event) => {
       this.lastProgressAt = Date.now();
-      const safe = event.type === "error" || event.type === "text" ? { ...event, data: scrub(event.data) } : event;
+      const projected = publicEvent(event, pending.turnId);
+      if (!projected) return;
+      const safe = { ...projected, data: scrub(projected.data), timestamp: Date.now() };
       if (!this.eventBuffer || this.eventBuffer.turnId !== pending.turnId) {
         this.eventBuffer = { turnId: pending.turnId, events: [], lastFlush: Date.now() };
       }
       this.eventBuffer.events.push(safe);
-      if (this.eventBuffer.events.length >= 20 || Date.now() - this.eventBuffer.lastFlush >= 250) await this.flushEvents();
+      // A large write may stream arguments for many seconds without another
+      // display event. Persist its filename now, before that generation ends.
+      if (event.type === "tool_progress" || this.eventBuffer.events.length >= 20 || Date.now() - this.eventBuffer.lastFlush >= 250)
+        await this.flushEvents();
     };
   }
 
@@ -739,7 +804,7 @@ export class AgentSession implements DurableObject {
     const stored = await this.loadTurnLog(buf.turnId);
     const log: TurnEventLog = stored?.turnId === buf.turnId ? stored : { turnId: buf.turnId, nextSeq: 1, events: [] };
     for (const e of pending) {
-      log.events.push({ seq: log.nextSeq++, type: e.type, data: e.data });
+      log.events.push({ seq: log.nextSeq++, type: e.type, data: e.data, ...(e.timestamp !== undefined ? { timestamp: e.timestamp } : {}) });
     }
     if (log.events.length > MAX_TURN_EVENTS) log.events = log.events.slice(-MAX_TURN_EVENTS);
     await this.state.storage.put(LATEST_TURN_ID_KEY, log.turnId);
@@ -799,9 +864,7 @@ export class AgentSession implements DurableObject {
         this.abandonedTurns.add(pending.turnId);
         await this.failTurn(pending, err.message, "alarm", true);
       } else if (pending.phase.startsWith("followup")) {
-        // Follow-up failed — not critical, the infra action already completed.
-        this.logError("follow-up", String(err));
-        await this.completeTurn(pending);
+        await this.failTurn(pending, `The agent could not continue the original task: ${String(err)}`, "follow-up", true);
       } else {
         await this.failTurn(pending, String(err), "chat", false);
       }
@@ -825,7 +888,14 @@ export class AgentSession implements DurableObject {
     if (pending.phase === "main-infra" || pending.phase === "followup-infra") return this.runInfraStep(session, pending);
 
     const emit = this.emitter(pending);
-    if (pending.loopIndex >= MAX_LOOPS || !pending.prepared) return this.finishLlmPhase(session, pending);
+    if (pending.loopIndex >= MAX_LOOPS || (pending.totalSteps ?? pending.loopIndex) >= MAX_MODEL_STEPS) {
+      const message = "The agent reached this turn's step limit before finishing. Your files are saved. Send a message to continue.";
+      await emit({ type: "error", data: message });
+      pending.newMessages.push({ role: "assistant", content: message });
+      return this.finishLlmPhase(session, pending, `step-limit: ${message}`);
+    }
+    if (!pending.prepared) return this.finishLlmPhase(session, pending);
+    pending.totalSteps = (pending.totalSteps ?? pending.loopIndex) + 1;
 
     const files = new Map(Object.entries(session.files));
     const counted = collectUsage(emit);
@@ -868,30 +938,14 @@ export class AgentSession implements DurableObject {
     }
 
     pending.retries = 0;
-    pending.prepared.messages.push(...step.appended);
-    pending.newMessages.push(...step.appended);
+    const appended = step.appended.map((message) =>
+      message.toolCalls?.length || message.role === "tool_result" ? { ...message, turnId: pending.turnId } : message,
+    );
+    pending.prepared.messages.push(...appended);
+    pending.newMessages.push(...appended);
     session.files = Object.fromEntries(files);
-    if (step.kind === "final") {
-      const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
-      if (stall === "nudge") {
-        pending.nudged = true;
-        appendStallNudge(pending.prepared.messages, pending.newMessages);
-        this.commitPhaseMessages(session, pending);
-        pending.loopIndex++;
-        return stepDelayMs(pending.aiConfig);
-      }
-      if (stall === "give_up") {
-        await emit({ type: "error", data: STALL_VISIBLE_ERROR });
-        pending.newMessages.push({ role: "assistant", content: STALL_VISIBLE_ERROR });
-      } else if (step.appended.length === 0 && pending.phase === "main") {
-        // Nothing came back at all. A missing follow-up summary needs no notice.
-        await emit({ type: "error", data: EMPTY_REPLY_ERROR });
-        pending.newMessages.push({ role: "assistant", content: `Error: ${EMPTY_REPLY_ERROR}` });
-        return this.finishLlmPhase(session, pending, EMPTY_REPLY_ERROR);
-      }
-      this.commitPhaseMessages(session, pending);
-      return this.finishLlmPhase(session, pending);
-    }
+    delete session.previewDiagnostics;
+    if (step.kind === "final") return this.finishFinalStep(session, pending, pending.prepared, step.appended.length === 0);
     this.commitPhaseMessages(session, pending);
     pending.anyToolCalls = true;
     if (step.kind === "infra") {
@@ -900,6 +954,49 @@ export class AgentSession implements DurableObject {
     }
     pending.loopIndex++;
     return stepDelayMs(pending.aiConfig);
+  }
+
+  /** A final reply can still leave the original deployment repair unresolved. */
+  private async finishFinalStep(
+    session: SessionState,
+    pending: PendingTurn,
+    prepared: PreparedTurn,
+    empty: boolean,
+  ): Promise<number | "done"> {
+    const emit = this.emitter(pending);
+    if (pending.repairPending) {
+      if (!pending.repairNudged) {
+        pending.repairNudged = true;
+        appendStallNudge(prepared.messages, pending.newMessages, continuationPrompt(pending, false, true, session.deployStatus?.phase));
+        this.commitPhaseMessages(session, pending);
+        pending.loopIndex++;
+        return stepDelayMs(pending.aiConfig);
+      }
+      this.commitPhaseMessages(session, pending);
+      return this.stopIncompleteTurn(session, pending, REPAIR_UNRESOLVED);
+    }
+    const unfinished = unfinishedTask(pending.newMessages, pending.anyToolCalls);
+    const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
+    if (stall === "nudge") {
+      pending.nudged = true;
+      appendStallNudge(prepared.messages, pending.newMessages, unfinished ? UNFINISHED_NUDGE : undefined);
+      this.commitPhaseMessages(session, pending);
+      pending.loopIndex++;
+      return stepDelayMs(pending.aiConfig);
+    }
+    if (stall === "give_up") {
+      const message = unfinished ? UNFINISHED_VISIBLE_ERROR : STALL_VISIBLE_ERROR;
+      await emit({ type: "error", data: message });
+      pending.newMessages.push({ role: "assistant", content: message });
+      if (unfinished) return this.finishLlmPhase(session, pending, `incomplete-task: ${message}`);
+    } else if (empty && pending.phase === "main") {
+      // Nothing came back at all. A missing follow-up summary needs no notice.
+      await emit({ type: "error", data: EMPTY_REPLY_ERROR });
+      pending.newMessages.push({ role: "assistant", content: `Error: ${EMPTY_REPLY_ERROR}` });
+      return this.finishLlmPhase(session, pending, EMPTY_REPLY_ERROR);
+    }
+    this.commitPhaseMessages(session, pending);
+    return this.finishLlmPhase(session, pending);
   }
 
   /** End of an LLM phase: record terminal errors, commit, then infra or done. */
@@ -911,7 +1008,15 @@ export class AgentSession implements DurableObject {
         pending.infraQueue.map((toolCall) => ({ toolCall })),
         pending.anyToolCalls,
       );
-    if (terminal) this.logError(terminal.startsWith("empty-no-output") ? "agent-empty" : "agent-stream", terminal);
+    if (terminal)
+      this.logError(
+        terminal.startsWith("empty-no-output")
+          ? "agent-empty"
+          : terminal.startsWith("incomplete-task") || terminal.startsWith("step-limit")
+            ? "agent-incomplete"
+            : "agent-stream",
+        terminal,
+      );
     this.commitPhaseMessages(session, pending);
     if (session.errors.length > MAX_ERRORS) session.errors = session.errors.slice(-MAX_ERRORS);
     this.trimFiles(session);
@@ -939,9 +1044,12 @@ export class AgentSession implements DurableObject {
     const tc = pending.infraQueue[pending.infraResults.length];
     const deployEnv = this.deployEnv();
     if (tc && deployEnv) {
+      const running = readActivity(tc, "running");
+      if (running) await emit({ type: "tool_progress", data: JSON.stringify(activityPayload(running)) });
       const files = new Map(Object.entries(session.files));
       const baselineFiles = new Map(Object.entries(session.baselineFiles));
       let toolResult: string;
+      let reportedPhase: string | undefined;
       try {
         toolResult = await executeInfraTool(tc, {
           appId: session.appId,
@@ -956,6 +1064,7 @@ export class AgentSession implements DurableObject {
           deployStatus: session.deployStatus,
           onDeployStatus: async (status) => {
             if (this.abandonedTurns.has(pending.turnId)) return;
+            reportedPhase = status.phase;
             session.deployStatus = status;
             this.logDeploy(status.phase, deployStatusDetail(status));
             if (status.phase === "error") this.logError("deploy", status.error);
@@ -980,46 +1089,50 @@ export class AgentSession implements DurableObject {
       }
       if (this.abandonedTurns.has(pending.turnId)) return "done";
       session.files = Object.fromEntries(files);
+      delete session.previewDiagnostics;
       session.baselineFiles = Object.fromEntries(baselineFiles);
-      await emit({ type: "tool_result", data: JSON.stringify({ id: tc.id, tool: tc.name }) });
-      pending.infraResults.push({ id: tc.id, content: toolResult.slice(0, 3000) });
+      const result = { id: tc.id, content: boundedToolOutput(toolResult), isError: failedToolResult(tc.name, { content: toolResult }) };
+      trackRepair(pending, tc, result, reportedPhase);
+      await emit({ type: "tool_result", data: JSON.stringify(toolResultEvent(tc, result)) });
+      pending.infraResults.push(result);
       if (pending.infraResults.length < pending.infraQueue.length) return 0;
     }
 
     // All infra tools done: one tool_result message matching the assistant's calls.
-    session.messages.push({ role: "tool_result", content: "", toolResults: pending.infraResults });
+    session.messages.push({ role: "tool_result", content: "", toolResults: pending.infraResults, turnId: pending.turnId });
     capMessages(session);
-    const hasError = pending.infraResults.some((r) => /error|fail|threw/i.test(r.content));
+    const hasError = pending.infraResults.some((r) => r.isError === true);
     const followups = pending.followups ?? 0;
-    if (followups >= MAX_FOLLOWUPS) {
-      if (hasError) {
-        const notice = `Stopped after ${MAX_FOLLOWUPS} automatic attempts to fix this. Send a message to continue.`;
-        await emit({ type: "text", data: notice });
-        session.messages.push({ role: "assistant", content: notice });
-      }
-      await this.save();
-      await this.syncToD1();
-      return "done";
-    }
+    if ((pending.failedDeployments ?? 0) >= MAX_FAILED_DEPLOYMENTS) return this.stopIncompleteTurn(session, pending, REPAIR_ATTEMPT_LIMIT);
+    if (followups >= MAX_INFRA_FOLLOWUPS || (pending.totalSteps ?? 0) >= MAX_MODEL_STEPS)
+      return this.stopIncompleteTurn(session, pending, actionLimitNotice(pending.repairPending));
     await this.save();
     await this.syncToD1();
 
-    // Follow-up: let the AI react to the infra results (retry on error, else summarise).
+    // Reads advance the original task, not a synthetic "summarise" task.
     pending.followups = followups + 1;
-    const followUpPrompt = hasError
-      ? "The tool action above returned an error. Analyze the error, fix the issue if possible, and retry the action. Do not ask the user — just fix it."
-      : "The action completed. Summarize the result briefly for the user.";
+    const diagnosticOnly = pending.infraQueue.every((call) => call.name !== "deploy" && call.name !== "push_update");
+    const followUpPrompt = continuationPrompt(pending, hasError, diagnosticOnly, session.deployStatus?.phase);
     pending.phase = "followup";
     pending.loopIndex = 0;
     pending.retries = 0;
     pending.anyToolCalls = false;
-    pending.nudged = false;
     pending.infraQueue = [];
     pending.infraResults = [];
     pending.messagesCursor = session.messages.length;
     pending.prepared = prepareTurn(pending.aiConfig, session.messages, followUpPrompt, this.config, this.sessionContext(session));
-    pending.newMessages = [{ role: "user", content: followUpPrompt }];
+    pending.newMessages = [{ role: "user", content: followUpPrompt, internal: true }];
     return 0;
+  }
+
+  private async stopIncompleteTurn(session: SessionState, pending: PendingTurn, message: string): Promise<"done"> {
+    this.logError("agent-incomplete", `incomplete-task: ${message}`);
+    await this.emitter(pending)({ type: "error", data: message });
+    session.messages.push({ role: "assistant", content: message });
+    capMessages(session);
+    await this.save();
+    await this.syncToD1();
+    return "done";
   }
 
   private async completeTurn(pending: PendingTurn): Promise<void> {
@@ -1052,15 +1165,22 @@ export class AgentSession implements DurableObject {
 
   private async clearPendingTurn(turnId: string): Promise<void> {
     const current = await this.state.storage.get<PendingTurn>("pendingTurn");
-    if (current?.turnId === turnId) await this.state.storage.delete("pendingTurn");
+    if (current?.turnId === turnId) {
+      const log = await this.loadTurnLog(turnId);
+      if (log) await this.putTurnLog({ ...log, startedAt: log.startedAt ?? current.startedAt, completedAt: Date.now() });
+      await this.state.storage.delete("pendingTurn");
+    }
   }
 
   /** GET /status — current session state */
   private async handleStatus(request: Request): Promise<Response> {
     const session = await this.load();
-    const turnActive = !!(await this.activePendingTurn());
+    const pending = await this.state.storage.get<PendingTurn>("pendingTurn");
+    const turnActive = !!pending;
+    const diagnostics = await this.diagnosticSnapshot(session, pending);
     return json(
       {
+        diagnostics,
         messageCount: session.messages.length,
         fileCount: Object.keys(session.files).length,
         tokenUsage: session.tokenUsage,
@@ -1074,6 +1194,23 @@ export class AgentSession implements DurableObject {
       request,
       this.config.domain,
     );
+  }
+
+  private async diagnosticSnapshot(session: SessionState, pending: PendingTurn | undefined) {
+    const revision = await workspaceRevision(previewFiles(session.files));
+    const log = await this.loadTurnLog();
+    const budget = pending?.phase.endsWith("infra") ? INFRA_STALL_THRESHOLD_MS : STALL_THRESHOLD_MS;
+    return sessionDiagnostics(session, pending, log, revision, Date.now(), budget);
+  }
+
+  /** Read stored state only. Do not call activePendingTurn(): that method may
+   * fail and clear an old turn while a diagnostic read must preserve evidence. */
+  private async handleDiagnostics(request: Request): Promise<Response> {
+    const session = await this.load();
+    const pending = await this.state.storage.get<PendingTurn>("pendingTurn");
+    const response = json(await this.diagnosticSnapshot(session, pending), 200, request, this.config.domain);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   /**
@@ -1109,6 +1246,62 @@ export class AgentSession implements DurableObject {
     return json({ files }, 200, request, this.config.domain);
   }
 
+  /** Source is owner-authenticated; only the parent builder fetches it, never the preview origin. */
+  private async handleWorkspace(request: Request): Promise<Response> {
+    const active = !!(await this.activePendingTurn());
+    const session = await this.load();
+    const files = previewFiles(session.files);
+    const revision = await workspaceRevision(files);
+    const response = json({ files, revision, active, appId: session.appId, appName: session.appName }, 200, request, this.config.domain);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  private async handleWorkspaceErrors(request: Request): Promise<Response> {
+    const reply = (body: unknown, status = 200) => {
+      const response = json(body, status, request, this.config.domain);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    };
+    // Stream with a cap rather than buffering an arbitrary client body.
+    const reader = request.body?.getReader();
+    if (!reader) return reply({ error: "Preview diagnostics required." }, 400);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 16_384) {
+        await reader.cancel();
+        return reply({ error: "Preview diagnostics are too large." }, 413);
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return reply({ error: "Invalid preview diagnostics." }, 400);
+    }
+    const diagnostics = parsePreviewDiagnostics(body);
+    if (!diagnostics) return reply({ error: "Invalid preview diagnostics." }, 400);
+    const session = await this.load();
+    const source = session.files;
+    if (diagnostics.revision !== (await workspaceRevision(previewFiles(source))) || session.files !== source) {
+      return reply({ error: "The preview has changed; refresh before reporting errors." }, 409);
+    }
+    session.previewDiagnostics = diagnostics;
+    await this.save();
+    return reply({ ok: true });
+  }
+
   private logError(source: string, message: string) {
     if (!this.session) return;
     this.session.errors.push({ timestamp: new Date().toISOString(), source, message: message.slice(0, 500) });
@@ -1132,7 +1325,7 @@ export class AgentSession implements DurableObject {
         `UPDATE agent_sessions SET messages = ?, deploy_log = ?, errors = ?, deploy_state = ?, updated_at = ? WHERE session_id = ?`,
       )
         .bind(
-          JSON.stringify(this.session.messages),
+          JSON.stringify(publicHistory(this.session.messages)),
           JSON.stringify(this.session.deployLog),
           JSON.stringify(this.session.errors),
           this.session.deployStatus ? JSON.stringify(this.session.deployStatus) : null,
@@ -1190,20 +1383,7 @@ export class AgentSession implements DurableObject {
   /** GET /history — return all conversation messages for restoring UI */
   private async handleHistory(request: Request): Promise<Response> {
     const session = await this.load();
-    const history = session.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      toolCalls: m.toolCalls?.map((tc) => ({
-        id: tc.id,
-        name: tc.name,
-        input: { path: tc.input.path, id: tc.input.id },
-      })),
-      toolResults: m.toolResults?.map((tr) => ({
-        id: tr.id,
-        content: tr.content.slice(0, 500),
-        isError: tr.isError ?? false,
-      })),
-    }));
+    const history = publicHistory(session.messages);
     return json(
       {
         messages: history,
@@ -1246,6 +1426,7 @@ export class AgentSession implements DurableObject {
       );
       if (body.dryRun !== true) {
         session.files = result.files;
+        delete session.previewDiagnostics;
         await this.save();
       }
       return reply({ dryRun: body.dryRun === true, changes: result.changes, prerequisites: result.prerequisites });
@@ -1283,6 +1464,7 @@ export class AgentSession implements DurableObject {
 
     const appUrl = `https://${appId}.${this.config.domain}`;
     session.files = imported.files;
+    delete session.previewDiagnostics;
     session.baselineFiles = { ...imported.files };
     session.freshTemplate = false;
     session.appId = appId;

@@ -501,6 +501,15 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
       // and app (#942); load that grant below. Pasted keys require first-party,
       // owner or explicit per-user/provider/app permission (#504).
       const connectedProvider = CONNECTED_PROVIDERS[provider];
+      // With no key at all, the fix is to add one, not to allow the app (#981).
+      if (
+        !connectedProvider &&
+        !(await c.env.DB.prepare('SELECT 1 FROM user_api_keys WHERE user_id = ? AND provider = ?')
+          .bind(user.id, provider)
+          .first())
+      ) {
+        return noKey(c, provider, appId);
+      }
       if (!connectedProvider && user.aud !== CONSOLE_AUD) {
         const owner = await c.env.DB.prepare(
           `SELECT owner_id FROM apps WHERE id = ? AND ${FAS_APP_ROWS}`,
@@ -590,16 +599,7 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
             403,
           );
         }
-        proxyFailure(c, 'no_key');
-        return c.json(
-          {
-            error: `no_key`,
-            provider,
-            message: `You need to configure your ${provider} API key. Visit the platform key management page.`,
-            manage_url: `/v1/keys?provider=${provider}&app=${appId}`,
-          },
-          403,
-        );
+        return noKey(c, provider, appId);
       }
       plaintext = userKey;
 
@@ -815,6 +815,20 @@ secretsRoutes.all('/apps/:appId/proxy/:host/*', async (c) => {
     throw err;
   }
 });
+
+/** The caller has no pasted key for this provider: point them at adding one. */
+function noKey(c: Ctx, provider: string, appId: string): Response {
+  proxyFailure(c, 'no_key');
+  return c.json(
+    {
+      error: `no_key`,
+      provider,
+      message: `You need to configure your ${provider} API key. Visit the platform key management page.`,
+      manage_url: `/v1/keys?provider=${provider}&app=${appId}`,
+    },
+    403,
+  );
+}
 
 /** A connected-provider token failure, as a JSON error the app can act on. Never carries a token. */
 function connectFailure(c: Ctx, err: unknown, provider: string): Response {

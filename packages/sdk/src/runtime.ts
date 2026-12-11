@@ -3,14 +3,16 @@ import {
   RUNTIME_LIMITS,
   RUNTIME_SESSION_RE,
   type RuntimeToolDefinition,
+  runtimeIdleMs,
   runtimeJsonBytes,
+  runtimeLeaseMs,
   validateRuntimeArgs,
   validateRuntimeTools,
 } from './runtime-protocol.js';
 import type { Unsubscribe } from './types.js';
 
 export type { RuntimeSchema, RuntimeToolDefinition } from './runtime-protocol.js';
-export { RUNTIME_LIMITS } from './runtime-protocol.js';
+export { RUNTIME_AVAILABILITY_LIMITS, RUNTIME_LIMITS } from './runtime-protocol.js';
 
 export type RuntimeStatus = 'connecting' | 'open' | 'closed' | 'error';
 
@@ -28,6 +30,8 @@ export interface RuntimeTool extends RuntimeToolDefinition {
 }
 
 export interface RuntimeExposeOptions {
+  /** Longer hibernating availability, only after explicit remembered while-open consent. */
+  mode?: 'while-open';
   /** A recognizable device/tab name, such as "My phone". */
   label: string;
   tools: RuntimeTool[];
@@ -86,7 +90,7 @@ async function readTicketResponse(response: Response): Promise<string> {
 }
 
 /**
- * An explicitly activated, short-lived remote AI session. There are no polls,
+ * An explicitly permitted, finite remote AI session. There are no polls,
  * heartbeats, background joins, automatic reconnects or mutation retries.
  * Call stop() when the app's visible "Allow AI access" control is switched off.
  */
@@ -157,7 +161,7 @@ export class RuntimeSession {
     );
     this.principal = auth.user.id;
     this.token = auth.token;
-    this.localDeadline = Date.now() + RUNTIME_LIMITS.leaseMs;
+    this.localDeadline = Date.now() + runtimeLeaseMs(options.mode);
     this.currentExpiresAt = this.localDeadline;
     this.authOff = auth.onChange(() => {
       if (!this.samePrincipal()) this.finish('closed', 'account_changed');
@@ -170,7 +174,7 @@ export class RuntimeSession {
     if (typeof window !== 'undefined') window.addEventListener('pagehide', this.onPageHide);
     this.leaseTimer = setTimeout(
       () => this.finish('closed', 'session_expired'),
-      RUNTIME_LIMITS.leaseMs,
+      runtimeLeaseMs(options.mode),
     );
     this.connectTimer = setTimeout(
       () => this.finish('error', 'connect_timeout'),
@@ -252,6 +256,7 @@ export class RuntimeSession {
 
   private touch(): void {
     clearTimeout(this.idleTimer);
+    if (this.options.mode === 'while-open') return;
     this.idleTimer = setTimeout(() => this.finish('closed', 'idle_expired'), RUNTIME_LIMITS.idleMs);
   }
 
@@ -270,7 +275,11 @@ export class RuntimeSession {
       const response = await fetch(new URL(`${path}/ticket`, base), {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: this.options.label.trim(), tools: this.metadata }),
+        body: JSON.stringify({
+          label: this.options.label.trim(),
+          tools: this.metadata,
+          ...(this.options.mode ? { mode: this.options.mode } : {}),
+        }),
         signal: this.request.signal,
         credentials: 'omit',
         redirect: 'error',
@@ -380,8 +389,9 @@ export class RuntimeSession {
         typeof message.expiresAt !== 'number' ||
         !Number.isFinite(message.expiresAt) ||
         message.expiresAt <= Date.now() ||
-        message.expiresAt > Date.now() + RUNTIME_LIMITS.leaseMs + 1000 ||
-        message.idleMs !== RUNTIME_LIMITS.idleMs ||
+        message.expiresAt > Date.now() + runtimeLeaseMs(this.options.mode) + 1000 ||
+        message.idleMs !== runtimeIdleMs(this.options.mode) ||
+        (this.options.mode === 'while-open' && message.mode !== 'while-open') ||
         message.maxFrameBytes !== RUNTIME_LIMITS.maxFrameBytes
       ) {
         this.finish('error', 'invalid_welcome');
@@ -487,6 +497,259 @@ export class RuntimeSession {
   }
 }
 
+export interface RuntimeAvailabilityOptions extends Omit<RuntimeExposeOptions, 'mode'> {
+  /** Account that explicitly enabled this browser's remembered remote access setting. */
+  accountId: string;
+}
+
+const AVAILABILITY_RETRY_MS = [2000, 10_000, 30_000] as const;
+const AVAILABILITY_TRANSIENT_ERRORS = new Set([
+  'connection_failed',
+  'socket_connection_failed',
+  'socket_creation_failed',
+  'connect_timeout',
+  'disconnected_reactivate',
+  'send_failed',
+]);
+
+/** Account-bound availability while the page exists. No polling, keepalives or command replay.
+ * A finite server lease is renewed by a new admission, not by extending an old grant.
+ * A new successful connection spends the normal admission budget, including network recovery. */
+export class RuntimeAvailability {
+  private session: RuntimeSession | null = null;
+  private currentStatus: RuntimeStatus = 'connecting';
+  private currentError: RuntimeError | null = null;
+  private stopped = false;
+  private hidden = false;
+  private frozen = false;
+  private blocked = false;
+  private blockedReason: string | null = null;
+  private failures = 0;
+  private openedAt: number | null = null;
+  private reconnectAfter = 0;
+  private token: string;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private authOff: Unsubscribe = () => {};
+  private readonly options: RuntimeAvailabilityOptions;
+  private readonly pageHide = () => {
+    this.hidden = true;
+    this.pause('page_hidden');
+  };
+  private readonly pageShow = () => {
+    this.hidden = false;
+    this.connect();
+  };
+  private readonly freeze = () => {
+    this.frozen = true;
+    this.pause('page_frozen');
+  };
+  private readonly resume = () => {
+    this.frozen = false;
+    this.connect();
+  };
+  private readonly online = () => this.connect();
+  private readonly offline = () => this.pause('offline');
+  private readonly visible = () => {
+    if (document.visibilityState === 'visible') this.connect();
+  };
+  private readonly abort = () => this.stop();
+
+  constructor(
+    private readonly appId: string,
+    private readonly apiBase: string,
+    private readonly auth: Auth,
+    options: RuntimeAvailabilityOptions,
+  ) {
+    if (!auth.user?.id || !auth.token) throw new RuntimeError('signed_out');
+    if (auth.user.id !== options.accountId) throw new RuntimeError('account_changed');
+    this.token = auth.token;
+    // Preserve the consented capabilities across automatic replacement sessions.
+    this.options = {
+      ...options,
+      tools: options.tools.map((tool) => ({
+        ...tool,
+        inputSchema: JSON.parse(JSON.stringify(tool.inputSchema)),
+      })),
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this.pageHide);
+      window.addEventListener('pageshow', this.pageShow);
+      window.addEventListener('online', this.online);
+      window.addEventListener('offline', this.offline);
+      document.addEventListener('visibilitychange', this.visible);
+      document.addEventListener('freeze', this.freeze);
+      document.addEventListener('resume', this.resume);
+    }
+    options.signal?.addEventListener('abort', this.abort, { once: true });
+    this.authOff = auth.onChange(() => {
+      if (auth.user?.id !== this.options.accountId || !auth.token) {
+        this.end('account_changed');
+      } else if (auth.token !== this.token) {
+        // End old handlers before using a refreshed credential for the same account.
+        this.token = auth.token;
+        if (this.blocked) {
+          // New credentials can recover an expired token, never a quota, revocation or feature refusal.
+          if (this.blockedReason !== 'signed_out') return;
+          this.blocked = false;
+          this.blockedReason = null;
+          this.failures = 0;
+        }
+        this.pause('credential_changed');
+        this.connect();
+      }
+    });
+    if (this.stopped) this.authOff();
+    if (options.signal?.aborted) this.stop();
+    else this.connect();
+  }
+
+  get status(): RuntimeStatus {
+    return this.currentStatus;
+  }
+  get error(): RuntimeError | null {
+    return this.currentError;
+  }
+  get sessionId(): string | null {
+    return this.session?.sessionId ?? null;
+  }
+  get expiresAt(): number {
+    return this.session?.expiresAt ?? 0;
+  }
+
+  stop(): void {
+    this.end();
+  }
+
+  private emit(status: RuntimeStatus, code?: string): void {
+    this.currentStatus = status;
+    this.currentError = code ? new RuntimeError(code) : null;
+    try {
+      this.options.onStatus?.(status);
+    } catch {
+      /* App callback errors do not change authorization. */
+    }
+  }
+
+  private detach(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    const session = this.session;
+    this.session = null;
+    session?.stop();
+  }
+
+  private pause(code: string): void {
+    if (this.stopped) return;
+    if (this.session && (code === 'offline' || code === 'page_frozen')) {
+      if (this.openedAt !== null && Date.now() - this.openedAt >= 60_000) this.failures = 0;
+      if (this.failures >= AVAILABILITY_RETRY_MS.length) {
+        this.blocked = true;
+        this.blockedReason = 'availability_retry_exhausted';
+      } else {
+        this.reconnectAfter = Date.now() + AVAILABILITY_RETRY_MS[this.failures++]!;
+      }
+    }
+    this.detach();
+    this.emit(this.blocked ? 'error' : 'closed', this.blockedReason ?? code);
+  }
+
+  private end(code?: string): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.detach();
+    this.authOff();
+    this.options.signal?.removeEventListener('abort', this.abort);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.pageHide);
+      window.removeEventListener('pageshow', this.pageShow);
+      window.removeEventListener('online', this.online);
+      window.removeEventListener('offline', this.offline);
+      document.removeEventListener('visibilitychange', this.visible);
+      document.removeEventListener('freeze', this.freeze);
+      document.removeEventListener('resume', this.resume);
+    }
+    this.emit('closed', code);
+  }
+
+  private connect(): void {
+    if (this.stopped || this.hidden || this.frozen || this.blocked || this.retryTimer) return;
+    if (this.session) {
+      if (this.session.status !== 'open' || this.session.expiresAt > Date.now()) return;
+      this.detach();
+    }
+    if (this.auth.user?.id !== this.options.accountId || !this.auth.token) {
+      this.end('account_changed');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.emit('closed', 'offline');
+      return;
+    }
+    if (this.reconnectAfter > Date.now()) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        this.connect();
+      }, this.reconnectAfter - Date.now());
+      this.emit('connecting', this.currentError?.code);
+      return;
+    }
+    this.reconnectAfter = 0;
+    this.openedAt = null;
+    this.emit('connecting');
+    if (this.stopped || this.auth.user?.id !== this.options.accountId || !this.auth.token) return;
+    try {
+      const session = new RuntimeSession(this.appId, this.apiBase, this.auth, {
+        ...this.options,
+        mode: 'while-open',
+        // Constructor status is synchronous; inspect only once the session exists.
+        onStatus: () => queueMicrotask(() => this.observe(session)),
+      });
+      this.session = session;
+    } catch (error) {
+      this.blocked = true;
+      this.blockedReason = error instanceof RuntimeError ? error.code : 'invalid_options';
+      this.emit('error', this.blockedReason);
+    }
+  }
+
+  private observe(session: RuntimeSession): void {
+    if (this.stopped || this.session !== session) return;
+    if (session.status === 'connecting') return;
+    if (session.status === 'open') {
+      this.openedAt ??= Date.now();
+      this.emit('open');
+      return;
+    }
+    if (this.openedAt !== null && Date.now() - this.openedAt >= 60_000) this.failures = 0;
+    const code = session.error?.code ?? 'disconnected_reactivate';
+    this.session = null;
+    const retryable = code === 'session_expired' || AVAILABILITY_TRANSIENT_ERRORS.has(code);
+    if (retryable && this.failures < AVAILABILITY_RETRY_MS.length) {
+      if (
+        this.hidden ||
+        this.frozen ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ) {
+        this.emit('closed', code);
+        return;
+      }
+      // Stable leases renew once at expiry. Brief welcome/disconnect flaps share the retry budget.
+      const delay = code === 'session_expired' ? 1000 : AVAILABILITY_RETRY_MS[this.failures]!;
+      this.failures++;
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        this.connect();
+      }, delay);
+      this.emit('connecting', code);
+      return;
+    }
+    // Mark refusal before notifying app code; synchronous auth refresh must not bypass a quota.
+    this.blocked = true;
+    this.blockedReason = retryable ? 'availability_retry_exhausted' : code;
+    this.emit(retryable ? 'error' : session.status, this.blockedReason);
+  }
+}
+
 /** Constructing the SDK or this client performs no network work. */
 export class Runtime {
   constructor(
@@ -495,11 +758,17 @@ export class Runtime {
     private readonly auth: Auth,
   ) {}
 
+  /** Invoke only while an account-bound remembered setting explicitly permits remote access. */
+  keepAvailable(options: RuntimeAvailabilityOptions): RuntimeAvailability {
+    return new RuntimeAvailability(this.appId, this.apiBase, this.auth, options);
+  }
+
   /** Invoke only after the user explicitly turns on AI access in the app. */
   expose(options: RuntimeExposeOptions): RuntimeSession {
     return new RuntimeSession(this.appId, this.apiBase, this.auth, {
       label: options.label,
       tools: options.tools,
+      ...(options.mode ? { mode: options.mode } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onStatus ? { onStatus: options.onStatus } : {}),
     });

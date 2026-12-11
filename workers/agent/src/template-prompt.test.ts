@@ -46,3 +46,12 @@ describe("effective builder prompt contract (#377)", () => {
       expect(prompt).toContain(text);
   });
 });
+
+it("checks the declared SDK and supplies namespace/key persistence signatures (#984)", () => {
+  expect(prompt).toContain("getPreference<T>(namespace, key, validator)");
+  expect(prompt).toContain("setPreference(namespace, key, value, validator)");
+  expect(prompt).toContain("helpers are synchronous");
+  expect(prompt).toContain("Do not silently downgrade an existing SDK");
+  expect(prompt).toContain("persist first shipped in 0.16.18");
+  expect(prompt).toContain("backup in 0.16.21");
+});

@@ -4,7 +4,6 @@ import {
   contributeWhen,
   cpuThreads,
   DEFAULT_WHEN,
-  finishes,
   holdReason,
   type Machine,
   OFF,
@@ -29,13 +28,14 @@ const hold = (m: Partial<Machine>, w = {}) =>
   contributeHold('auto', { ...DEFAULT_WHEN, ...w }, { ...machine, ...m })?.text ?? null;
 
 describe('Contribute conditions (#830)', () => {
-  it('defaults never surprise: AC only, 40% floor, pause when hot or in use, Balanced', () => {
+  it('defaults protect work: AC only, 40% floor, pause when hot or in use, Very quiet', () => {
     expect(DEFAULT_WHEN).toEqual({
       onBattery: false,
       minBattery: 40,
       thermalPause: true,
       inUse: 'pause',
-      cpu: 'balanced',
+      idleMinutes: 5,
+      cpu: 'quiet',
       dailyJobs: 0,
       dailyMinutes: 0,
       quietHours: false,
@@ -112,26 +112,33 @@ describe('Contribute conditions (#830)', () => {
     expect(holdReason(contributeHold('off', DEFAULT_WHEN, machine)!)).toBe('user_stop');
   });
 
-  it('finishes a job at least 80% done', () => {
-    expect(finishes(4, 5)).toBe(true);
-    expect(finishes(3, 5)).toBe(false);
-    expect(finishes(0, 0)).toBe(false);
-  });
-
   it('CPU: threads and rests between sentences, longer while in use and Run slower', () => {
-    expect([cpuThreads('light', 8), cpuThreads('balanced', 8), cpuThreads('full', 8)]).toEqual([
-      1, 2, 4,
-    ]);
+    expect([
+      cpuThreads('quiet', 8),
+      cpuThreads('light', 8),
+      cpuThreads('balanced', 8),
+      cpuThreads('full', 8),
+    ]).toEqual([1, 1, 2, 4]);
     expect(cpuThreads('full', 2)).toBe(2);
     expect(cpuThreads('balanced', 1)).toBe(1);
     expect([restMs(800, 'light', false), restMs(800, 'balanced', false)]).toEqual([800, 200]);
     expect(restMs(800, 'full', false)).toBe(0);
     expect(restMs(800, 'full', true)).toBe(800);
+    expect(restMs(800, 'quiet', true)).toBe(7200);
+    expect(restMs(800, 'quiet', false)).toBe(7200);
   });
 
   it('reads saved or sent conditions, keeping defaults for what is missing or wrong', () => {
     expect(contributeWhen(undefined)).toEqual(DEFAULT_WHEN);
     expect(contributeWhen('garbage')).toEqual(DEFAULT_WHEN);
+    expect(contributeWhen({ cpu: 'full', idleMinutes: 10 })).toMatchObject({
+      cpu: 'full',
+      idleMinutes: 10,
+    });
+    expect(contributeWhen({ cpu: 'toString', idleMinutes: -1 })).toMatchObject({
+      cpu: 'quiet',
+      idleMinutes: 1,
+    });
     expect(
       contributeWhen({
         onBattery: true,

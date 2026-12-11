@@ -103,6 +103,7 @@ describe('failing-app fixture', () => {
       'Opaque surfaces',
       'PWA maskable icon',
       'SDK UI styles compiled',
+      'SDK import dependencies',
       'Text selectable',
     ]);
   });

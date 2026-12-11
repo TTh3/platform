@@ -3,22 +3,28 @@ import { bodyLimit } from 'hono/body-limit';
 import {
   RUNTIME_LIMITS,
   RUNTIME_SESSION_RE,
+  type RuntimeMode,
   type RuntimeToolDefinition,
+  runtimeLeaseMs,
   validateRuntimeTools,
 } from '../../../sdk/src/runtime-protocol.js';
 import { appExists } from '../lib/apps.js';
 import { requireAppUser, requireConsoleUser } from '../lib/auth.js';
+import { type RuntimeClient, runtimeClient, validateRuntimeClient } from '../lib/runtime-client.js';
 import { signPayload, verifyPayload, verifySession } from '../lib/session.js';
 import type { Env } from '../types.js';
 
 interface RuntimeTicket {
   typ: 'runtime';
+  mode?: RuntimeMode;
   uid: string;
   appId: string;
   sessionId: string;
   label: string;
+  client?: RuntimeClient;
   tools: RuntimeToolDefinition[];
   issuedAt: number;
+  activatedAt?: number;
   expiresAt: number;
   exp: number;
 }
@@ -56,7 +62,8 @@ runtimeRoutes.post(
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      Object.keys(body).some((key) => key !== 'tools' && key !== 'label') ||
+      Object.keys(body).some((key) => key !== 'tools' && key !== 'label' && key !== 'mode') ||
+      (body.mode !== undefined && body.mode !== 'while-open') ||
       (body.label !== undefined && (typeof body.label !== 'string' || body.label.length > 64)) ||
       !validateRuntimeTools(body.tools)
     )
@@ -70,13 +77,19 @@ runtimeRoutes.post(
     const ticket = await signPayload<RuntimeTicket>(
       {
         typ: 'runtime',
+        ...(body.mode === 'while-open' ? { mode: 'while-open' as const } : {}),
         uid: user.id,
         appId,
         sessionId: crypto.randomUUID(),
         label: typeof body.label === 'string' ? body.label.trim() : '',
+        client: runtimeClient(c.req.header('user-agent')),
         tools: body.tools,
         issuedAt: session.iat,
-        expiresAt: Math.min(now + RUNTIME_LIMITS.leaseMs, session.exp * 1000),
+        activatedAt: now,
+        expiresAt: Math.min(
+          now + runtimeLeaseMs(body.mode === 'while-open' ? 'while-open' : 'manual'),
+          session.exp * 1000,
+        ),
         exp: Math.floor(now / 1000) + RUNTIME_LIMITS.ticketSeconds,
       },
       c.env.SESSION_SIGNING_KEY,
@@ -100,18 +113,22 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
   if (
     ticket?.typ !== 'runtime' ||
     ticket.appId !== appId ||
+    (ticket.mode !== undefined && ticket.mode !== 'while-open') ||
     typeof ticket.uid !== 'string' ||
     !ticket.uid ||
     !RUNTIME_SESSION_RE.test(ticket.sessionId) ||
     typeof ticket.label !== 'string' ||
     ticket.label.length > 64 ||
+    (ticket.client !== undefined && !validateRuntimeClient(ticket.client)) ||
     !validateRuntimeTools(ticket.tools) ||
     !Number.isFinite(ticket.exp) ||
     ticket.exp * 1000 <= now ||
     !Number.isFinite(ticket.expiresAt) ||
     ticket.expiresAt <= now ||
-    ticket.expiresAt > now + RUNTIME_LIMITS.leaseMs ||
-    !Number.isFinite(ticket.issuedAt)
+    ticket.expiresAt > now + runtimeLeaseMs(ticket.mode) ||
+    !Number.isFinite(ticket.issuedAt) ||
+    (ticket.activatedAt !== undefined &&
+      (!Number.isFinite(ticket.activatedAt) || ticket.activatedAt > now))
   )
     return c.json({ error: 'invalid_ticket' }, 401);
   const row = await c.env.DB.prepare('SELECT sessions_valid_after FROM users WHERE id = ?')
@@ -126,10 +143,13 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
         Upgrade: 'websocket',
         'X-Runtime-Metadata': JSON.stringify({
           appId,
+          ...(ticket.mode ? { mode: ticket.mode } : {}),
           sessionId: ticket.sessionId,
           label: ticket.label,
+          ...(ticket.client ? { client: ticket.client } : {}),
           tools: ticket.tools,
           issuedAt: ticket.issuedAt,
+          ...(ticket.activatedAt === undefined ? {} : { activatedAt: ticket.activatedAt }),
           ticketExpiresAt: ticket.exp * 1000,
           expiresAt: ticket.expiresAt,
         }).replace(
@@ -141,7 +161,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
   );
 });
 
-for (const operation of ['apps', 'tools', 'call'] as const) {
+for (const operation of ['apps', 'tools', 'call', 'control'] as const) {
   const handler = async (c: import('hono').Context<{ Bindings: Env }>) => {
     const user = await requireConsoleUser(c);
     if (c.env.RUNTIME_RATE && !(await c.env.RUNTIME_RATE.limit({ key: user.id })).success)
@@ -154,7 +174,7 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     if (!row) return c.json({ error: 'account_not_found' }, 401);
     const headers = new Headers({ 'X-Runtime-Valid-After': String(row.sessions_valid_after ?? 0) });
     let body: string | undefined;
-    if (operation !== 'apps') {
+    if (operation !== 'apps' && c.req.method !== 'GET') {
       body = await c.req.text();
       if (new TextEncoder().encode(body).length > RUNTIME_LIMITS.maxFrameBytes)
         return c.json({ error: 'request_too_large', outcome: 'not_executed' }, 413);
@@ -163,7 +183,7 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     const id = c.env.APP_RUNTIME!.idFromName(user.id);
     const response = await c.env.APP_RUNTIME!.get(id).fetch(
       new Request(`https://runtime.internal/${operation}`, {
-        method: operation === 'apps' ? 'GET' : 'POST',
+        method: c.req.method,
         headers,
         ...(body === undefined ? {} : { body }),
       }),
@@ -182,8 +202,9 @@ for (const operation of ['apps', 'tools', 'call'] as const) {
     }
     return response;
   };
-  if (operation === 'apps') runtimeRoutes.get('/runtime/apps', handler);
-  else
+  if (operation === 'apps' || operation === 'control')
+    runtimeRoutes.get(`/runtime/${operation}`, handler);
+  if (operation !== 'apps')
     runtimeRoutes.post(
       `/runtime/${operation}`,
       bodyLimit({ maxSize: RUNTIME_LIMITS.maxFrameBytes }),

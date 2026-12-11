@@ -20,11 +20,14 @@
  *              | { type: 'done', id, file: Blob, segments, timing, device } | { type: 'error', id, message, skip, stage }
  * A new narrate, or cancel, stops the text in progress at its next sentence.
  */
+
+import { env as transformersEnv } from '@huggingface/transformers';
 import { env, KokoroTTS } from 'kokoro-js';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { narrationSentences } from './sentences.js';
 import {
   KOKORO_REPO,
+  type KokoroCompute,
   type KokoroDevice,
   type KokoroSegment,
   type KokoroStage,
@@ -52,6 +55,30 @@ let tts: Promise<KokoroTTS> | null = null;
 let loadedOn: KokoroDevice | null = null;
 /** The text being narrated; any other stops at its next sentence */
 let active: number | null = null;
+let paused = false;
+
+/** Yield in short slices so pauses remain cancellable and a background job keeps its lease. */
+async function rest(id: number, ms = 0): Promise<void> {
+  const until = performance.now() + ms;
+  do {
+    if (active !== id) throw new Error('cancelled');
+    if (!paused && performance.now() >= until) return;
+    post({ type: 'heartbeat', id });
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(1000, paused ? 1000 : Math.max(1, until - performance.now()))),
+    );
+  } while (active === id);
+  throw new Error('cancelled');
+}
+
+function configure(compute?: KokoroCompute): void {
+  if (!tts && compute?.threads !== undefined && transformersEnv.backends.onnx.wasm) {
+    transformersEnv.backends.onnx.wasm.numThreads = Math.max(
+      1,
+      Math.min(4, Math.round(compute.threads) || 1),
+    );
+  }
+}
 
 function post(message: WorkerReply) {
   (globalThis as unknown as { postMessage(message: unknown): void }).postMessage(message);
@@ -113,11 +140,16 @@ async function say(
   text: string,
   voice: string,
   speed: number,
+  id: number,
+  restRatio: number,
 ): Promise<Float32Array<ArrayBuffer>> {
   const parts: Float32Array[] = [];
   for (const piece of pieces(text)) {
     if (!/[\p{L}\p{N}]/u.test(piece)) continue;
+    await rest(id);
+    const began = performance.now();
     parts.push((await model.generate(piece, { voice: voice as 'af_heart', speed })).audio);
+    await rest(id, (performance.now() - began) * restRatio);
   }
   const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
@@ -158,6 +190,7 @@ async function narrate(
   speed: number,
   config: AudioEncoderConfig,
   device: KokoroDevice,
+  compute?: KokoroCompute,
 ) {
   const timing: KokoroTiming = { loadMs: 0, synthMs: 0, encodeMs: 0 };
   let t = performance.now();
@@ -168,6 +201,7 @@ async function narrate(
     t = now;
   };
   stage = 'load';
+  await rest(id);
   const tts = await model(device);
   mark('loadMs');
   stage = 'encode';
@@ -209,7 +243,14 @@ async function narrate(
       if (failure) throw failure;
       mark('encodeMs');
       stage = 'synth';
-      const samples = await say(tts, text.slice(start, end), voice, speed);
+      const samples = await say(
+        tts,
+        text.slice(start, end),
+        voice,
+        speed,
+        id,
+        Number.isFinite(compute?.restRatio) ? Math.max(0, Math.min(20, compute!.restRatio!)) : 0,
+      );
       mark('synthMs');
       stage = 'encode';
       if (samples.length) {
@@ -244,6 +285,10 @@ export function serveKokoroWorker(options: KokoroWorkerOptions = {}): void {
     e,
   ) => {
     const msg = e.data;
+    if (msg.type === 'pause') {
+      paused = msg.paused;
+      return;
+    }
     if (msg.type === 'cancel') {
       active = null;
       return;
@@ -257,6 +302,7 @@ export function serveKokoroWorker(options: KokoroWorkerOptions = {}): void {
         stage,
       });
     if (msg.type === 'load') {
+      configure(msg.compute);
       stage = 'load';
       model(msg.device).then(
         () => post({ type: 'loaded', id: msg.id, ...(loadedOn && { device: loadedOn }) }),
@@ -265,8 +311,9 @@ export function serveKokoroWorker(options: KokoroWorkerOptions = {}): void {
       return;
     }
     if (msg.type === 'narrate') {
+      configure(msg.compute);
       active = msg.id;
-      narrate(msg.id, msg.text, msg.voice, msg.speed, msg.config, msg.device).then(
+      narrate(msg.id, msg.text, msg.voice, msg.speed, msg.config, msg.device, msg.compute).then(
         (result) => post({ type: 'done', id: msg.id, ...result }),
         fail,
       );

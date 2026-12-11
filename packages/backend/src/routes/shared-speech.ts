@@ -41,6 +41,10 @@ const HAS_REQUESTER = `EXISTS (
 type Clip = { id: string; profileId: string; text: string };
 type Entry = {
   id: string;
+  state: 'ready' | 'pending' | 'unavailable';
+  text: string;
+  profile_id: string;
+  created_at: number;
   attempts: number;
   blocked_at: number | null;
   has_requester: number;
@@ -130,22 +134,33 @@ function reopenNativeJobs(
   ];
 }
 
+/** One state resolver for lookup, detail, library filters and global counts. */
+export function resolvedClips(now: number) {
+  return `WITH entries AS (
+    SELECT clip.id, clip.text, clip.profile_id, clip.created_at, clip.attempts, clip.blocked_at,
+      max(coalesce(clip.lease_until, 0), coalesce((
+        SELECT max(l.expires_at) FROM speech_generation_jobs sg
+        JOIN generation_leases l ON l.job_id = sg.job_id AND l.state = 'open'
+        WHERE sg.clip_id = clip.id
+      ), 0)) AS lease_until,
+      ${nativeSpeechBusy('clip.id', String(now))} AS native_busy,
+      ${HAS_REQUESTER} AS has_requester, rendition.id AS rendition_id,
+      rendition.sha256, rendition.duration_ms, rendition.reviewed_at
+    FROM speech_clips AS clip
+    LEFT JOIN speech_renditions AS rendition ON rendition.id = clip.rendition_id
+      AND rendition.withdrawn_at IS NULL AND rendition.deleted_at IS NULL
+  ), resolved AS (
+    SELECT *, CASE WHEN rendition_id IS NOT NULL THEN 'ready'
+      WHEN blocked_at IS NOT NULL OR NOT has_requester
+        OR (attempts >= ${ATTEMPTS} AND NOT native_busy AND lease_until <= ${now})
+      THEN 'unavailable' ELSE 'pending' END AS state FROM entries
+  )`;
+}
+
 async function entries(db: D1Database, ids: string[]) {
   const { results } = await db
-    .prepare(
-      `SELECT clip.id, clip.attempts, clip.blocked_at,
-            max(coalesce(clip.lease_until, 0), coalesce((
-              SELECT max(l.expires_at) FROM speech_generation_jobs sg
-              JOIN generation_leases l ON l.job_id = sg.job_id AND l.state = 'open'
-              WHERE sg.clip_id = clip.id
-            ), 0)) AS lease_until,
-            ${nativeSpeechBusy('clip.id', "CAST(unixepoch('subsec') * 1000 AS INTEGER)")} AS native_busy,
-            ${HAS_REQUESTER} AS has_requester, clip.rendition_id,
-            rendition.sha256, rendition.duration_ms, rendition.reviewed_at
-       FROM speech_clips AS clip
-       LEFT JOIN speech_renditions AS rendition ON rendition.id = clip.rendition_id
-       WHERE clip.id IN (SELECT value FROM json_each(?))`,
-    )
+    .prepare(`${resolvedClips(Date.now())}
+      SELECT * FROM resolved WHERE id IN (SELECT value FROM json_each(?))`)
     .bind(JSON.stringify(ids))
     .all<Entry>();
   return new Map(results.map((entry) => [entry.id, entry]));
@@ -165,15 +180,7 @@ function describeClip(clipId: string, entry?: Entry) {
       review: entry.reviewed_at === null ? 'unreviewed' : 'reviewed',
     };
   }
-  const exhausted =
-    entry.attempts >= ATTEMPTS &&
-    !entry.native_busy &&
-    !(entry.lease_until && entry.lease_until > Date.now());
-  return {
-    clipId,
-    state:
-      entry.blocked_at !== null || !entry.has_requester || exhausted ? 'unavailable' : 'pending',
-  };
+  return { clipId, state: entry.state };
 }
 
 sharedSpeechRoutes.get('/generation/speech/profiles', (c) => {
@@ -242,6 +249,53 @@ sharedSpeechRoutes.post('/apps/:appId/generation/speech/requests', async (c) => 
   const ids = clips.map(({ id }) => id);
   const found = await entries(db, ids);
   return c.json({ clips: ids.map((id) => describeClip(id, found.get(id))) });
+});
+
+sharedSpeechRoutes.get('/generation/speech', async (c) => {
+  await limit(c, readKey(c));
+  const q = (c.req.query('q') ?? '').normalize('NFC').trim();
+  const state = c.req.query('state') ?? 'all';
+  const profileId = c.req.query('profileId') ?? '';
+  const cursor = c.req.query('cursor') ?? '';
+  const rawLimit = c.req.query('limit') ?? '50';
+  if (!['all', 'ready', 'pending', 'unavailable'].includes(state))
+    throw new HttpError(400, 'expected state all, ready, pending or unavailable');
+  if (cursor && !ID.test(cursor)) throw new HttpError(400, 'invalid speech cursor');
+  if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1 || !Number.isSafeInteger(Number(rawLimit)))
+    throw new HttpError(400, 'expected a positive integer limit');
+  const pageLimit = Math.min(100, Number(rawLimit));
+  const resolved = resolvedClips(Date.now());
+  const [page, totals] = await c.env.DB.batch<
+    | Entry
+    | {
+        total: number;
+        ready: number;
+        pending: number;
+        unavailable: number;
+      }
+  >([
+    c.env.DB.prepare(`${resolved}
+      SELECT * FROM resolved WHERE (?1 = '' OR instr(lower(text), lower(?1)) > 0)
+        AND (?2 = 'all' OR state = ?2) AND (?3 = '' OR profile_id = ?3)
+        AND id > ?4 ORDER BY id LIMIT ?5`).bind(q, state, profileId, cursor, pageLimit + 1),
+    c.env.DB.prepare(`${resolved}
+      SELECT count(*) AS total, coalesce(sum(state = 'ready'), 0) AS ready,
+        coalesce(sum(state = 'pending'), 0) AS pending,
+        coalesce(sum(state = 'unavailable'), 0) AS unavailable FROM resolved`),
+  ]);
+  const rows = page!.results as Entry[];
+  const clips = rows.slice(0, pageLimit).map((entry) => ({
+    ...describeClip(entry.id, entry),
+    text: entry.text,
+    profileId: entry.profile_id,
+    createdAt: entry.created_at,
+  }));
+  c.header('Cache-Control', PUBLIC_CACHE);
+  return c.json({
+    clips,
+    nextCursor: rows.length > pageLimit ? rows[pageLimit - 1]!.id : null,
+    counts: totals!.results[0],
+  });
 });
 
 sharedSpeechRoutes.get('/generation/speech/:clipId', async (c) => {

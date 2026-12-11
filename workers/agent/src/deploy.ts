@@ -2,6 +2,7 @@
 
 import type { StoreConfig } from "./config";
 import { makeGhApi } from "./github";
+import { failedJobLog } from "./github-logs";
 
 export interface DeployConfig {
   id: string;
@@ -362,21 +363,8 @@ async function fetchCIFailureDetails(ghApi: ReturnType<typeof makeGhApi>, repo: 
       if (jobStatus === "failure" && !failedJobId) failedJobId = job.id;
     }
 
-    // The actual log output of the failed job, around the failing step.
-    let logTail = "";
-    if (failedJobId) {
-      try {
-        const logRes = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${failedJobId}/logs`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "VibeCode" },
-          redirect: "follow",
-        });
-        if (logRes.ok) {
-          logTail = failureExcerpt(await logRes.text());
-        }
-      } catch {
-        // Log fetch failed — step summary is still useful
-      }
-    }
+    // The same bounded failure evidence get_build_logs returns to the model.
+    const logTail = failedJobId ? await failedJobLog(repo, failedJobId, token, "VibeCode") : "";
 
     const keyLines = keyErrorLines(logTail);
     const lines = [`Build failed${failedAt ? ` at ${failedAt}` : ""} (run ${runId})`];
@@ -407,7 +395,7 @@ export function keyErrorLines(log: string, max = 5): string[] {
   return log
     .split("\n")
     .map((line) => line.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, "").trim())
-    .filter((line) => /\berror\b|ERR!|failed|✘|Cannot find|is not assignable|Unexpected token/i.test(line))
+    .filter((line) => /\berror\b|ERR!|failed|✘|Cannot find|is not assignable|Unexpected token|Missing ["'].*specifier/i.test(line))
     .filter((line) => !/^##\[group\]|Process completed with exit code/.test(line))
     .slice(-max);
 }

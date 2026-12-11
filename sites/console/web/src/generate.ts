@@ -28,6 +28,7 @@ import {
   type KokoroProgress,
   type KokoroResult,
 } from '@freeappstore/sdk/generation-kokoro'
+import { generationSettings, GENERATION_PROFILES, watchGenerationResources } from './generationSettings'
 import { API_URL, authHeaders } from './builder/lib/api'
 
 const OPT_IN_KEY = 'fas:generate-apps'
@@ -118,6 +119,7 @@ export interface InProgress {
 
 export interface GenerateState {
   running: boolean
+  hold: string | null
   /** Model download progress (0-1) while loading, else null. */
   loading: number | null
   /** The job being generated. */
@@ -131,7 +133,7 @@ export interface GenerateState {
 }
 
 let state: GenerateState = {
-  running: false, loading: null, current: null, submitted: 0, skipped: 0, message: null, runs: loadRuns(),
+  running: false, hold: null, loading: null, current: null, submitted: 0, skipped: 0, message: null, runs: loadRuns(),
 }
 const listeners = new Set<() => void>()
 function set(next: Partial<GenerateState>) {
@@ -179,13 +181,15 @@ export function useGenerate(): GenerateState {
 let runner: KokoroRunner | null = null
 let runnerKey = ''
 function getRunner(encoder: AudioEncoderConfig, device: KokoroDevice): KokoroRunner {
-  const key = JSON.stringify([encoder, device])
+  const profile = GENERATION_PROFILES[generationSettings().intensity]
+  const key = JSON.stringify([encoder, device, profile])
   if (!runner || key !== runnerKey) {
     runner?.dispose()
     runner = new KokoroRunner({
       createWorker: () => new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module' }),
       encoder,
       device,
+      compute: { threads: profile.threads, restRatio: profile.restRatio },
     })
     runnerKey = key
   }
@@ -243,7 +247,8 @@ export async function capabilityReport(encoder: AudioEncoderConfig | null, devic
     cores: nav.hardwareConcurrency ?? null,
     memoryGb: nav.deviceMemory ?? null,
     webgpu: 'gpu' in nav,
-    accelerator: device,
+    accelerator: generationSettings().intensity === 'full' ? device : 'wasm',
+    resourceSettings: generationSettings(),
     acceleratorInUse: runner?.device ?? null,
     aacEncoder: encoder && { sampleRate: encoder.sampleRate, bitrate: encoder.bitrate ?? null },
     model: 'kokoro v1.0',
@@ -350,8 +355,14 @@ const inProgress = ({ appId, job, at }: Pending): InProgress => ({
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+let downloadController: AbortController | null = null
+
 /** Download (unless cached) and load the model, after the creator agreed to its size. */
 export async function downloadModel(encoder: AudioEncoderConfig, device: KokoroDevice) {
+  device = generationSettings().intensity === 'full' ? device : 'wasm'
+  downloadController?.abort(new DOMException('Stopped', 'AbortError'))
+  const download = new AbortController()
+  downloadController = download
   set({ loading: 0, message: null })
   try {
     // Nothing is fetched when the browser says its storage for the console can't hold the model (#792).
@@ -362,12 +373,15 @@ export async function downloadModel(encoder: AudioEncoderConfig, device: KokoroD
       const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`
       throw new Error(`this browser has ${mb(room)} of storage left for the console and the model needs ${mb(need)}`)
     }
-    await getRunner(encoder, device).load(progress => set({ loading: progress }))
+    await getRunner(encoder, device).load(progress => set({ loading: progress }), download.signal)
     write(MODEL_KEY, '1')
   } catch (err) {
-    set({ message: `The model didn't download: ${errorText(err)}` })
+    set({ message: download.signal.aborted ? 'Model download stopped.' : `The model didn't download: ${errorText(err)}` })
   } finally {
-    set({ loading: null })
+    if (downloadController === download) {
+      downloadController = null
+      set({ loading: null })
+    }
   }
 }
 
@@ -429,12 +443,13 @@ async function run(
   if (state.running) return
   controller = new AbortController()
   const { signal } = controller
-  set({ running: true, current: null, message: null })
+  set({ running: true, hold: null, current: null, message: null })
   // A screen that turns off would put the computer to sleep
-  const release = keepAwake()
-  const work = getRunner(encoder, device)
-  startCapabilities = await capabilityReport(encoder, device)
-  console.info('generation: capabilities', startCapabilities)
+  const preferences = generationSettings()
+  const release = preferences.keepAwake ? keepAwake() : () => {}
+  const actualDevice = preferences.intensity === 'full' ? device : 'wasm'
+  const work = getRunner(encoder, actualDevice)
+  let resources = { stop: () => {}, ready: async () => {} }
   // The job in hand, recorded when it ends however it ends
   let pending: Pending | null = null
   const finish = (outcome: RunRecord['outcome'], reason: string | null, err?: unknown) => {
@@ -443,7 +458,7 @@ async function run(
   }
   const onHidden = () => { if (pending && document.visibilityState === 'hidden') pending.background = true }
   document.addEventListener('visibilitychange', onHidden)
-  let battery: Power = await power()
+  let battery: Power = {}
   const claimed = (appId: string, job: GenerationJob): Pending => {
     const p: Pending = {
       appId, generation: kokoroApps.find(a => a.appId === appId)!.generation, job, at: Date.now(), start: battery,
@@ -461,9 +476,17 @@ async function run(
     setIds: runnableSets(app).map(s => s.setId),
   }))
   try {
+    resources = await watchGenerationResources(preferences, signal, hold => {
+      work.setPaused(!!hold)
+      if (state.hold !== hold) set({ hold })
+    })
+    battery = await power()
+    startCapabilities = await capabilityReport(encoder, actualDevice)
+    console.info('generation: capabilities', startCapabilities)
     await contributeKokoroApps({
       runner: work,
       signal,
+      beforeClaim: resources.ready,
       // An app turned off in Settings mid-run leaves at its next turn
       apps: () => kokoroApps.filter(a => optedInApps().includes(a.appId)),
       onEvent: (e, appId) => {
@@ -510,12 +533,15 @@ async function run(
     set({ message: signal.aborted ? 'Stopped.' : `Stopped on an error: ${errorText(err)}` })
   } finally {
     document.removeEventListener('visibilitychange', onHidden)
+    resources.stop()
+    work.setPaused(false)
     release()
     controller = null
-    set({ running: false, loading: null, current: null })
+    set({ running: false, hold: null, loading: null, current: null })
   }
 }
 
 export function stopGenerating() {
+  downloadController?.abort(new DOMException('Stopped', 'AbortError'))
   controller?.abort(new DOMException('Stopped', 'AbortError'))
 }

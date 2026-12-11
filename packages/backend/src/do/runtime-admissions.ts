@@ -1,4 +1,8 @@
-import { RUNTIME_LIMITS, RUNTIME_SESSION_RE } from '../../../sdk/src/runtime-protocol.js';
+import {
+  RUNTIME_LIMITS,
+  RUNTIME_SESSION_RE,
+  runtimeLeaseMs,
+} from '../../../sdk/src/runtime-protocol.js';
 
 interface Admission {
   id: string;
@@ -8,6 +12,8 @@ interface Admission {
 interface Budget {
   day: number;
   count: number;
+  /** Limit used to calculate threshold events; absent in older stored budgets. */
+  limit?: number;
   admissions: Admission[];
   /** Bitmask: threshold lifecycle events were emitted, with no app/user data. */
   thresholds: number;
@@ -53,14 +59,14 @@ export class RuntimeAdmissions {
         used,
         remaining: Math.max(0, limit - used),
         resetsAt: (day + 1) * DAY,
-        thresholds: budget?.day === day ? budget.thresholds : 0,
+        thresholds: budget?.day === day && budget.limit === limit ? budget.thresholds : 0,
       });
     }
     if (request.method !== 'POST' || path !== '/reserve')
       return fail('unknown_budget_operation', 404);
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 256) return fail('invalid_reservation', 400);
-    let body: { sessionId?: unknown; ticketExpiresAt?: unknown };
+    let body: { sessionId?: unknown; ticketExpiresAt?: unknown; mode?: unknown };
     try {
       body = JSON.parse(raw);
     } catch {
@@ -70,7 +76,8 @@ export class RuntimeAdmissions {
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      Object.keys(body).some((k) => k !== 'sessionId' && k !== 'ticketExpiresAt') ||
+      Object.keys(body).some((k) => k !== 'sessionId' && k !== 'ticketExpiresAt' && k !== 'mode') ||
+      (body.mode !== undefined && body.mode !== 'while-open') ||
       typeof body.sessionId !== 'string' ||
       !RUNTIME_SESSION_RE.test(body.sessionId) ||
       typeof body.ticketExpiresAt !== 'number' ||
@@ -100,9 +107,12 @@ export class RuntimeAdmissions {
         );
       // Crossing UTC midnight cannot spend two days' admission quotas on one
       // day's tool work. A near-midnight session has an explicitly shorter lease.
-      const leaseUntil = Math.min(now + RUNTIME_LIMITS.leaseMs, (day + 1) * DAY);
+      const leaseUntil = Math.min(
+        now + runtimeLeaseMs(body.mode === 'while-open' ? body.mode : undefined),
+        (day + 1) * DAY,
+      );
       const count = used + 1;
-      let thresholds = stored?.day === day ? stored.thresholds : 0;
+      let thresholds = stored?.day === day && stored.limit === limit ? stored.thresholds : 0;
       const events: number[] = [];
       for (const [index, percent] of [50, 75, 100].entries()) {
         const bit = 1 << index;
@@ -116,6 +126,7 @@ export class RuntimeAdmissions {
       await this.state.storage.put(key, {
         day,
         count,
+        limit,
         admissions: [...admissions, { id, ticketExpiresAt, leaseUntil }],
         thresholds,
       } satisfies Budget);

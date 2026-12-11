@@ -1,8 +1,9 @@
 # Live app access through MCP
 
 Implementation: #963, [ADR-008](https://github.com/freeappstore-online/platform/blob/main/docs/adr/008-hosted-app-runtime.md). The pilot was
-**enabled** on 2026-12-10 by owner decision, capped at eight activations per UTC
-day, before full cost acceptance. SDK publication alone does not enable the service.
+**enabled** on 2026-12-10 by owner decision, before full cost acceptance. The owner
+raised the shared cap from eight to **50 activations per UTC day** on 2026-12-11
+(#968). SDK publication alone does not enable the service.
 
 ## User flow
 
@@ -23,11 +24,54 @@ persistence and UI-update functions as buttons in the app. Successful calls upda
 the open app without a deploy or refresh. FAS does not scan storage or invent tools
 for an app. Existing apps must integrate this API before the flow works.
 
-Keep the phone app foregrounded. Closing, suspending, changing account or stopping
-AI access can make it unavailable. Session expiry requires explicit activation
-again; no background reconnect or offline queue exists. An unknown outcome means
+Keep the phone app foregrounded where possible. Closing, suspending, changing account or stopping
+AI access can make it unavailable. Manual sessions require explicit activation
+again after expiry. Apps may separately offer remembered **while this app is open**
+consent, described below; it does not grant the assistant missing OAuth scopes.
+No offline command queue exists. An unknown outcome means
 an operation might already have run: inspect current state before issuing a new
 mutation. Do not automatically retry it.
+
+## Console controls
+
+Open [Console → Online apps](https://freeappstore.online/app/online-apps) to see
+this account's currently available AI-enabled app sessions. The list shows app and
+device/tab labels, reported browser/OS/device class, availability mode, expiry and exposed tool names, never food
+logs, sheets, photos or other app content. Refresh checks routing metadata without
+keeping sessions alive or spending a device's tool-call allowance. An app session
+being online does not grant an assistant OAuth permission to read or change it.
+
+Browser/device hints come from the app browser that requested the activation,
+not the browser viewing the Console. Only bounded family/class labels are kept;
+raw User-Agent strings, IP addresses, hardware models and fingerprints are not
+retained for this view. Some browsers hide or mimic these details (an iPad in
+desktop mode can look like a Mac). Sessions created before this metadata was added
+show details unavailable until they next reconnect; they are not forced offline.
+
+Use **Rename** to distinguish otherwise similar devices, for example
+“Kitchen laptop” and “Work phone”. The friendly name is scoped to that exact active
+session and survives relay hibernation, but a new connection starts with the app's
+normal label. The short connection ID remains visible to distinguish tabs or
+sessions that have identical browser/OS hints. This is not a persistent device
+registration or a guarantee of physical device identity.
+
+- **Disconnect** stops one exact session. Automatic recovery stays stopped for that
+  running instance; reopening an app with remembered consent can connect again.
+- **Pause app** stops all current sessions for that app and blocks new ones across
+  browsers and reloads until **Allow app** is chosen in the Console.
+- **Pause all app access** does the same for the account. **Allow app access** lifts
+  the account pause and preserves individual app pauses.
+
+Allowing access does not reactivate sessions or enable an app's consent settings.
+Reconnect or reopen the app when ready. Revoking during an in-flight action has an
+unknown outcome: it may already have run. Inspect app state and never blindly retry
+a mutation. Pauses do not erase local data, sign the account out or change an
+assistant's OAuth grant. These first-party account controls are not available to
+app-scoped sessions.
+
+The relay persists only bounded access policy metadata. Pauses and resumes update
+a signed-activation cutoff so already-held or legacy activation tickets cannot
+bypass revocation. Policy survives hibernation and daily admission-quota cleanup.
 
 ## App integration
 
@@ -88,6 +132,53 @@ function allowAiAccess() {
 function stopAiAccess() { session?.stop(); }
 ```
 
+### Remembered availability while open (#975)
+
+An app may offer a separate, off-by-default **Automatically allow remote AI while
+this app is open** setting. Store consent for the exact signed-in account on this
+device, outside data backups. Existing desktop/local AI permission must not silently
+enable remote access. Clear the remembered permission on explicit sign-out/account
+change and provide a visible disable/stop control.
+
+While that consent is enabled and matches `fas.auth.user.id`, use:
+
+```ts
+const availability = fas.runtime.keepAvailable({
+  accountId: fas.auth.user.id,
+  label: 'My browser',
+  tools: appTools,
+  onStatus: showAiStatus,
+});
+// On disable, sign-out, account change, or app teardown:
+availability.stop();
+```
+
+`RuntimeAvailability` exposes the same `status`, `error`, `sessionId`, `expiresAt`
+and `stop()` shape as `RuntimeSession`. It announces a `while-open` session with
+an authorization lease of at most eight hours, bounded by app authentication and
+UTC midnight. That mode has no idle expiry or keepalive traffic. A finite lease
+ends old handlers before a new admission is requested. Per-session call, byte and
+request limits remain unchanged; every successful replacement connection still
+spends an activation. A continuous, uninterrupted authenticated page needs about
+three admissions/day, rather than reconnecting every two minutes. Navigation,
+network recovery and credential rotation can add admissions.
+
+Pagehide, browser freeze and offline events withdraw the local session; pageshow,
+resume and online events can re-advertise it while consent remains enabled. Transient
+failures use at most three retries with 2/10/30-second backoff, shared with rapid
+offline/online flaps. Only a connection stable for at least a minute resets that
+retry budget. Ordinary visibility events do not replace a healthy connection.
+Quota, feature, protocol and revocation failures stay stopped until explicit
+recovery. A fresh same-account credential can recover an expired token, but cannot
+reset a quota refusal. Stop never reconnects.
+
+A sleeping or OS-frozen phone may miss lifecycle events, so an advertised device
+is not a promise of reachability. An actual tool-call timeout removes stale
+while-open availability, reports an unknown outcome and never replays the call.
+Once the page can run again, bounded recovery may create a new target session.
+No application data is persisted on the platform and no lifecycle permission
+substitutes for the assistant's `app_read`/`app_write` grant.
+
 Read-only and destructive declarations are security contracts. A read-only handler
 must never mutate state. Honor the handler's `AbortSignal` before side effects;
 JavaScript cannot forcibly undo or stop a handler that ignores cancellation.
@@ -108,13 +199,13 @@ enforcement. The desktop loopback bridge and `fas.live` retain their own limits.
 
 | Resource | Initial limit |
 | --- | --- |
-| Activation | Explicit user action, no automatic reconnect |
+| Activation | Manual explicit action, or separate remembered account-bound while-open consent |
 | Ticket | 30 seconds, single-use |
-| Authorization lease | 15 minutes, also bounded by app session expiry |
-| Idle expiry | 2 minutes; discovery does not extend it |
+| Authorization lease | Manual: 15 minutes; while-open: 8 hours; both bounded by app authentication and UTC midnight |
+| Idle expiry | Manual: 2 minutes; while-open: none; discovery does not extend authorization |
 | Sessions | 4/account, 2/account/app |
 | Admissions | 32/account/UTC day |
-| Initial platform pilot budget | 8 activations total/UTC day, shared across accounts |
+| Platform pilot budget | 50 activations total/UTC day, shared across accounts |
 | Tool catalog | 16 tools, 8 KiB total metadata |
 | Arguments / result / frame | 8 KiB / 12 KiB / 16 KiB |
 | Tool response deadline | 10 seconds; MCP upstream request 12 seconds |
@@ -133,8 +224,21 @@ The global pilot gate reserves a slot at actual activation, rather than at ticke
 creation. Reservations are atomic, idempotent and are not refunded after a failed
 downstream connection. Each activation ends by the current UTC day's boundary so
 the previous day's sessions cannot double the next day's admitted-work budget.
-When the pilot is full, try again after 00:00 UTC. Operators may change the finite
-`RUNTIME_DAILY_ADMISSIONS` limit only after reviewing measured shared headroom.
+A successful app-to-relay connection spends one activation even if the assistant
+has missing OAuth permissions or never calls a tool. Stopping, idle expiry and
+reconnecting the app do not refund that activation; a new app connection spends
+another. Refreshing tools or reconnecting only the assistant account does not
+activate an app and does not spend this budget. Rejected attempts after a full
+budget do not spend an additional slot.
+
+`global_daily_activation_limit` means the shared platform allowance is full;
+`daily_activation_limit` means this account has used its 32 activations. Both
+reset at 00:00 UTC (11:00 am in Melbourne during daylight saving). Show users the
+reset in their local time. Repeated retries cannot fix an exhausted allowance,
+but a deliberate availability check can succeed if an operator raises the finite
+cap that day. A cap increase preserves the existing used count. Operators review
+measured shared headroom and explicit owner authorization before changing
+`RUNTIME_DAILY_ADMISSIONS`; a higher activation cap is not full cost acceptance.
 
 ## Cost model and release gate
 
@@ -243,7 +347,7 @@ When runtime is disabled, the endpoint reports `enabled: false` and unknown
 disabled until its separate functional and measured-cost gates are accepted.
 
 When enabled, the monitor posts the highest observed threshold: **50%, 75%, or
-100%** of the global daily activation cap (currently eight). Threshold notices
+100%** of the global daily activation cap (currently 50). Threshold notices
 are deduplicated per UTC day and level. Exhaustion or an unavailable monitor also
 fails the workflow; repeated identical observation failures are suppressed for
 six hours using the latest notice. Reset, recovery or disabling the feature

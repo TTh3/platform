@@ -1,6 +1,7 @@
 import type { FileSource } from '../lib/file-source.js';
 import { stripHtmlComments } from '../lib/strip.js';
 import { readBuildTarget, validateBuildTarget } from './build-target.js';
+import { sdkImportProblems } from './sdk-imports.js';
 
 /**
  * Push-time preflight over an app's SOURCE files (no build, no network), shared
@@ -153,6 +154,7 @@ export async function runSourcePreflight(
   }
   failures.push(...(await testScriptFailures(source, root)));
   failures.push(...(await iconFailures(source, root)));
+  failures.push(...(await sdkImportProblems(source)));
   return { ok: failures.length === 0, failures };
 }
 

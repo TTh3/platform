@@ -48,6 +48,19 @@ describe("MCP agent activity formatting", () => {
     expect(rendered).not.toContain("sk-12345678901234567890");
   });
 
+  it("omits internal automatic prompts without attributing them to the creator or losing tool actions", () => {
+    const rendered = formatAgentActivity("session", [
+      { role: "user", content: "Creator asked for a dictionary" },
+      { role: "user", internal: true, content: "The tool action above returned an error. Fix and retry automatically." },
+      { role: "assistant", toolCalls: [{ id: "check", name: "run_compliance_check" }] },
+      { role: "tool_result", toolResults: [{ id: "check", isError: true }] },
+    ]);
+    expect(rendered).toContain("**user:** Creator asked for a dictionary");
+    expect(rendered).not.toContain("The tool action above");
+    expect(rendered).toContain("run_compliance_check: reported an error");
+    expect(rendered).toContain("3 messages");
+  });
+
   it("bounds the requested history and describes missing outcomes honestly", () => {
     const rendered = formatAgentActivity(
       "session",

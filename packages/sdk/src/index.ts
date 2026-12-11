@@ -81,6 +81,9 @@ export type {
   GenerationSubmissionStatus,
   SpeechClip,
   SpeechInput,
+  SpeechLibraryClip,
+  SpeechListOptions,
+  SpeechListResult,
   SpeechProfile,
 } from './generation.js';
 export {
@@ -133,6 +136,7 @@ export type { DefaultRole, RoleAssignment } from './roles.js';
 export { DEFAULT_ROLES } from './roles.js';
 export type { ConnectionState, JoinOptions, Room, RoomMessage, RoomPeer } from './rooms.js';
 export type {
+  RuntimeAvailabilityOptions,
   RuntimeExposeOptions,
   RuntimeSchema,
   RuntimeStatus,
@@ -140,7 +144,14 @@ export type {
   RuntimeToolContext,
   RuntimeToolDefinition,
 } from './runtime.js';
-export { RUNTIME_LIMITS, Runtime, RuntimeError, RuntimeSession } from './runtime.js';
+export {
+  RUNTIME_AVAILABILITY_LIMITS,
+  RUNTIME_LIMITS,
+  Runtime,
+  RuntimeAvailability,
+  RuntimeError,
+  RuntimeSession,
+} from './runtime.js';
 export type { DataAccessModel, FasInitOptions, Unsubscribe, User } from './types.js';
 // React-dependent exports (useVoiceInput, UseVoiceInputReturn) live in the
 // './hooks' subpath, NOT this barrel. Re-exporting them here forced the main

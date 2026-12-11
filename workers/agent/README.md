@@ -45,3 +45,21 @@ npx biome check src/  # lint + format
 Push to `main` auto-deploys via GitHub Actions. Secrets required:
 - `GITHUB_TOKEN` — org-level PAT for repo provisioning
 - `VAPID_PRIVATE_KEY` — for web push notifications
+
+### Owner-scoped builder diagnostics
+
+Authenticated owners can read `GET /session/:id/diagnostics`; `GET /status`
+embeds the same bounded safe projection. Inspection leaves pending turns and
+alarms unchanged, including stale turns. It does not run checks, generation or
+deployment. The diagnostics endpoint requires an already stored session.
+
+The projection includes phase/loop/retry and heartbeat state, up to 30 safe tool
+steps, available event timestamps, the latest three retained compliance reports
+with known rule codes and fixes, classified errors, deployment phases and the
+current preview revision. Known package-export and TypeScript argument-count
+errors can carry safe package/file identifiers and numeric compiler details.
+Future offline compliance results persist bounded rule metadata through the
+public transcript/D1 backup; raw tool results remain private. Full source,
+prompts, raw provider/network/tool bodies and CI logs are excluded. Historical
+causes and timings already discarded are marked unavailable; browser-reported
+preview diagnostics are evidence for a revision, not a server reproduction.

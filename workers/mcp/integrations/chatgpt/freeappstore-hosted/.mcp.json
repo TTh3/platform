@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "freeappstore": {
+      "type": "streamable-http",
+      "url": "https://mcp.freeappstore.online/mcp",
+      "headers": {},
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "read",
+              "app_read",
+              "app_write"
+            ],
+            "defaultScopes": [
+              "read",
+              "app_read",
+              "app_write"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,7 +12,7 @@ export type McpEnv = {
   MCP_READ_ONLY?: string;
 };
 
-export type TextResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+export type TextResult = { content: { type: "text"; text: string }[]; isError?: boolean; _meta?: Record<string, unknown> };
 
 export const text = (value: string): TextResult => ({
   content: [{ type: "text" as const, text: value }],

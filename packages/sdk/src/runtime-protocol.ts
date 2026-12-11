@@ -19,6 +19,13 @@ export const RUNTIME_LIMITS = {
   idleMs: 2 * 60 * 1000,
   callTimeoutMs: 10 * 1000,
 } as const;
+/** Explicit remembered consent permits longer, idle hibernating availability; manual defaults stay unchanged. */
+export const RUNTIME_AVAILABILITY_LIMITS = { leaseMs: 8 * 60 * 60 * 1000, idleMs: 0 } as const;
+export type RuntimeMode = 'manual' | 'while-open';
+export const runtimeLeaseMs = (mode?: RuntimeMode) =>
+  mode === 'while-open' ? RUNTIME_AVAILABILITY_LIMITS.leaseMs : RUNTIME_LIMITS.leaseMs;
+export const runtimeIdleMs = (mode?: RuntimeMode) =>
+  mode === 'while-open' ? RUNTIME_AVAILABILITY_LIMITS.idleMs : RUNTIME_LIMITS.idleMs;
 export const RUNTIME_TOOL_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 export const RUNTIME_SESSION_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export type RuntimePermission = 'app_read' | 'app_write' | 'app_destructive';

@@ -54,4 +54,10 @@ describe("readSSELines", () => {
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0])).toEqual({ type: "text", data: "hi" });
   });
+
+  it("keeps a terminal event without a trailing newline", async () => {
+    const lines: string[] = [];
+    for await (const line of readSSELines(makeStream(['data: {"finish_reason":"stop"}']))) lines.push(line);
+    expect(lines).toEqual(['{"finish_reason":"stop"}']);
+  });
 });

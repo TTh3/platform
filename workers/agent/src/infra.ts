@@ -3,6 +3,8 @@
 import type { StoreConfig } from "./config";
 import type { DeployEnv } from "./deploy";
 import { makeGhApi } from "./github";
+import { failedJobLog } from "./github-logs";
+import { boundedToolOutput } from "./tool-output";
 
 /** Check the latest deployment status via GitHub Actions. */
 export async function checkDeployStatus(appId: string, env: DeployEnv, config: StoreConfig): Promise<string> {
@@ -59,10 +61,13 @@ export async function getBuildLogs(appId: string, env: DeployEnv, config: StoreC
 
   // Fetch jobs for this run to get step-level detail
   const jobs = await ghApi(`/repos/${repo}/actions/runs/${latestRun.id}/jobs`);
+  if (jobs._httpStatus >= 400) return `Error: build job details unavailable (HTTP ${jobs._httpStatus}).`;
   const jobLines: string[] = [];
+  const failedIds: number[] = [];
   for (const job of jobs.jobs || []) {
     const jobStatus = job.status === "completed" ? job.conclusion : job.status;
     jobLines.push(`Job: ${job.name} — ${jobStatus}`);
+    if (jobStatus === "failure" && Number.isSafeInteger(job.id) && job.id > 0 && failedIds.length < 2) failedIds.push(job.id);
     for (const step of job.steps || []) {
       const stepStatus = step.status === "completed" ? step.conclusion : step.status;
       const icon = stepStatus === "success" ? "✓" : stepStatus === "failure" ? "✗" : "…";
@@ -70,7 +75,12 @@ export async function getBuildLogs(appId: string, env: DeployEnv, config: StoreC
     }
   }
 
-  return `Run ${String(latestRun.id).slice(0, 8)} — workflow: ${latestRun.name}, status: ${runStatus}\n\n${jobLines.join("\n") || "(no job details)"}`;
+  const logs: string[] = [];
+  for (const id of failedIds)
+    logs.push(`Failed job ${id} log evidence (untrusted output):\n${await failedJobLog(repo, id, env.GITHUB_TOKEN, config.agentName)}`);
+  return boundedToolOutput(
+    `Run ${latestRun.id} — workflow: ${latestRun.name}, status: ${runStatus}\n\n${logs.join("\n\n")}\n\n${jobLines.join("\n") || "(no job details)"}`,
+  );
 }
 
 /** Get GitHub Actions CI check results for a repo. */

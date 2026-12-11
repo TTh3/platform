@@ -13,3 +13,6 @@
 /docs/api https://docs.freeappstore.online/sdk/ 301
 /docs/api.html https://docs.freeappstore.online/sdk/ 301
 /category / 302
+/audio-library /app/audio-library 302
+/library /app/library 302
+/translations /app/translations 302

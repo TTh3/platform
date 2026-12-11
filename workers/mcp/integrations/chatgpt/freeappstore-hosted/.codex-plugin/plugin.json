@@ -1,0 +1,21 @@
+{
+  "interface": {
+    "developerName": "Sergey Ivochkin",
+    "displayName": "Free App Store",
+    "shortDescription": "Connect to Free App Store",
+    "longDescription": "Inspect published Free App Store apps and read or update explicitly connected live app sessions.",
+    "category": "Other",
+    "capabilities": [],
+    "defaultPrompt": null
+  },
+  "name": "freeappstore-hosted",
+  "version": "0.1.1",
+  "description": "Inspect published Free App Store apps and read or update explicitly connected live app sessions.",
+  "author": {
+    "name": "Sergey Ivochkin",
+    "email": "serge.the.dev@gmail.com"
+  },
+  "keywords": [],
+  "homepage": "https://freeappstore.online",
+  "mcpServers": "./.mcp.json"
+}

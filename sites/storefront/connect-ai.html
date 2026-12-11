@@ -59,13 +59,19 @@
         <li><strong>Claude Code:</strong> run <code>claude mcp add --transport http freeappstore https://mcp.freeappstore.online/mcp</code>, then <code>/mcp</code> to sign in.</li>
         <li><strong>Other assistants:</strong> add a remote MCP server (HTTP) with the address above. It signs in with OAuth.</li>
       </ul>
-      <p>When you connect, you sign in with your FreeAppStore account and see a page asking what the assistant may do. Check it lists <strong>"Discover your activated phone/browser app sessions"</strong> and, to make changes, <strong>"Change data in your activated phone/browser app sessions"</strong>, then click <strong>Allow</strong>. If those lines are missing, the assistant did not ask for live app access: remove the connector and add it again.</p>
+      <p>When you connect, you sign in with your FreeAppStore account and see a page asking what the assistant may do. Check it lists <strong>"Discover your activated phone/browser app sessions"</strong> and, to make changes, <strong>"Change data in your activated phone/browser app sessions"</strong>, then click <strong>Allow</strong>.</p>
 
-      <h2 id="each">2. Each time: connect the app</h2>
+      <h2 id="permissions">Connection permissions</h2>
+      <p>An app's <strong>Connected</strong> or <strong>App session available</strong> status means its device session is available. The assistant also needs permission to use that session. Ask it to <em>"Check my FreeAppStore connection permissions"</em>: this check reports its permissions without reading your device data.</p>
+      <p>If the first consent page says <strong>Live app access was not requested</strong>, return to your conversation and ask <em>"List my open FreeAppStore apps"</em>. The assistant can then request separate approval for <code>app_read</code>. To log meals or make other changes, it will request <code>app_write</code> when needed. Check that the new consent page lists the live access you want before clicking <strong>Allow</strong>. Your existing permissions are not expanded until you approve.</p>
+      <p>To enable changes, ask <em>"Request live read and write access for FreeAppStore"</em>. The assistant can use <code>request_live_app_changes</code> to request those permissions without reading your app data or executing an app action. If you already connected with read access, refresh the connector's tools before requesting this upgrade. Check that the new consent page includes <strong>"Change data in your activated phone/browser app sessions"</strong> before allowing it.</p>
+      <p>If no authorization prompt appears, use the connector's <strong>Refresh tools</strong> control, then ask the assistant to list your open apps again. Reconnecting repeatedly without requesting the live tool will not add missing permissions. The ordinary <code>read</code> and <code>write</code> permissions cover published apps and their code; they do not cover your device data. A connection configured by its operator as read-only cannot make changes even after OAuth consent.</p>
+
+      <h2 id="each">2. Make the open app available</h2>
       <ol>
         <li>Open the app and sign in with the same FreeAppStore account.</li>
-        <li>Go to <strong>AI access</strong> (in the app's settings or top bar), turn on <strong>Allow AI access</strong> and tap <strong>Connect remote AI</strong>.</li>
-        <li>Wait for <strong>Connected</strong>. Keep the app open while the assistant works.</li>
+        <li>Go to <strong>AI access</strong> (in the app's settings or top bar), turn on <strong>Allow AI access</strong> and tap <strong>Connect remote AI</strong>. If the app offers <strong>Automatically allow remote AI while this app is open</strong>, you may enable that separate setting once for this account and browser instead.</li>
+        <li>Wait for <strong>Connected</strong> or <strong>App session available</strong>. Keep the app open while the assistant works.</li>
       </ol>
 
       <h2 id="ask">3. What to ask</h2>
@@ -73,7 +79,7 @@
 
       <h2 id="limits">Limits and privacy</h2>
       <ul>
-        <li><strong>You start it, every time.</strong> Nothing connects until you tap Connect remote AI. Tap <strong>Stop</strong>, close the app or sign out to end it. It also ends after two minutes without use; tap <strong>Connect again</strong>.</li>
+        <li><strong>You choose when it is available.</strong> Manual connections start when you tap Connect remote AI and expire after two idle minutes. An optional remembered while-open setting can re-advertise the app without another tap; it is off by default and belongs to the account and browser that enabled it. Turn that setting off, tap Stop, or sign out to withdraw access. Closing the page stops its connection; a suspended phone may be unreachable even while listed.</li>
         <li><strong>What the assistant reads goes to its provider</strong> (for example Anthropic or OpenAI). FreeAppStore passes it through and does not store it.</li>
         <li><strong>Only your own sessions.</strong> An assistant signed in as you sees only apps you opened and connected, never anyone else's.</li>
         <li><strong>It is a pilot.</strong> The number of connections per day is limited. If the app says the limit is reached, try again after 00:00 UTC.</li>

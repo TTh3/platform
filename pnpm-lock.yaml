@@ -107,6 +107,9 @@ importers:
 
   packages/compliance:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.12
+        version: 7.29.12
       postcss:
         specifier: ^8.5.32
         version: 8.5.32
@@ -157,6 +160,9 @@ importers:
         specifier: ^8.0.4
         version: 8.0.4
     devDependencies:
+      '@huggingface/transformers':
+        specifier: 3.8.1
+        version: 3.8.1(@types/node@22.20.2)
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0

@@ -30,6 +30,7 @@ import {
   pruneGenerated,
   verifyPending,
 } from './routes/generation.js';
+import { generationLibraryRoutes } from './routes/generation-library.js';
 import { cleanupHumanReadings, humanReadingRoutes } from './routes/human-readings.js';
 import { ideaBuildersRoutes } from './routes/idea-builders.js';
 import { keysRoutes } from './routes/keys.js';
@@ -49,6 +50,7 @@ import { runtimeRoutes } from './routes/runtime.js';
 import { runtimeMonitorRoutes } from './routes/runtime-monitor.js';
 import { secretsRoutes } from './routes/secrets.js';
 import { pruneSpeechRenditions, sharedSpeechRoutes } from './routes/shared-speech.js';
+import { translationRoutes } from './routes/translations.js';
 import { uptimeRoutes } from './routes/uptime.js';
 import { votesRoutes } from './routes/votes.js';
 import { webhookRoutes } from './routes/webhooks.js';
@@ -175,6 +177,8 @@ v1.route('/', pushRoutes);
 v1.route('/', photoRoutes);
 v1.route('/', generationActivityRoutes);
 v1.route('/', generationRoutes);
+v1.route('/', generationLibraryRoutes);
+v1.route('/', translationRoutes);
 v1.route('/', humanReadingRoutes);
 v1.route('/', sharedSpeechRoutes);
 v1.route('/', reportRoutes);

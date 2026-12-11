@@ -18,10 +18,10 @@ import {
   kokoroEndReason,
 } from '@freeappstore/sdk/generation-kokoro';
 import {
+  CONDITION_CHECK_MS,
   type ContributeMode,
   type ContributeWhen,
   contributeHold,
-  finishes,
   type Hold,
   holdReason,
   type Machine,
@@ -32,6 +32,7 @@ import { API_ORIGIN, clientHeaders } from './device.js';
 import { type HistoryItem, TEXT_CHARS } from './history.js';
 import { ENGINE, kokoroProblem, type NativeRunner } from './kokoro.js';
 import { freeBytes, type InstallProgress } from './model.js';
+import type { BackgroundPriority } from './process-priority.js';
 import { VOICE_PACKAGES, type VoicePackage, voicePackage } from './voices.js';
 
 /**
@@ -41,8 +42,8 @@ import { VOICE_PACKAGES, type VoicePackage, voicePackage } from './voices.js';
  * so no timer is throttled and the credential never reaches a page. The voice is the phones' own
  * (#837): Kokoro through sherpa-onnx in a utility process; AAC encoding runs in a hidden window
  * (the main process has no WebCodecs). With nothing to do it looks again every 15 minutes.
- * When it runs is this computer's choice (#830, `conditions.ts`): checked before each claim and
- * between sentences.
+ * When it runs is this computer's choice (#830, `conditions.ts`): checked before each claim,
+ * between sentences and every second during synthesis.
  */
 
 /** How long the loop waits after a run, or with nothing to do, before looking for work again. */
@@ -92,6 +93,8 @@ export interface ContributeHost {
   probe(): Reading;
   /** The app version, OS and device the records name. */
   context(): Pick<GenerationAttemptRecord, 'appVersion' | 'os' | 'device'>;
+  /** Whether this run's native synthesis process accepted the low scheduling priority. */
+  backgroundPriority?(): BackgroundPriority | null;
   /** The history, newest first, and its replacement (`history.ts`). */
   history(): HistoryItem[];
   setHistory(items: HistoryItem[]): void;
@@ -177,7 +180,7 @@ export interface ContributeState {
   status: 'running' | 'idle' | 'paused' | 'off';
   /** Why it is idle or paused, or how the last run ended. */
   message: string | null;
-  /** This run ignores the conditions (Run now); Auto again once it ends. */
+  /** This run skips ordinary pauses (Run now), preserving safety and pacing; Auto afterwards. */
   runNow: boolean;
   /** Apps with open work, from discovery; null until it has been asked. */
   apps: ContributeApp[] | null;
@@ -259,17 +262,30 @@ export class Contribute {
 
   /**
    * The first condition that holds Contribute (#830), or null. Off always holds; Run now ignores
-   * every other condition.
+   * ordinary schedule/activity/power conditions. Heat and battery-floor protections still hold.
    */
   hold(): Hold | null {
     const mode = this.host.mode();
-    if (this.state.runNow && mode !== 'off') return null;
     const now = new Date();
-    return contributeHold(mode, this.host.when(), {
-      ...this.host.machine(),
-      minuteOfDay: now.getHours() * 60 + now.getMinutes(),
-      ...usage(this.host.history(), now),
-    });
+    const when = this.host.when();
+    return contributeHold(
+      mode,
+      this.state.runNow
+        ? {
+            ...when,
+            onBattery: true,
+            inUse: 'slower',
+            quietHours: false,
+            dailyJobs: 0,
+            dailyMinutes: 0,
+          }
+        : when,
+      {
+        ...this.host.machine(),
+        minuteOfDay: now.getHours() * 60 + now.getMinutes(),
+        ...usage(this.host.history(), now),
+      },
+    );
   }
 
   /** The rest after a sentence that took `ms` (#830): the CPU setting's, longer while in use. */
@@ -301,13 +317,21 @@ export class Contribute {
       void this.refreshApps();
     if (this.host.mode() === 'off') {
       this.set({ runNow: false });
-      this.controller?.abort(new Held(this.hold()!));
     }
+    const hold = this.hold();
+    if (hold) this.controller?.abort(new Held(hold));
     if (!this.looping) void this.loop();
     else this.wakeUp();
   }
 
-  /** One run that ignores the conditions (not Off: the caller turns it to Auto first), then Auto. */
+  /** Apply CPU/pacing choices without leaving a previous high-load synthesis running. */
+  settingsChanged(): void {
+    this.set({ runNow: false });
+    this.controller?.abort(new Held({ code: 'settings', text: 'Generation settings changed.' }));
+    this.wake();
+  }
+
+  /** One run skipping ordinary pauses (never Off or enabled safety), then Auto. */
   runNow(): void {
     this.set({ runNow: true });
     this.wake();
@@ -538,6 +562,9 @@ export class Contribute {
       thermal,
       speedLimit,
       inUse,
+      cpu: this.host.when().cpu,
+      idleMinutes: this.host.when().idleMinutes,
+      backgroundPriority: this.host.backgroundPriority?.() ?? null,
     };
   }
 
@@ -810,11 +837,18 @@ export class Contribute {
     console.info('contribute: capabilities', JSON.stringify(this.startCapabilities));
     this.set({ status: 'running', message: null, current: null });
     let attempt: Attempt | null = null;
-    /** A condition failed with the job in hand nearly done: it finishes, nothing more is claimed. */
-    let finishing: Hold | null = null;
+    // Kill native synthesis as soon as an abort is requested, even mid-sentence/model load.
+    const dispose = () => runner.dispose();
+    controller.signal.addEventListener('abort', dispose, { once: true });
+    const conditionCheck = setInterval(() => {
+      if (controller.signal.aborted) return;
+      const hold = this.hold();
+      if (hold) controller.abort(new Held(hold));
+    }, CONDITION_CHECK_MS);
+    conditionCheck.unref?.();
     /** Before each claim: a condition that holds ends the run there. */
     const claimable = () => {
-      const hold = finishing ?? this.hold();
+      const hold = this.hold();
       if (hold && !controller.signal.aborted) controller.abort(new Held(hold));
       return apps();
     };
@@ -884,10 +918,9 @@ export class Contribute {
         const r = sample();
         const a = attempt as Attempt | null;
         if (a?.job.id !== e.job.id) return;
-        // Between sentences: a job nearly done finishes, any other stops and is given back
+        // Work and safety take precedence, even when a job is nearly complete.
         const hold = controller.signal.aborted ? null : this.hold();
-        if (hold && finishes(e.progress.sentence, e.progress.sentences)) finishing ??= hold;
-        else if (hold) controller.abort(new Held(hold));
+        if (hold) controller.abort(new Held(hold));
         this.live(a, {
           sentence: e.progress.sentence,
           sentences: e.progress.sentences,
@@ -936,6 +969,8 @@ export class Contribute {
       if (errorText(err) === 'Not signed in.') this.host.signedOut();
       else this.set({ message: `Stopped on an error: ${errorText(err)}` });
     } finally {
+      clearInterval(conditionCheck);
+      controller.signal.removeEventListener('abort', dispose);
       runner.dispose(); // frees the model's memory until the next run
       this.controller = null;
       this.set({ status: 'idle', current: null });

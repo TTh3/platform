@@ -31,6 +31,7 @@ import { checkMaskableIcon } from './checks/pwa-maskable-icon.js';
 import { checkPwaMeta } from './checks/pwa-meta.js';
 import { checkPwaOffline } from './checks/pwa-offline.js';
 import { checkSdkCurrent } from './checks/sdk-current.js';
+import { checkSdkImports } from './checks/sdk-imports.js';
 import { checkSdkUiStyles } from './checks/sdk-ui-styles.js';
 import { checkStoreLink } from './checks/store-link.js';
 import { checkTextSelectable } from './checks/text-selectable.js';
@@ -89,6 +90,7 @@ export {
   checkPwaMeta,
   checkPwaOffline,
   checkSdkCurrent,
+  checkSdkImports,
   checkSdkUiStyles,
   checkStoreLink,
   checkTextSelectable,
@@ -151,6 +153,7 @@ async function runChecksOn(
     checkManifest(source),
     checkMaskableIcon(source),
     checkSdkUiStyles(source),
+    checkSdkImports(source),
     checkStoreLink(source),
     checkTextSelectable(source),
     checkDarkMode(source),

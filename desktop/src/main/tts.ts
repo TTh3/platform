@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { Language } from './kokoro.js';
 import { installModel } from './model.js';
 import { loadOfflineTts, type OfflineTts, speakOffline } from './offline-tts.js';
+import { backgroundPriority } from './process-priority.js';
 import { packageById, type VoicePackage } from './voices.js';
 
 export type TtsRequest =
@@ -32,6 +33,7 @@ export type TtsRequest =
 const userData = process.argv[2]!;
 const packageDir = (pkg: VoicePackage) => join(userData, pkg.dir);
 const port = process.parentPort;
+port.postMessage({ type: 'scheduling', priority: backgroundPriority() });
 /** The loaded engine: its package, language and threads (English and Spanish use different lexicons). */
 let engine: { pkg: string; language: Language; threads: number; tts: OfflineTts } | null = null;
 

@@ -1,7 +1,7 @@
 // Local regression fixture only. Never deploy: it substitutes a fixed consenting
 // identity while exercising the real provider's encrypted tokens, code and refresh.
 import OAuthProvider, { type OAuthHelpers, type OAuthProviderOptions } from '@cloudflare/workers-oauth-provider';
-import { runtimePermissions } from '../../src/runtime.js';
+import { createRuntimeHandlers, runtimePermissions, runtimeScopeChallenge } from '../../src/runtime.js';
 import { hasScope, MCP_SCOPES } from '../../src/safety.js';
 import { restrictTokenScopes } from '../../src/token-scopes.js';
 import { withTokenScopeValidation } from '../../src/token-scope-request.js';
@@ -23,8 +23,10 @@ const options: OAuthProviderOptions<Env> = {
       const path = new URL(request.url).pathname;
       if (path === '/api/write' && !hasScope(context, 'write'))
         return Response.json({ error: 'missing_scope' }, { status: 403 });
+      if (path === '/api/app-read' && !runtimePermissions({ apiBase: '', ...props }).includes('app_read'))
+        return Response.json(await createRuntimeHandlers(() => ({ apiBase: '', ...props })).listOpenApps(), { status: 403 });
       if (path === '/api/app-write' && !runtimePermissions({ apiBase: '', ...props }).includes('app_write'))
-        return Response.json({ error: 'missing_scope' }, { status: 403 });
+        return Response.json(runtimeScopeChallenge({ apiBase: '', ...props }, ['app_read', 'app_write'], 'No app operation was executed.'), { status: 403 });
       return Response.json({
         scopes: props.scopes,
         authorizationId: props.authorizationId,
@@ -57,6 +59,7 @@ const options: OAuthProviderOptions<Env> = {
         scope: auth.scope,
         metadata: {},
         props,
+        revokeExistingGrants: false,
       });
       return new Response(null, { status: 302, headers: { Location: result.redirectTo } });
     },

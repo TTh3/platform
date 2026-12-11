@@ -1,6 +1,6 @@
 {
   "name": "@freeappstore/compliance",
-  "version": "0.7.36",
+  "version": "0.7.39",
   "description": "Compliance checks for apps published on freeappstore.online — used by the CLI for local feedback and by CI for gating.",
   "license": "MIT",
   "type": "module",
@@ -49,6 +49,7 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@babel/parser": "7.29.12",
     "postcss": "^8.5.32"
   }
 }

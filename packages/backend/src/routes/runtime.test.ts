@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { RUNTIME_AVAILABILITY_LIMITS, RUNTIME_LIMITS } from '../../../sdk/src/runtime-protocol.js';
 import { app } from '../index.js';
-import { signSession } from '../lib/session.js';
+import { signPayload, signSession, verifyPayload } from '../lib/session.js';
 
 const KEY = 'runtime-test-key'.repeat(6);
 const tools = [
@@ -109,6 +110,30 @@ describe('hosted app runtime routes', () => {
     ])
       expect((await issue(s, 'pantry', 'pantry', { tools: invalid })).status).toBe(400);
   });
+  it('signs the while-open mode into the ticket and forwards only its finite authorization to the relay', async () => {
+    const s = setup();
+    const response = await issue(s, 'pantry', 'pantry', {
+      label: 'Phone',
+      tools,
+      mode: 'while-open',
+    });
+    expect(response.status).toBe(200);
+    const { ticket } = (await response.json()) as { ticket: string };
+    const data = await verifyPayload<any>(ticket, KEY);
+    expect(data.mode).toBe('while-open');
+    expect(data.expiresAt).toBeGreaterThan(Date.now() + RUNTIME_LIMITS.leaseMs);
+    expect(data.expiresAt).toBeLessThanOrEqual(Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs);
+    const joined = await app.request(
+      `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(ticket)}`,
+      { headers: { Upgrade: 'websocket' } },
+      s.env as never,
+    );
+    expect(joined.status).toBe(200);
+    expect(JSON.parse(s.requests[0]!.headers.get('X-Runtime-Metadata')!)).toMatchObject({
+      mode: 'while-open',
+    });
+    expect((await issue(s, 'pantry', 'pantry', { tools, mode: 'forever' })).status).toBe(400);
+  });
   it('binds a short signed ticket to account/app and sanitizes upgrade credentials', async () => {
     const s = setup(),
       r = await issue(s, 'pantry', 'pantry', { label: 'Phone 🍎', tools });
@@ -167,6 +192,65 @@ describe('hosted app runtime routes', () => {
       ).status,
     ).toBe(401);
   });
+  it('signs only normalized app-browser details and never substitutes the connecting Console browser', async () => {
+    const s = setup();
+    const ua =
+      'Mozilla/5.0 (Linux; Android 14; PrivateModel-XYZ) AppleWebKit/537.36 Chrome/142.0 Mobile Safari/537.36 EdgA/142.0';
+    const issued = await app.request(
+      '/v1/apps/pantry/runtime/ticket',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: await bearer(),
+          'Content-Type': 'application/json',
+          'User-Agent': ua,
+        },
+        body: JSON.stringify({ tools, label: 'Phone' }),
+      },
+      s.env as never,
+    );
+    const { ticket } = (await issued.json()) as { ticket: string };
+    const data = await verifyPayload<any>(ticket, KEY);
+    expect(data.client).toEqual({ browser: 'Edge', os: 'Android', deviceType: 'phone' });
+    expect(JSON.stringify(data)).not.toContain('PrivateModel-XYZ');
+    const join = await app.request(
+      `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(ticket)}`,
+      { headers: { Upgrade: 'websocket', 'User-Agent': 'Console-Safari-Mac' } },
+      s.env as never,
+    );
+    expect(join.status).toBe(200);
+    expect(JSON.parse(s.requests[0]!.headers.get('X-Runtime-Metadata')!).client).toEqual(
+      data.client,
+    );
+    expect(s.requests[0]!.headers.get('User-Agent')).toBeNull();
+    expect(
+      (await issue(s, 'pantry', 'pantry', { tools, client: { browser: 'fake' } })).status,
+    ).toBe(400);
+    const invalid = await signPayload({ ...data, client: { ...data.client, userAgent: ua } }, KEY);
+    expect(
+      (
+        await app.request(
+          `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(invalid)}`,
+          { headers: { Upgrade: 'websocket' } },
+          s.env as never,
+        )
+      ).status,
+    ).toBe(401);
+    delete data.client;
+    const legacy = await signPayload(data, KEY);
+    expect(
+      (
+        await app.request(
+          `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(legacy)}`,
+          { headers: { Upgrade: 'websocket' } },
+          s.env as never,
+        )
+      ).status,
+    ).toBe(200);
+    expect(JSON.parse(s.requests[1]!.headers.get('X-Runtime-Metadata')!)).not.toHaveProperty(
+      'client',
+    );
+  });
   it('uses console account authority for discovery/calls without app ownership', async () => {
     const s = setup();
     expect((await app.request('/v1/runtime/apps', {}, s.env as never)).status).toBe(401);
@@ -206,6 +290,42 @@ describe('hosted app runtime routes', () => {
     expect(await s.requests[1]!.json()).toEqual(body);
     expect(s.requests[1]!.headers.get('Authorization')).toBeNull();
     expect(s.requests[1]!.headers.get('X-Runtime-Valid-After')).toBe('0');
+  });
+  it('reserves Console control authority to the authenticated account and forwards exact POST controls', async () => {
+    const s = setup();
+    for (const method of ['GET', 'POST']) {
+      const path = '/v1/runtime/control?uid=other';
+      expect((await app.request(path, { method }, s.env as never)).status).toBe(401);
+      expect(
+        (
+          await app.request(
+            path,
+            { method, headers: { Authorization: await bearer('pantry') } },
+            s.env as never,
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await app.request(
+            path,
+            {
+              method,
+              headers: { Authorization: await bearer('console', 'owner') },
+              ...(method === 'POST' ? { body: JSON.stringify({ action: 'pause_all' }) } : {}),
+            },
+            s.env as never,
+          )
+        ).status,
+      ).toBe(200);
+    }
+    expect(s.names).toEqual(['owner', 'owner']);
+    expect(s.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/control',
+      '/control',
+    ]);
+    expect(await s.requests[1]!.json()).toEqual({ action: 'pause_all' });
+    expect(s.requests[0]!.headers.get('Authorization')).toBeNull();
   });
   it('refuses successful call content if the account is deleted during the device wait', async () => {
     const s = setup();

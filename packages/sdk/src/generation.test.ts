@@ -55,6 +55,63 @@ describe('generation SDK', () => {
     expect(fetch.mock.calls[1]![1].headers.Authorization).toBe('Bearer tok');
   });
 
+  it('lists speech without auth, encodes filters and resolves only ready URLs', async () => {
+    const ready = {
+      clipId: 'a',
+      state: 'ready',
+      url: '/audio/a.m4a',
+      text: '你好 & café',
+      profileId: 'voice',
+      createdAt: 1234,
+    };
+    const pending = {
+      clipId: 'b',
+      state: 'pending',
+      text: 'Hello',
+      profileId: 'voice',
+      createdAt: 5678,
+    };
+    const result = {
+      clips: [ready, pending],
+      nextCursor: 'b',
+      counts: { total: 10, ready: 5, pending: 3, unavailable: 2 },
+    };
+    const fetch = mockFetch(json(result), json({ ...result, clips: [], nextCursor: null }));
+    expect(
+      await client(null).speech.list({
+        q: '你好 & café',
+        state: 'all',
+        profileId: 'voice',
+        cursor: 'a',
+        limit: 10,
+      }),
+    ).toEqual({
+      ...result,
+      clips: [{ ...ready, url: 'https://api.example/audio/a.m4a' }, pending],
+    });
+    const url = new URL(fetch.mock.calls[0]![0]);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      q: '你好 & café',
+      state: 'all',
+      profileId: 'voice',
+      cursor: 'a',
+      limit: '10',
+    });
+    expect(fetch.mock.calls[0]![1]).toBeUndefined();
+    expect((await client().speech.list()).nextCursor).toBeNull();
+    expect(fetch.mock.calls[1]![0]).toBe('https://api.example/v1/generation/speech');
+  });
+
+  it('surfaces public speech list errors and retry timing', async () => {
+    mockFetch(new Response('slow down', { status: 429, headers: { 'Retry-After': '2' } }));
+    await expect(client(null).speech.list()).rejects.toMatchObject({
+      name: 'GenerationError',
+      status: 429,
+      retryAfterMs: 2000,
+      message: 'slow down',
+    });
+  });
+
   it('owner creates a set, adds jobs, withdraws and blocks with the session', async () => {
     const set = {
       id: 's1',
@@ -368,6 +425,35 @@ describe('generation SDK', () => {
         '/jobs/j1/result',
         '/claim',
       ]);
+    });
+
+    it('keeps the retry backoff when frequent worker heartbeats request renewal after a transient failure', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const now = Date.now();
+      const fetch = mockFetch(
+        json({ job: job('j1', now + minutes(15)) }),
+        json({ error: 'busy' }, 503),
+        json({ leaseExpiresAt: now + minutes(25) }),
+        json({ submissionId: 's1', status: 'pending' }, 202),
+        new Response(null, { status: 204 }),
+      );
+      await client().contribute({
+        models,
+        generate: async (_job, lease) => {
+          await vi.advanceTimersByTimeAsync(minutes(10));
+          expect(fetch).toHaveBeenCalledTimes(2);
+          for (let i = 0; i < 29; i++) {
+            await vi.advanceTimersByTimeAsync(1000);
+            await lease.renew();
+          }
+          expect(fetch).toHaveBeenCalledTimes(2);
+          await vi.advanceTimersByTimeAsync(1000);
+          await lease.renew();
+          expect(fetch).toHaveBeenCalledTimes(3);
+          return { file: new Blob(['audio']) };
+        },
+      });
+      expect(fetch).toHaveBeenCalledTimes(5);
     });
 
     it('abandons the job only once extending fails', async () => {

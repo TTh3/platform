@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUNTIME_LIMITS, type RuntimeToolDefinition } from '../../../sdk/src/runtime-protocol.js';
+import {
+  RUNTIME_AVAILABILITY_LIMITS,
+  RUNTIME_LIMITS,
+  type RuntimeToolDefinition,
+} from '../../../sdk/src/runtime-protocol.js';
 import { RuntimeRelay } from './runtime-relay.js';
 
 class Socket {
@@ -65,6 +69,7 @@ function setup() {
     deleteAlarm: vi.fn(async () => {
       alarmAt = null;
     }),
+    delete: vi.fn(async (key: string) => records.delete(key)),
     deleteAll: vi.fn(async () => {
       records.clear();
     }),
@@ -138,6 +143,7 @@ function setup() {
             label: 'Phone',
             tools,
             issuedAt: Math.floor(Date.now() / 1000) - 1,
+            activatedAt: Date.now(),
             expiresAt: Date.now() + RUNTIME_LIMITS.leaseMs,
             ticketExpiresAt: Date.now() + RUNTIME_LIMITS.ticketSeconds * 1000,
             ...extra,
@@ -195,6 +201,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('hibernating hosted runtime relay', () => {
+  it('keeps explicitly opted-in while-open sessions discoverable without idle messages or timers and removes stale devices after a call timeout', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    r.env.RUNTIME_ADMISSIONS.get = () => ({
+      fetch: async (request: Request) => {
+        expect(await request.json()).toMatchObject({ mode: 'while-open' });
+        return Response.json({
+          admitted: true,
+          leaseUntil: Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs,
+        });
+      },
+    });
+    const a = (
+      await r.connect('pantry', {
+        mode: 'while-open',
+        expiresAt: Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs,
+      })
+    ).socket;
+    expect(a.messages[0]).toMatchObject({ mode: 'while-open', idleMs: 0 });
+    await vi.advanceTimersByTimeAsync(RUNTIME_LIMITS.idleMs + 1000);
+    r.rehydrate();
+    const list = (await (await r.request('apps')).json()) as any;
+    expect(list.sessions).toHaveLength(1);
+    expect(list.sessions[0].mode).toBe('while-open');
+    expect(vi.getTimerCount()).toBe(0);
+    const call = r.call(a);
+    await tick();
+    await vi.advanceTimersByTimeAsync(RUNTIME_LIMITS.callTimeoutMs);
+    expect((await call).status).toBe(504);
+    expect(((await (await r.request('apps')).json()) as any).sessions).toHaveLength(0);
+    expect(r.pending()).toBe(0);
+  });
+  it('distinguishes an expired while-open lease from an operator disable so compatible clients may renew only the former', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    const expired = (
+      await r.connect('pantry', { mode: 'while-open', expiresAt: Date.now() + 1000 })
+    ).socket;
+    await vi.advanceTimersByTimeAsync(1001);
+    await r.request('apps');
+    expect(expired.reason).toBe('session_expired');
+    const disabled = (await r.connect('pantry', { mode: 'while-open' })).socket;
+    r.env.RUNTIME_ENABLED = '0';
+    await r.request('apps');
+    expect(disabled.reason).toBe('session_expired_or_disabled');
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('discovers exact sessions after hibernation without content persistence or idle timers', async () => {
     vi.useFakeTimers();
     const r = setup(),
@@ -229,8 +282,20 @@ describe('hibernating hosted runtime relay', () => {
     const r = setup(),
       a = (await r.connect()).socket;
     await r.connect('other');
-    expect((await r.call(a, 'add', { quantity: 1 }, ['app_read'])).status).toBe(403);
-    expect((await r.call(a, 'clear', {}, ['app_read', 'app_write'])).status).toBe(403);
+    const writeDenied = await r.call(a, 'add', { quantity: 1 }, ['app_read']);
+    expect(writeDenied.status).toBe(403);
+    expect(await writeDenied.json()).toEqual({
+      error: 'missing_app_runtime_permission',
+      outcome: 'not_executed',
+      required_scopes: ['app_read', 'app_write'],
+    });
+    const destructiveDenied = await r.call(a, 'clear', {}, ['app_read', 'app_write']);
+    expect(destructiveDenied.status).toBe(403);
+    expect(await destructiveDenied.json()).toEqual({
+      error: 'missing_app_runtime_permission',
+      outcome: 'not_executed',
+      required_scopes: ['app_read', 'app_write', 'app_destructive'],
+    });
     expect((await r.call(a, 'read', {}, ['app_write'])).status).toBe(403);
     expect((await r.call(a, 'add', { quantity: 0 })).status).toBe(400);
     expect((await r.call(a, 'missing')).status).toBe(404);
@@ -441,6 +506,194 @@ describe('hibernating hosted runtime relay', () => {
     expect(a.attachment.expiresAt).toBeLessThanOrEqual(Date.now() + 1000);
     expect(a.messages[0]?.expiresAt).toBe(a.attachment.expiresAt);
   });
+  it('lists live routing metadata for Console without spending session or call budgets', async () => {
+    const r = setup();
+    const socket = (await r.connect()).socket;
+    const before = structuredClone(socket.attachment);
+    const writes = r.storage.put.mock.calls.length;
+    const result = (await (await r.request('control')).json()) as any;
+    expect(result).toMatchObject({
+      paused: false,
+      pausedApps: [],
+      sessions: [{ app_id: 'pantry', session_id: socket.attachment.id, label: 'Phone' }],
+    });
+    expect(result.sessions[0].tools).toEqual(['read', 'add', 'clear']);
+    expect(result.sessions[0]).not.toHaveProperty('args');
+    expect(socket.attachment).toEqual(before);
+    expect(r.storage.put).toHaveBeenCalledTimes(writes);
+  });
+  it('retains optional normalized browser details through hibernation and renames only an exact live session', async () => {
+    const r = setup();
+    const client = { browser: 'Chrome', os: 'macOS', deviceType: 'computer' };
+    const a = (await r.connect('pantry', { client })).socket;
+    const b = (
+      await r.connect('pantry', {
+        client: { browser: 'Firefox', os: 'Windows', deviceType: 'computer' },
+      })
+    ).socket;
+    const legacy = (await r.connect('other')).socket;
+    const before = structuredClone(a.attachment);
+    const rename = (app_id: string, session_id: string, name: unknown) =>
+      r.request('control', { action: 'rename_session', app_id, session_id, name });
+    expect((await rename('other', a.attachment.id, 'Kitchen laptop')).status).toBe(404);
+    for (const name of ['', '   ', 'x'.repeat(65), 'bad\nname', 'bad\u0080name', 123])
+      expect((await rename('pantry', a.attachment.id, name)).status).toBe(400);
+    expect(
+      (
+        await r.request('control', {
+          action: 'rename_session',
+          app_id: 'pantry',
+          session_id: a.attachment.id,
+          name: 'Laptop',
+          uid: 'other',
+        })
+      ).status,
+    ).toBe(400);
+    const result = (await (
+      await rename('pantry', a.attachment.id, ' Kitchen laptop ')
+    ).json()) as any;
+    expect(
+      result.sessions.find((session: any) => session.session_id === a.attachment.id),
+    ).toMatchObject({ name: 'Kitchen laptop', client });
+    expect(b.attachment.name).toBeUndefined();
+    expect(a.attachment).toEqual({ ...before, name: 'Kitchen laptop' });
+    r.rehydrate();
+    const list = (await (await r.request('apps')).json()) as any;
+    expect(
+      list.sessions.find((session: any) => session.session_id === a.attachment.id),
+    ).toMatchObject({ name: 'Kitchen laptop', client });
+    expect(
+      list.sessions.find((session: any) => session.session_id === legacy.attachment.id),
+    ).not.toHaveProperty('client');
+    expect(a.readyState).toBe(1);
+    expect(
+      (await r.connect('invalid', { client: { ...client, rawUA: 'never-store' } })).response.status,
+    ).toBe(400);
+  });
+  it('disconnects only the exact session, cancelling pending work with an unknown outcome', async () => {
+    const r = setup();
+    const a = (await r.connect()).socket;
+    const b = (await r.connect()).socket;
+    const pending = r.call(a, 'add', { quantity: 1 });
+    await vi.waitFor(() => expect(r.pending()).toBe(1));
+    expect(
+      (
+        await r.request('control', {
+          action: 'disconnect',
+          app_id: 'other',
+          session_id: a.attachment.id,
+        })
+      ).status,
+    ).toBe(404);
+    expect(a.readyState).toBe(1);
+    const result = (await (
+      await r.request('control', {
+        action: 'disconnect',
+        app_id: 'pantry',
+        session_id: a.attachment.id,
+      })
+    ).json()) as any;
+    expect(a.reason).toBe('session_revoked');
+    expect(b.readyState).toBe(1);
+    expect(result.sessions.map((peer: any) => peer.session_id)).toEqual([b.attachment.id]);
+    expect(await (await pending).json()).toMatchObject({ outcome: 'unknown' });
+    expect(r.pending()).toBe(0);
+  });
+  it('persists an app pause across hibernation, reconnects and quota cleanup, then requires a fresh activation after allow', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    const a = (await r.connect()).socket;
+    const other = (await r.connect('other')).socket;
+    const held = Date.now();
+    await vi.advanceTimersByTimeAsync(2);
+    await r.request('control', { action: 'pause_app', app_id: 'pantry' });
+    expect(a.reason).toBe('session_revoked');
+    expect(other.readyState).toBe(1);
+    r.rehydrate();
+    const spent = r.reservations.length;
+    expect((await r.connect('pantry')).socket.reason).toBe('session_revoked');
+    expect(r.reservations).toHaveLength(spent);
+    await vi.advanceTimersByTimeAsync(2);
+    await r.request('control', { action: 'allow_app', app_id: 'pantry' });
+    expect((await r.connect('pantry', { activatedAt: held })).socket.reason).toBe(
+      'session_revoked',
+    );
+    expect((await r.connect('pantry', { activatedAt: undefined })).socket.reason).toBe(
+      'session_revoked',
+    );
+    await vi.advanceTimersByTimeAsync(2);
+    expect((await r.connect('pantry')).response.status).toBe(101);
+    await r.request('control', { action: 'pause_app', app_id: 'pantry' });
+    await vi.advanceTimersByTimeAsync(86_400_000);
+    await r.alarm();
+    r.rehydrate();
+    expect(
+      ((await r.request('control').then((response) => response.json())) as any).pausedApps,
+    ).toEqual(['pantry']);
+    expect((await r.connect('pantry')).socket.reason).toBe('session_revoked');
+  });
+  it('pauses every app and rejects held pre-resume tickets without reviving sessions', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    const a = (await r.connect()).socket;
+    const b = (await r.connect('other')).socket;
+    await r.request('control', { action: 'pause_all' });
+    expect(a.reason).toBe('session_revoked');
+    expect(b.reason).toBe('session_revoked');
+    const held = Date.now();
+    r.rehydrate();
+    expect((await r.connect('new')).socket.reason).toBe('session_revoked');
+    await vi.advanceTimersByTimeAsync(2);
+    const resumed = (await (await r.request('control', { action: 'allow_all' })).json()) as any;
+    expect(resumed).toMatchObject({ paused: false, sessions: [] });
+    expect((await r.connect('new', { activatedAt: held })).socket.reason).toBe('session_revoked');
+    await vi.advanceTimersByTimeAsync(2);
+    const fresh = await r.connect('new');
+    expect(fresh.response.status).toBe(101);
+    expect(fresh.socket.readyState).toBe(1);
+  });
+  it('bounds persisted app controls while keeping held-ticket cutoffs until they expire', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    await r.connect('next');
+    r.records.set('accessControl', {
+      paused: false,
+      cutoff: 0,
+      apps: Object.fromEntries(
+        Array.from({ length: 128 }, (_, index) => [
+          `app-${index}`,
+          { paused: true, cutoff: Date.now() },
+        ]),
+      ),
+    });
+    expect((await r.request('control', { action: 'pause_app', app_id: 'next' })).status).toBe(429);
+    await r.request('control', { action: 'allow_app', app_id: 'app-0' });
+    expect((await r.request('control', { action: 'pause_app', app_id: 'next' })).status).toBe(429);
+    await vi.advanceTimersByTimeAsync(RUNTIME_LIMITS.ticketSeconds * 1000 + 1);
+    expect((await r.request('control', { action: 'pause_app', app_id: 'next' })).status).toBe(200);
+    expect(Object.keys(r.records.get('accessControl').apps)).toHaveLength(128);
+  });
+  it('rejects arbitrary selectors and invalid control actions without modifying policy or sockets', async () => {
+    const r = setup();
+    const socket = (await r.connect()).socket;
+    for (const body of [
+      { action: 'pause_all', uid: 'another-account' },
+      {
+        action: 'disconnect',
+        app_id: 'pantry',
+        session_id: socket.attachment.id,
+        permissions: ['admin'],
+      },
+      { action: 'pause_app', app_id: '../pantry' },
+      { action: 'unknown' },
+    ])
+      expect((await r.request('control', body)).status).toBe(400);
+    expect((await r.request('control', { action: 'pause_app', app_id: 'not-open' })).status).toBe(
+      404,
+    );
+    expect(socket.readyState).toBe(1);
+    expect(r.records.has('accessControl')).toBe(false);
+  });
   it('cleans the single metadata quota at midnight without recurring idle alarms', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(86_400_000 * 10);
@@ -450,7 +703,8 @@ describe('hibernating hosted runtime relay', () => {
     vi.setSystemTime(86_400_000 * 11 + RUNTIME_LIMITS.ticketSeconds * 1000);
     await r.alarm();
     expect(r.records.size).toBe(0);
-    expect(r.storage.deleteAll).toHaveBeenCalledOnce();
+    expect(r.storage.delete).toHaveBeenCalledWith('dailyJoins');
+    expect(r.storage.deleteAll).not.toHaveBeenCalled();
     expect(r.storage.setAlarm).toHaveBeenCalledTimes(1);
   });
 });
