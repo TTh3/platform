@@ -27,6 +27,8 @@ import { type PushSubscription, sendWebPush } from "./push";
 import { fetchRepoFiles } from "./repo-import";
 import { APP_ARCHETYPES, type AppArchetype, type AppPreset, applyCapabilitiesToTemplate, getTemplateFiles } from "./template";
 
+import { type PreviewDiagnostics, parsePreviewDiagnostics, previewFiles, workspaceRevision } from "./workspace";
+
 interface ErrorEntry {
   timestamp: string;
   source: string;
@@ -76,6 +78,7 @@ interface DeployLogEntry {
 interface SessionState {
   messages: Message[];
   files: Record<string, string>;
+  previewDiagnostics?: PreviewDiagnostics;
   baselineFiles: Record<string, string>;
   /** Cumulative tokens the providers reported for this session (#16). */
   tokenUsage: TokenUsage;
@@ -444,6 +447,10 @@ export class AgentSession implements DurableObject {
         return this.handleStatus(request);
       case "GET /files":
         return this.handleListFiles(request);
+      case "GET /workspace":
+        return this.handleWorkspace(request);
+      case "POST /workspace":
+        return this.handleWorkspaceErrors(request);
       case "GET /history":
         return this.handleHistory(request);
       case "GET /errors":
@@ -574,6 +581,7 @@ export class AgentSession implements DurableObject {
   /** /chat: persist the turn, arm the alarm, relay events. */
   private async startAlarmTurn(request: Request, body: { message: string; aiConfig: AIConfig }): Promise<Response> {
     const session = await this.load();
+    const previewErrors = session.previewDiagnostics?.errors;
     const history = session.messages.slice();
     session.messages.push({ role: "user", content: body.message });
     capMessages(session);
@@ -589,7 +597,7 @@ export class AgentSession implements DurableObject {
       loopIndex: 0,
       retries: 0,
       messagesCursor: session.messages.length - 1,
-      prepared: prepareTurn(body.aiConfig, history, body.message, this.config, this.sessionContext(session)),
+      prepared: prepareTurn(body.aiConfig, history, body.message, this.config, { ...this.sessionContext(session), previewErrors }),
       newMessages: [{ role: "user", content: body.message }],
       anyToolCalls: false,
       infraQueue: [],
@@ -871,6 +879,7 @@ export class AgentSession implements DurableObject {
     pending.prepared.messages.push(...step.appended);
     pending.newMessages.push(...step.appended);
     session.files = Object.fromEntries(files);
+    delete session.previewDiagnostics;
     if (step.kind === "final") {
       const stall = readOnlyStallAction(pending.newMessages, pending.anyToolCalls, session.appId, pending.nudged ?? false);
       if (stall === "nudge") {
@@ -980,6 +989,7 @@ export class AgentSession implements DurableObject {
       }
       if (this.abandonedTurns.has(pending.turnId)) return "done";
       session.files = Object.fromEntries(files);
+      delete session.previewDiagnostics;
       session.baselineFiles = Object.fromEntries(baselineFiles);
       await emit({ type: "tool_result", data: JSON.stringify({ id: tc.id, tool: tc.name }) });
       pending.infraResults.push({ id: tc.id, content: toolResult.slice(0, 3000) });
@@ -1107,6 +1117,61 @@ export class AgentSession implements DurableObject {
       size: content.length,
     }));
     return json({ files }, 200, request, this.config.domain);
+  }
+
+  /** Source is owner-authenticated; only the parent builder fetches it, never the preview origin. */
+  private async handleWorkspace(request: Request): Promise<Response> {
+    const session = await this.load();
+    const files = previewFiles(session.files);
+    const revision = await workspaceRevision(files);
+    const response = json({ files, revision, appId: session.appId, appName: session.appName }, 200, request, this.config.domain);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  private async handleWorkspaceErrors(request: Request): Promise<Response> {
+    const reply = (body: unknown, status = 200) => {
+      const response = json(body, status, request, this.config.domain);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    };
+    // Stream with a cap rather than buffering an arbitrary client body.
+    const reader = request.body?.getReader();
+    if (!reader) return reply({ error: "Preview diagnostics required." }, 400);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 16_384) {
+        await reader.cancel();
+        return reply({ error: "Preview diagnostics are too large." }, 413);
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return reply({ error: "Invalid preview diagnostics." }, 400);
+    }
+    const diagnostics = parsePreviewDiagnostics(body);
+    if (!diagnostics) return reply({ error: "Invalid preview diagnostics." }, 400);
+    const session = await this.load();
+    const source = session.files;
+    if (diagnostics.revision !== (await workspaceRevision(previewFiles(source))) || session.files !== source) {
+      return reply({ error: "The preview has changed; refresh before reporting errors." }, 409);
+    }
+    session.previewDiagnostics = diagnostics;
+    await this.save();
+    return reply({ ok: true });
   }
 
   private logError(source: string, message: string) {
@@ -1246,6 +1311,7 @@ export class AgentSession implements DurableObject {
       );
       if (body.dryRun !== true) {
         session.files = result.files;
+        delete session.previewDiagnostics;
         await this.save();
       }
       return reply({ dryRun: body.dryRun === true, changes: result.changes, prerequisites: result.prerequisites });
@@ -1283,6 +1349,7 @@ export class AgentSession implements DurableObject {
 
     const appUrl = `https://${appId}.${this.config.domain}`;
     session.files = imported.files;
+    delete session.previewDiagnostics;
     session.baselineFiles = { ...imported.files };
     session.freshTemplate = false;
     session.appId = appId;

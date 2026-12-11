@@ -1,0 +1,52 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useWorkspace } from './useWorkspace';
+import { readDraft, saveDraft } from '../lib/workspace';
+
+vi.mock('../lib/workspace', async (original) => ({
+  ...await original<object>(),
+  readDraft: vi.fn(async () => null),
+  saveDraft: vi.fn(async () => {}),
+  workspaceOrigin: vi.fn(async (_account: string, project: string) => `https://preview-${project}.freeappstore.online`),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root;
+let container: HTMLDivElement;
+let result: ReturnType<typeof useWorkspace>;
+const snapshot = (revision: string) => ({ revision: revision.repeat(64), files: { 'web/src/App.tsx': revision } });
+const json = (body: unknown) => new Response(JSON.stringify(body));
+function Probe({ project }: { project: string }) { result = useWorkspace('owner', project, false, 0); return null; }
+const flush = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); }); };
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(readDraft).mockResolvedValue(null);
+  vi.mocked(saveDraft).mockClear();
+  container = document.createElement('div'); document.body.append(container); root = createRoot(container);
+});
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it('does not overwrite the selected project with a late previous-project snapshot', async () => {
+  let resolveA!: (response: Response) => void;
+  const slowA = new Promise<Response>((resolve) => { resolveA = resolve; });
+  vi.stubGlobal('fetch', vi.fn((url: string) => url.includes('/A/') ? slowA : Promise.resolve(json(snapshot('b')))));
+  await act(async () => root.render(<Probe project="A" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  await act(async () => root.render(<Probe project="B" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  expect(result.snapshot?.revision).toBe('b'.repeat(64));
+  resolveA(json(snapshot('a'))); await flush();
+  expect(result.snapshot?.revision).toBe('b'.repeat(64));
+  expect(vi.mocked(saveDraft).mock.calls.map(([key]) => key)).toEqual(['owner:B']);
+});
+
+it('recovers the last draft when the server is unavailable and labels it as recovered', async () => {
+  vi.mocked(readDraft).mockResolvedValue(snapshot('a'));
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Offline'); }));
+  await act(async () => root.render(<Probe project="A" />)); await flush();
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  expect(result.snapshot?.revision).toBe('a'.repeat(64));
+  expect(result.cached).toBe(true);
+  expect(result.error).toBe('Offline');
+});

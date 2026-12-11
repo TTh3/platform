@@ -7,6 +7,7 @@
  * `_headers` file.
  */
 
+import { isBrowserPreviewHost, serveBrowserPreview } from "./browser-preview";
 import {
   contentType,
   crawlAssetResponse,
@@ -24,7 +25,6 @@ import {
   servedPrefix,
   sitemapXmlFor,
 } from "./host";
-
 import { INSTALL_SCRIPT_PATH, injectInstallScript, installScriptResponse, wantsInstall } from "./install-handoff";
 import { injectMetadata, isMonitoringFixture, type PublicApp, publicApp } from "./seo";
 
@@ -104,6 +104,8 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     const host = req.headers.get("host") ?? url.host;
+
+    if (isBrowserPreviewHost(url.hostname)) return serveBrowserPreview(req, env);
 
     // Slug parsing — needed for both reserved dispatch and route lookup.
     const cleaned = host.toLowerCase().split(":")[0];

@@ -40,6 +40,8 @@ beforeAll(async () => {
   await env.APPS.put("apps/constructor/index.html", "<!doctype html><title>Constructor</title>");
   await env.APPS.put("apps/console/index.html", "<!doctype html><title>Console</title>");
   await env.APPS.put("apps/console/assets/index.js", "console.log('console')");
+  await env.APPS.put("apps/console/preview/index.html", "<!doctype html><title>Browser preview</title>");
+  await env.APPS.put("apps/console/preview/runtime.js", "// preview runtime");
   await env.APPS.put("apps/wasm/index.html", "<!doctype html><title>Wasm</title>");
   await env.APPS.put("apps/wasm/assets/app.js", "console.log('wasm')");
 });
@@ -89,6 +91,18 @@ describe("media: types and byte ranges (#739)", () => {
 });
 
 describe("serving an app: D1 routes row → R2 object", () => {
+  it("serves isolated browser previews through the real wildcard host without an app route", async () => {
+    const origin = `https://preview-${"a".repeat(32)}.freeappstore.online`;
+    const response = await get(`${origin}/`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Browser preview");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("frame-ancestors https://freeappstore.online https://console.freeappstore.online");
+    expect((await get(`${origin}/preview/runtime.js`)).headers.get("content-type")).toContain("javascript");
+    expect((await get(`${origin}/index.html`)).status).toBe(404);
+    expect((await get(`${origin}/sw.js`)).status).toBe(404);
+  });
+
   it("keeps designated monitoring fixtures accessible but out of discovery, including cached responses", async () => {
     for (const path of ["/", "/health", "/index.html"]) {
       const first = await get(`https://smoke-sandbox.freeappstore.online${path}`);

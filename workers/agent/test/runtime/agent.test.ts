@@ -24,6 +24,28 @@ beforeAll(async () => {
 });
 
 describe("worker entry → Durable Object", () => {
+  it("serves an owner-only recoverable browser workspace and accepts revision-specific diagnostics", async () => {
+    const id = `s-workspace-${crypto.randomUUID().slice(0, 8)}`;
+    expect((await call(`/session/${id}/workspace`)).status).toBe(401);
+    const response = await call(`/session/${id}/workspace`, { headers: ALICE });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const source = await response.json<{ revision: string; files: Record<string, string> }>();
+    expect(source.files["web/src/App.tsx"]).toContain("Shell");
+    expect(source.files[".github/workflows/deploy.yml"]).toBeUndefined();
+    expect((await call(`/session/${id}/workspace`, { headers: BOB })).status).toBe(403);
+    const report = await call(`/session/${id}/workspace`, {
+      method: "POST", headers: ALICE, body: JSON.stringify({ revision: source.revision, errors: ["Preview failed"] }),
+    });
+    expect(report.status).toBe(200);
+    const stale = await call(`/session/${id}/workspace`, {
+      method: "POST", headers: ALICE, body: JSON.stringify({ revision: "0".repeat(64), errors: ["Old failure"] }),
+    });
+    expect(stale.status).toBe(409);
+    const saved = await runInDurableObject(env.SESSION.get(env.SESSION.idFromName(id)), (_instance, state) => state.storage.get<{ previewDiagnostics?: { errors: string[] } }>("session"));
+    expect(saved?.previewDiagnostics?.errors).toEqual(["Preview failed"]);
+  });
+
   it("answers health without touching a session", async () => {
     const res = await call("/health");
     expect(res.status).toBe(200);

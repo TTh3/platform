@@ -31,6 +31,8 @@ on:
     branches: [main]
     paths:
       - 'sites/console/**'
+      - 'packages/e2e/browser-preview/**'
+      - 'packages/e2e/browser-preview.config.ts'
       - '.github/workflows/deploy-console.yml'
   workflow_dispatch:
 
@@ -69,6 +71,29 @@ jobs:
         run: |
           test -d ./web/dist || { echo "::error::No build output at web/dist"; exit 1; }
           test -n "$(ls -A ./web/dist)" || { echo "::error::web/dist is empty"; exit 1; }
+
+      # Exercise the shipped browser compiler against both actual canonical
+      # starters, with the host Worker's real preview CSP. No fake SDK/runtime.
+      - name: Install browser verification tools
+        working-directory: ${{ github.workspace }}
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter @freeappstore/e2e exec playwright install --with-deps chromium
+
+      - name: Verify browser workspace with real starters
+        working-directory: ${{ github.workspace }}
+        env:
+          PREVIEW_ASSETS: ${{ github.workspace }}/sites/console/web/dist
+        run: pnpm --filter @freeappstore/e2e exec playwright test --config browser-preview.config.ts
+
+      - name: Retain browser verification failures
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-preview-failures
+          path: packages/e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

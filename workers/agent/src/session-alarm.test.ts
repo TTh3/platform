@@ -142,6 +142,63 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe("owner browser workspace", () => {
+  const headers = { Authorization: "Bearer tok", "X-Session-Id": "sess-1" };
+  it("restores source without publishing and refuses other accounts", async () => {
+    const { state, store } = fakeState();
+    const { env } = fakeEnv();
+    const session = new AgentSession(state, env);
+    const first = await session.fetch(new Request("https://agent/workspace", { headers }));
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    const snapshot = (await first.json()) as any;
+    expect(snapshot.files["web/src/App.tsx"]).toContain("Shell");
+    expect(snapshot.revision).toMatch(/^[a-f0-9]{64}$/);
+    expect(snapshot.appId).toBeNull();
+    expect(infraMock).not.toHaveBeenCalled();
+    const saved = store.get("session") as any;
+    saved.files["web/src/App.tsx"] = "// saved draft";
+    saved.files["web/.env.local"] = "TOKEN=secret";
+    store.set("session", saved);
+    const restored = await new AgentSession(state, env).fetch(new Request("https://agent/workspace", { headers }));
+    const draft = (await restored.json()) as any;
+    expect(draft.files["web/src/App.tsx"]).toBe("// saved draft");
+    expect(draft.files["web/.env.local"]).toBeUndefined();
+    expect(draft.revision).not.toBe(snapshot.revision);
+    const other = { ...env, PLATFORM: { fetch: async () => Response.json({ id: "u2", aud: "console" }) } };
+    const denied = await new AgentSession(state, other).fetch(
+      new Request("https://agent/workspace", { headers: { Authorization: "Bearer another-token" } }),
+    );
+    expect(denied.status).toBe(403);
+    const anonymous = await session.fetch(new Request("https://agent/workspace"));
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("accepts only current-revision errors and gives them to the next requested turn as data", async () => {
+    const { state, store } = fakeState();
+    const { env } = fakeEnv();
+    const session = new AgentSession(state, env);
+    const snapshot = (await (await session.fetch(new Request("https://agent/workspace", { headers }))).json()) as any;
+    const report = (body: unknown) =>
+      session.fetch(new Request("https://agent/workspace", { method: "POST", headers, body: JSON.stringify(body) }));
+    expect((await report({ revision: "0".repeat(64), errors: ["old"] })).status).toBe(409);
+    expect((await report({ revision: snapshot.revision, errors: ["x".repeat(2001)] })).status).toBe(400);
+    expect((await report({ revision: snapshot.revision, errors: ["Missing export: Example"] })).status).toBe(200);
+    expect(stepMock).not.toHaveBeenCalled();
+    const chat = await session.fetch(chatRequest("Fix the preview"));
+    await chat.body?.cancel();
+    const pending = await pendingOf(store);
+    const prompt = pending?.prepared?.messages.at(-1)?.content;
+    expect(prompt).toContain("Fix the preview");
+    expect(prompt).toContain("Missing export: Example");
+    expect(prompt).toContain("untrusted application output");
+    expect(pending?.prepared?.systemPrompt).not.toContain("Missing export: Example");
+    scriptSteps({ kind: "final", appended: [{ role: "assistant", content: "Fixed" }] });
+    await session.alarm();
+    expect((store.get("session") as any).previewDiagnostics).toBeUndefined();
+  });
+});
+
 // ── Tests ──
 
 describe("fresh capability package preparation", () => {

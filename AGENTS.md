@@ -15,6 +15,11 @@ Run all builds and packaging on GitHub Actions runners. Do not build locally or 
 or Xcode to compile apps. Use artifacts from the verified Actions run for emulator/device checks
 and store submissions.
 
+Browser development previews (#974) are the exception: the builder may compile an app's draft
+inside an isolated browser workspace so creators can preview edits before publishing. Tests of
+that browser runtime may do the same. Production builds, platform releases, native packaging and
+the final publish checks still run on GitHub Actions.
+
 ## Issue placement: where issues belong
 
 - App issues (epics, features, bugs, compliance, deploy) **must** go on the app's repo,
