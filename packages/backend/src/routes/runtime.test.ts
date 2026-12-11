@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { RUNTIME_AVAILABILITY_LIMITS, RUNTIME_LIMITS } from '../../../sdk/src/runtime-protocol.js';
 import { app } from '../index.js';
-import { signSession } from '../lib/session.js';
+import { signSession, verifyPayload } from '../lib/session.js';
 
 const KEY = 'runtime-test-key'.repeat(6);
 const tools = [
@@ -108,6 +109,30 @@ describe('hosted app runtime routes', () => {
       [{ ...tools[0], inputSchema: { type: 'object', pattern: 'unsafe' } }],
     ])
       expect((await issue(s, 'pantry', 'pantry', { tools: invalid })).status).toBe(400);
+  });
+  it('signs the while-open mode into the ticket and forwards only its finite authorization to the relay', async () => {
+    const s = setup();
+    const response = await issue(s, 'pantry', 'pantry', {
+      label: 'Phone',
+      tools,
+      mode: 'while-open',
+    });
+    expect(response.status).toBe(200);
+    const { ticket } = (await response.json()) as { ticket: string };
+    const data = await verifyPayload<any>(ticket, KEY);
+    expect(data.mode).toBe('while-open');
+    expect(data.expiresAt).toBeGreaterThan(Date.now() + RUNTIME_LIMITS.leaseMs);
+    expect(data.expiresAt).toBeLessThanOrEqual(Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs);
+    const joined = await app.request(
+      `/v1/apps/pantry/runtime?ticket=${encodeURIComponent(ticket)}`,
+      { headers: { Upgrade: 'websocket' } },
+      s.env as never,
+    );
+    expect(joined.status).toBe(200);
+    expect(JSON.parse(s.requests[0]!.headers.get('X-Runtime-Metadata')!)).toMatchObject({
+      mode: 'while-open',
+    });
+    expect((await issue(s, 'pantry', 'pantry', { tools, mode: 'forever' })).status).toBe(400);
   });
   it('binds a short signed ticket to account/app and sanitizes upgrade credentials', async () => {
     const s = setup(),

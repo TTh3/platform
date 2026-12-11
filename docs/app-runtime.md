@@ -24,9 +24,11 @@ persistence and UI-update functions as buttons in the app. Successful calls upda
 the open app without a deploy or refresh. FAS does not scan storage or invent tools
 for an app. Existing apps must integrate this API before the flow works.
 
-Keep the phone app foregrounded. Closing, suspending, changing account or stopping
-AI access can make it unavailable. Session expiry requires explicit activation
-again; no background reconnect or offline queue exists. An unknown outcome means
+Keep the phone app foregrounded where possible. Closing, suspending, changing account or stopping
+AI access can make it unavailable. Manual sessions require explicit activation
+again after expiry. Apps may separately offer remembered **while this app is open**
+consent, described below; it does not grant the assistant missing OAuth scopes.
+No offline command queue exists. An unknown outcome means
 an operation might already have run: inspect current state before issuing a new
 mutation. Do not automatically retry it.
 
@@ -89,6 +91,52 @@ function allowAiAccess() {
 function stopAiAccess() { session?.stop(); }
 ```
 
+### Remembered availability while open (#975)
+
+An app may offer a separate, off-by-default **Automatically allow remote AI while
+this app is open** setting. Store consent for the exact signed-in account on this
+device, outside data backups. Existing desktop/local AI permission must not silently
+enable remote access. Clear the remembered permission on explicit sign-out/account
+change and provide a visible disable/stop control.
+
+While that consent is enabled and matches `fas.auth.user.id`, use:
+
+```ts
+const availability = fas.runtime.keepAvailable({
+  accountId: fas.auth.user.id,
+  label: 'My browser',
+  tools: appTools,
+  onStatus: showAiStatus,
+});
+// On disable, sign-out, account change, or app teardown:
+availability.stop();
+```
+
+`RuntimeAvailability` exposes the same `status`, `error`, `sessionId`, `expiresAt`
+and `stop()` shape as `RuntimeSession`. It announces a `while-open` session with
+an authorization lease of at most eight hours, bounded by app authentication and
+UTC midnight. That mode has no idle expiry or keepalive traffic. A finite lease
+ends old handlers before a new admission is requested. Per-session call, byte and
+request limits remain unchanged; every successful replacement connection still
+spends an activation. A continuous, uninterrupted authenticated page needs about
+three admissions/day, rather than reconnecting every two minutes. Navigation,+network recovery and credential rotation can add admissions.
+
+Pagehide, browser freeze and offline events withdraw the local session; pageshow,
+resume and online events can re-advertise it while consent remains enabled. Transient
+failures use at most three retries with 2/10/30-second backoff, shared with rapid
+offline/online flaps. Only a connection stable for at least a minute resets that
+retry budget. Ordinary visibility events do not replace a healthy connection.
+Quota, feature, protocol and revocation failures stay stopped until explicit
+recovery. A fresh same-account credential can recover an expired token, but cannot
+reset a quota refusal. Stop never reconnects.
+
+A sleeping or OS-frozen phone may miss lifecycle events, so an advertised device
+is not a promise of reachability. An actual tool-call timeout removes stale
+while-open availability, reports an unknown outcome and never replays the call.
+Once the page can run again, bounded recovery may create a new target session.
+No application data is persisted on the platform and no lifecycle permission
+substitutes for the assistant's `app_read`/`app_write` grant.
+
 Read-only and destructive declarations are security contracts. A read-only handler
 must never mutate state. Honor the handler's `AbortSignal` before side effects;
 JavaScript cannot forcibly undo or stop a handler that ignores cancellation.
@@ -109,10 +157,10 @@ enforcement. The desktop loopback bridge and `fas.live` retain their own limits.
 
 | Resource | Initial limit |
 | --- | --- |
-| Activation | Explicit user action, no automatic reconnect |
+| Activation | Manual explicit action, or separate remembered account-bound while-open consent |
 | Ticket | 30 seconds, single-use |
-| Authorization lease | 15 minutes, also bounded by app session expiry |
-| Idle expiry | 2 minutes; discovery does not extend it |
+| Authorization lease | Manual: 15 minutes; while-open: 8 hours; both bounded by app authentication and UTC midnight |
+| Idle expiry | Manual: 2 minutes; while-open: none; discovery does not extend authorization |
 | Sessions | 4/account, 2/account/app |
 | Admissions | 32/account/UTC day |
 | Platform pilot budget | 50 activations total/UTC day, shared across accounts |

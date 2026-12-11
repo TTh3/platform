@@ -3,7 +3,9 @@ import { bodyLimit } from 'hono/body-limit';
 import {
   RUNTIME_LIMITS,
   RUNTIME_SESSION_RE,
+  type RuntimeMode,
   type RuntimeToolDefinition,
+  runtimeLeaseMs,
   validateRuntimeTools,
 } from '../../../sdk/src/runtime-protocol.js';
 import { appExists } from '../lib/apps.js';
@@ -13,6 +15,7 @@ import type { Env } from '../types.js';
 
 interface RuntimeTicket {
   typ: 'runtime';
+  mode?: RuntimeMode;
   uid: string;
   appId: string;
   sessionId: string;
@@ -56,7 +59,8 @@ runtimeRoutes.post(
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      Object.keys(body).some((key) => key !== 'tools' && key !== 'label') ||
+      Object.keys(body).some((key) => key !== 'tools' && key !== 'label' && key !== 'mode') ||
+      (body.mode !== undefined && body.mode !== 'while-open') ||
       (body.label !== undefined && (typeof body.label !== 'string' || body.label.length > 64)) ||
       !validateRuntimeTools(body.tools)
     )
@@ -70,13 +74,17 @@ runtimeRoutes.post(
     const ticket = await signPayload<RuntimeTicket>(
       {
         typ: 'runtime',
+        ...(body.mode === 'while-open' ? { mode: 'while-open' as const } : {}),
         uid: user.id,
         appId,
         sessionId: crypto.randomUUID(),
         label: typeof body.label === 'string' ? body.label.trim() : '',
         tools: body.tools,
         issuedAt: session.iat,
-        expiresAt: Math.min(now + RUNTIME_LIMITS.leaseMs, session.exp * 1000),
+        expiresAt: Math.min(
+          now + runtimeLeaseMs(body.mode === 'while-open' ? 'while-open' : 'manual'),
+          session.exp * 1000,
+        ),
         exp: Math.floor(now / 1000) + RUNTIME_LIMITS.ticketSeconds,
       },
       c.env.SESSION_SIGNING_KEY,
@@ -100,6 +108,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
   if (
     ticket?.typ !== 'runtime' ||
     ticket.appId !== appId ||
+    (ticket.mode !== undefined && ticket.mode !== 'while-open') ||
     typeof ticket.uid !== 'string' ||
     !ticket.uid ||
     !RUNTIME_SESSION_RE.test(ticket.sessionId) ||
@@ -110,7 +119,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
     ticket.exp * 1000 <= now ||
     !Number.isFinite(ticket.expiresAt) ||
     ticket.expiresAt <= now ||
-    ticket.expiresAt > now + RUNTIME_LIMITS.leaseMs ||
+    ticket.expiresAt > now + runtimeLeaseMs(ticket.mode) ||
     !Number.isFinite(ticket.issuedAt)
   )
     return c.json({ error: 'invalid_ticket' }, 401);
@@ -126,6 +135,7 @@ runtimeRoutes.get('/apps/:appId/runtime', async (c) => {
         Upgrade: 'websocket',
         'X-Runtime-Metadata': JSON.stringify({
           appId,
+          ...(ticket.mode ? { mode: ticket.mode } : {}),
           sessionId: ticket.sessionId,
           label: ticket.label,
           tools: ticket.tools,

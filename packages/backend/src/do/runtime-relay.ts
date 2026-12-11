@@ -1,9 +1,12 @@
 import {
   RUNTIME_LIMITS,
   RUNTIME_SESSION_RE,
+  type RuntimeMode,
   type RuntimePermission,
   type RuntimeToolDefinition,
+  runtimeIdleMs,
   runtimeJsonBytes,
+  runtimeLeaseMs,
   validateRuntimeArgs,
   validateRuntimeTools,
 } from '../../../sdk/src/runtime-protocol.js';
@@ -15,6 +18,7 @@ interface AccountUsage {
 }
 interface Peer {
   account?: AccountUsage;
+  mode?: RuntimeMode;
   v: 1;
   appId: string;
   id: string;
@@ -90,6 +94,7 @@ export class RuntimeRelay {
       const peer = socket.deserializeAttachment() as Peer | null;
       return peer?.v === 1 &&
         RUNTIME_SESSION_RE.test(peer.id) &&
+        (peer.mode === undefined || peer.mode === 'while-open') &&
         typeof peer.appId === 'string' &&
         Array.isArray(peer.tools) &&
         Number.isFinite(peer.expiresAt) &&
@@ -129,7 +134,7 @@ export class RuntimeRelay {
         !peer ||
         this.env.RUNTIME_ENABLED !== '1' ||
         peer.expiresAt <= Date.now() ||
-        peer.activeAt + RUNTIME_LIMITS.idleMs <= Date.now()
+        (runtimeIdleMs(peer.mode) > 0 && peer.activeAt + runtimeIdleMs(peer.mode) <= Date.now())
       ) {
         this.close(socket, 'session_expired_or_disabled');
         continue;
@@ -205,6 +210,7 @@ export class RuntimeRelay {
           session_id: p.id,
           label: p.label,
           expiresAt: p.expiresAt,
+          ...(p.mode ? { mode: p.mode } : {}),
           tools: p.tools.map((t) => t.name),
         })),
       });
@@ -240,8 +246,10 @@ export class RuntimeRelay {
     for (const p of peers) this.save(p.socket, p.peer);
     return new Promise<Response>((resolve) => {
       const timer = setTimeout(
-        () =>
-          this.finish(id, failure('app_response_timeout_check_state_before_retry', 504, 'unknown')),
+        () => {
+          this.finish(id, failure('app_response_timeout_check_state_before_retry', 504, 'unknown'));
+          if (peer.mode === 'while-open') this.close(socket, 'app_response_timeout');
+        },
         Math.max(1, deadline - Date.now()),
       );
       this.pending.set(id, { socket, done: resolve, timer });
@@ -262,8 +270,9 @@ export class RuntimeRelay {
     } catch {
       return failure('invalid_connection');
     }
-    const { appId, sessionId, label, tools, expiresAt, issuedAt, ticketExpiresAt } = metadata;
+    const { appId, sessionId, label, tools, expiresAt, issuedAt, ticketExpiresAt, mode } = metadata;
     if (
+      (mode !== undefined && mode !== 'while-open') ||
       typeof ticketExpiresAt !== 'number' ||
       !Number.isFinite(ticketExpiresAt) ||
       ticketExpiresAt <= Date.now() ||
@@ -278,7 +287,7 @@ export class RuntimeRelay {
       !validateRuntimeTools(tools) ||
       typeof expiresAt !== 'number' ||
       expiresAt <= Date.now() ||
-      expiresAt > Date.now() + RUNTIME_LIMITS.leaseMs
+      expiresAt > Date.now() + runtimeLeaseMs(mode === 'while-open' ? mode : undefined)
     )
       return failure('invalid_connection');
     const peers = this.peers();
@@ -312,7 +321,11 @@ export class RuntimeRelay {
         new Request('https://runtime-admissions.internal/reserve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, ticketExpiresAt }),
+          body: JSON.stringify({
+            sessionId,
+            ticketExpiresAt,
+            ...(mode === 'while-open' ? { mode } : {}),
+          }),
           signal: admissionController.signal,
         }),
       );
@@ -333,7 +346,7 @@ export class RuntimeRelay {
         typeof result.leaseUntil !== 'number' ||
         !Number.isFinite(result.leaseUntil) ||
         result.leaseUntil <= Date.now() ||
-        result.leaseUntil > Date.now() + RUNTIME_LIMITS.leaseMs
+        result.leaseUntil > Date.now() + runtimeLeaseMs(mode === 'while-open' ? mode : undefined)
       )
         return this.rejectedSocket('runtime_budget_unavailable');
       leaseUntil = Math.min(expiresAt, result.leaseUntil);
@@ -353,6 +366,7 @@ export class RuntimeRelay {
     const pair = new WebSocketPair();
     const peer: Peer = {
       v: 1,
+      ...(mode === 'while-open' ? { mode } : {}),
       appId,
       id: sessionId,
       label,
@@ -375,7 +389,8 @@ export class RuntimeRelay {
         kind: 'welcome',
         sessionId,
         expiresAt: leaseUntil,
-        idleMs: RUNTIME_LIMITS.idleMs,
+        idleMs: runtimeIdleMs(peer.mode),
+        ...(peer.mode ? { mode: peer.mode } : {}),
         maxFrameBytes: RUNTIME_LIMITS.maxFrameBytes,
       }),
     );

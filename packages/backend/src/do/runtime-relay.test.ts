@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUNTIME_LIMITS, type RuntimeToolDefinition } from '../../../sdk/src/runtime-protocol.js';
+import {
+  RUNTIME_AVAILABILITY_LIMITS,
+  RUNTIME_LIMITS,
+  type RuntimeToolDefinition,
+} from '../../../sdk/src/runtime-protocol.js';
 import { RuntimeRelay } from './runtime-relay.js';
 
 class Socket {
@@ -195,6 +199,38 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('hibernating hosted runtime relay', () => {
+  it('keeps explicitly opted-in while-open sessions discoverable without idle messages or timers and removes stale devices after a call timeout', async () => {
+    vi.useFakeTimers();
+    const r = setup();
+    r.env.RUNTIME_ADMISSIONS.get = () => ({
+      fetch: async (request: Request) => {
+        expect(await request.json()).toMatchObject({ mode: 'while-open' });
+        return Response.json({
+          admitted: true,
+          leaseUntil: Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs,
+        });
+      },
+    });
+    const a = (
+      await r.connect('pantry', {
+        mode: 'while-open',
+        expiresAt: Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs,
+      })
+    ).socket;
+    expect(a.messages[0]).toMatchObject({ mode: 'while-open', idleMs: 0 });
+    await vi.advanceTimersByTimeAsync(RUNTIME_LIMITS.idleMs + 1000);
+    r.rehydrate();
+    const list = (await (await r.request('apps')).json()) as any;
+    expect(list.sessions).toHaveLength(1);
+    expect(list.sessions[0].mode).toBe('while-open');
+    expect(vi.getTimerCount()).toBe(0);
+    const call = r.call(a);
+    await tick();
+    await vi.advanceTimersByTimeAsync(RUNTIME_LIMITS.callTimeoutMs);
+    expect((await call).status).toBe(504);
+    expect(((await (await r.request('apps')).json()) as any).sessions).toHaveLength(0);
+    expect(r.pending()).toBe(0);
+  });
   it('discovers exact sessions after hibernation without content persistence or idle timers', async () => {
     vi.useFakeTimers();
     const r = setup(),

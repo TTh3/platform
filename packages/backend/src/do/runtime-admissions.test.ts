@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUNTIME_LIMITS } from '../../../sdk/src/runtime-protocol.js';
+import { RUNTIME_AVAILABILITY_LIMITS, RUNTIME_LIMITS } from '../../../sdk/src/runtime-protocol.js';
 import { RuntimeAdmissions } from './runtime-admissions.js';
 
 const DAY = 86_400_000;
@@ -36,11 +36,12 @@ function setup() {
   const reserve = (
     sessionId = crypto.randomUUID(),
     ticketExpiresAt = Date.now() + RUNTIME_LIMITS.ticketSeconds * 1000,
+    mode?: string,
   ) =>
     budget.fetch(
       new Request('https://budget/reserve', {
         method: 'POST',
-        body: JSON.stringify({ sessionId, ticketExpiresAt }),
+        body: JSON.stringify({ sessionId, ticketExpiresAt, ...(mode ? { mode } : {}) }),
       }),
     );
   return {
@@ -150,6 +151,21 @@ describe('feature-wide runtime admission budget', () => {
       remaining: 0,
       thresholds: 7,
     });
+  });
+  it('admits an explicitly requested finite while-open lease with the same daily charge and rejects unknown modes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(DAY * 10);
+    const r = setup();
+    expect(
+      await (await r.reserve(crypto.randomUUID(), Date.now() + 30_000, 'while-open')).json(),
+    ).toMatchObject({
+      admitted: true,
+      leaseUntil: Date.now() + RUNTIME_AVAILABILITY_LIMITS.leaseMs,
+      remaining: 7,
+    });
+    expect(r.records.get('dailyBudget').count).toBe(1);
+    expect((await r.reserve(crypto.randomUUID(), Date.now() + 30_000, 'forever')).status).toBe(400);
+    expect(r.records.get('dailyBudget').count).toBe(1);
   });
   it('fails closed for disabled, missing, zero or malformed configuration without reading/writing storage', async () => {
     const r = setup();

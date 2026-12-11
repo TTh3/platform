@@ -35,9 +35,26 @@ schemas describe APIs and must not embed user content or secrets.
 
 No connection starts merely because the SDK is initialized. No polling, heartbeat,
 whole-state stream, offline mailbox, inference, voice or media service is added.
-Activation and idle leases expire; reconnection requires another deliberate user
-activation. Stopping or changing account invalidates the local session and pending
-work. A suspended phone cannot accept an indefinitely queued command.
+Manual activation retains its short authorization and idle leases; reconnection
+requires another deliberate user activation. On 2026-12-11 the owner requested
+remembered, account-bound availability while an app is open (#975). Apps may now
+offer a separate off-by-default setting and use `runtime.keepAvailable`. It grants
+a finite while-open lease, at most eight hours/auth expiry/UTC midnight, with no
+idle expiry, polling or keepalive. Legacy manual activation does not change.
+The SDK may re-advertise after finite lease expiry or page/network recovery under
+that remembered consent, with a shared three-retry 2/10/30-second backoff budget.
+Rapid successful welcome/disconnect or offline/online cycles do not reset retries;
+a stable minute does. Quota/feature/revocation failures require explicit recovery.
+Every replacement connection spends the existing admission allowance; neither
+the global 50/day nor account 32/day caps are increased. All call/frame/byte
+limits remain enforced over the longer session.
+
+Remembered permission is a device/account preference, not backup app data or a
+new OAuth grant. Stop, disable, sign-out and account change invalidate the local
+session and pending work; a new account must independently opt in. A suspended
+phone cannot accept an indefinitely queued command. Page freeze/hide events
+withdraw when available; stale while-open availability is closed after an actual
+call timeout, preserving its unknown outcome. No mutation is retried.
 
 A dispatched call holds a bounded HTTP response open while the device handles it.
 This pending I/O can incur Durable Object duration: hibernation is an idle-session

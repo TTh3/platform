@@ -1,4 +1,8 @@
-import { RUNTIME_LIMITS, RUNTIME_SESSION_RE } from '../../../sdk/src/runtime-protocol.js';
+import {
+  RUNTIME_LIMITS,
+  RUNTIME_SESSION_RE,
+  runtimeLeaseMs,
+} from '../../../sdk/src/runtime-protocol.js';
 
 interface Admission {
   id: string;
@@ -62,7 +66,7 @@ export class RuntimeAdmissions {
       return fail('unknown_budget_operation', 404);
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 256) return fail('invalid_reservation', 400);
-    let body: { sessionId?: unknown; ticketExpiresAt?: unknown };
+    let body: { sessionId?: unknown; ticketExpiresAt?: unknown; mode?: unknown };
     try {
       body = JSON.parse(raw);
     } catch {
@@ -72,7 +76,8 @@ export class RuntimeAdmissions {
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
-      Object.keys(body).some((k) => k !== 'sessionId' && k !== 'ticketExpiresAt') ||
+      Object.keys(body).some((k) => k !== 'sessionId' && k !== 'ticketExpiresAt' && k !== 'mode') ||
+      (body.mode !== undefined && body.mode !== 'while-open') ||
       typeof body.sessionId !== 'string' ||
       !RUNTIME_SESSION_RE.test(body.sessionId) ||
       typeof body.ticketExpiresAt !== 'number' ||
@@ -102,7 +107,10 @@ export class RuntimeAdmissions {
         );
       // Crossing UTC midnight cannot spend two days' admission quotas on one
       // day's tool work. A near-midnight session has an explicitly shorter lease.
-      const leaseUntil = Math.min(now + RUNTIME_LIMITS.leaseMs, (day + 1) * DAY);
+      const leaseUntil = Math.min(
+        now + runtimeLeaseMs(body.mode === 'while-open' ? body.mode : undefined),
+        (day + 1) * DAY,
+      );
       const count = used + 1;
       let thresholds = stored?.day === day && stored.limit === limit ? stored.thresholds : 0;
       const events: number[] = [];

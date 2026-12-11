@@ -170,7 +170,7 @@ const fixture = (
   token,
   label,
 ) => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Runtime validation pantry</title>
-<body><h1>Pantry</h1><p>AI access shares selected tool results with your connected assistant.</p><button id="activate">Allow AI access</button><button id="stop">Stop AI access</button><p id="status">off</p><p id="items">[]</p>
+<body><h1>Pantry</h1><p>AI access shares selected tool results with your connected assistant.</p><button id="activate">Allow AI access</button><button id="stop">Stop AI access</button><button id="available">Remember while-open AI access</button><p id="status">off</p><p id="items">[]</p>
 <script type="module">
 import { Runtime } from '/sdk/runtime.js';
 let session;
@@ -194,6 +194,7 @@ const tools = [
 ];
 const exposedTools=tools.map(tool=>({...tool,handler:(...args)=>{handlerCalls++;return tool.handler(...args);}}));
 document.querySelector('#activate').onclick=()=>{session?.stop();session=runtime.expose({label:${JSON.stringify(label)},tools:exposedTools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
+document.querySelector('#available').onclick=()=>{session?.stop();session=runtime.keepAvailable({accountId:auth.user.id,label:${JSON.stringify(label)},tools:exposedTools,onStatus:(s)=>{document.querySelector('#status').textContent=s;}});};
 document.querySelector('#stop').onclick=()=>session?.stop();
 window.runtimeSession=()=>({id:session?.sessionId,status:session?.status,error:session?.error?.code,handlerCalls,socketCreations,heldReads:heldReads.length});
 window.runtimeSignOut=()=>{auth.user=null;auth.token=null;for(const listener of authListeners)listener(null);};
@@ -654,6 +655,51 @@ export async function exercise({ api, mcp, secret, key, remote = false }) {
     report.browsers.push('WebKit mobile viewport');
     check('WebKit phone UI updates via remote MCP');
     check('phone sign-out revokes its live session');
+    await phase('while_open_idle', async () => {
+      await phone.click('#available');
+      await waitUntilOpen(phone);
+      admittedActivations++;
+      const available = await phone.evaluate(() => window.runtimeSession());
+      const before = { ...pageNetwork.get(phone) };
+      // Real browser + real Worker: exceed manual two-minute idle expiry with no keepalive.
+      await delay(125_000);
+      assert.deepEqual(
+        pageNetwork.get(phone),
+        before,
+        'idle availability sends no tickets or socket keepalives',
+      );
+      const listed = unpack(await call(client, 'list_open_apps')).sessions;
+      const live = listed.find((s) => s.session_id === available.id);
+      assert.equal(live?.mode, 'while-open');
+      unpack(
+        await call(client, 'app_call', {
+          app_id: 'e2e',
+          session_id: available.id,
+          tool: 'read_items',
+          args: {},
+        }),
+      );
+      await phone.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await phone.waitForFunction(() => window.runtimeSession().status === 'closed');
+      await phone.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await waitUntilOpen(phone);
+      admittedActivations++;
+      const restored = await phone.evaluate(() => window.runtimeSession());
+      assert.notEqual(
+        restored.id,
+        available.id,
+        'restored page has a new explicit target identity',
+      );
+      assert.equal(
+        restored.handlerCalls,
+        available.handlerCalls + 1,
+        'restoration does not replay an operation',
+      );
+      await phone.click('#stop');
+    });
+    check(
+      'remembered while-open availability survives two idle minutes with no keepalive and restores safely after pagehide',
+    );
     await phase('activation_burst', async () => {
       const initialItems = await phone.locator('#items').textContent();
       const initialHandlerCalls = await phone.evaluate(() => window.runtimeSession().handlerCalls);
