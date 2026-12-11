@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConsoleUpdateNotice } from './ConsoleUpdateNotice';
 import { registerConsoleReloadGuard } from './console-update';
+import shellRegistration from '../public/register-shell.js?raw';
+
+new Function(shellRegistration)();
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;

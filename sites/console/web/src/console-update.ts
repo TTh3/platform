@@ -2,6 +2,12 @@
 const guards = new Set<{ check: () => string | null; prepare?: () => boolean }>();
 export const UPDATE_GUARDS_CHANGED = 'fas:console-update-guards';
 
+declare global {
+  interface Window {
+    registerConsoleServiceWorker?: () => Promise<ServiceWorkerRegistration>;
+  }
+}
+
 export function registerConsoleReloadGuard(check: () => string | null, prepareReload?: () => boolean): () => void {
   const guard = { check, prepare: prepareReload };
   guards.add(guard);
@@ -24,10 +30,6 @@ export function prepareConsoleReload(): string | null {
     if (guard.prepare && !guard.prepare()) return 'Your unsent message could not be saved. Copy it before updating, or try again.';
   }
   return null;
-}
-
-export function consoleMount(pathname: string): string {
-  return pathname === '/app' || pathname.startsWith('/app/') ? '/app/' : '/';
 }
 
 /** Activate only the waiting shell worker, never navigate another tab or delete caches. */
@@ -78,8 +80,10 @@ export function watchConsoleUpdates(onAvailable: () => void): { registration: Pr
     initialController = navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', controllerChanged);
     try {
-      const mount = consoleMount(location.pathname);
-      const result = await navigator.serviceWorker.register(`${mount}sw.js`, { scope: mount, updateViaCache: 'none' });
+      // Loaded synchronously before the app by index.html. Keep one native
+      // registration path, shared by startup and update checks.
+      if (!window.registerConsoleServiceWorker) return null;
+      const result = await window.registerConsoleServiceWorker();
       if (disposed) return null;
       current = result;
       current.addEventListener('updatefound', updateFound);

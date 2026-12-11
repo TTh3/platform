@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activateConsoleUpdate, consoleMount, consoleReloadBlockReason, prepareConsoleReload, registerConsoleReloadGuard, watchConsoleUpdates } from './console-update';
+import { activateConsoleUpdate, consoleReloadBlockReason, prepareConsoleReload, registerConsoleReloadGuard, watchConsoleUpdates } from './console-update';
+import shellRegistration from '../public/register-shell.js?raw';
+
+new Function(shellRegistration)();
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('controlled console shell updates', () => {
-  it('uses the canonical mount on deep builder paths and the direct origin mount elsewhere', () => {
-    expect(consoleMount('/app/build/app/a')).toBe('/app/');
-    expect(consoleMount('/app')).toBe('/app/');
-    expect(consoleMount('/build/app/a')).toBe('/');
-    expect(consoleMount('/application')).toBe('/');
+  it('registers the actual shipped script at the canonical mount on deep builder paths', async () => {
+    const register = vi.fn(async () => ({} as ServiceWorkerRegistration));
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register } });
+    for (const [pathname, mount] of [['/app/build/app/a', '/app/'], ['/app', '/app/'], ['/build/app/a', '/'], ['/application', '/']]) {
+      vi.stubGlobal('location', { pathname });
+      await window.registerConsoleServiceWorker!();
+      expect(register).toHaveBeenLastCalledWith(`${mount}sw.js`, { scope: mount, updateViaCache: 'none' });
+    }
+    delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
   });
 
   it('blocks busy work before persisting or reloading, and blocks a failed draft save', () => {
