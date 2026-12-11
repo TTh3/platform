@@ -188,6 +188,7 @@ describe("owner browser workspace", () => {
     const chat = await session.fetch(chatRequest("Fix the preview"));
     await chat.body?.cancel();
     const pending = await pendingOf(store);
+    expect(await (await session.fetch(new Request("https://agent/workspace", { headers }))).json()).toMatchObject({ active: true });
     const prompt = pending?.prepared?.messages.at(-1)?.content;
     expect(prompt).toContain("Fix the preview");
     expect(prompt).toContain("Missing export: Example");
@@ -196,6 +197,7 @@ describe("owner browser workspace", () => {
     scriptSteps({ kind: "final", appended: [{ role: "assistant", content: "Fixed" }] });
     await session.alarm();
     expect((store.get("session") as any).previewDiagnostics).toBeUndefined();
+    expect(await (await session.fetch(new Request("https://agent/workspace", { headers }))).json()).toMatchObject({ active: false });
   });
 });
 
