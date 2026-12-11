@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "source": "https://api.tatoeba.org/openapi.json",
-  "importedAt": 1796946755703,
-  "sha256": "6ca10a2bd2e5e1b8b8077e0d4858baa10aeb63d9daf5155cbe444ea0dd236cf6",
+  "importedAt": 1796948044271,
+  "sha256": "2ec58334022a77f8e858e797c254bb8736a5e72ca2eea9914f1a0ef623a10cfc",
   "bytes": 1694204,
   "pairs": 2470,
   "coverage": {
@@ -154,7 +154,7 @@
     },
     {
       "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=fra&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
-      "sha256": "c36008622015d9afb52cdf90ebf1f679d8c6e64344b7b357e9038d3234f2b79b",
+      "sha256": "8e66240209b337fdcc06cd4ef9329d87fbf6b4af5467a2880f8235da1c46b798",
       "bytes": 38667
     },
     {
