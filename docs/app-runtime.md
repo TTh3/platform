@@ -119,7 +119,8 @@ UTC midnight. That mode has no idle expiry or keepalive traffic. A finite lease
 ends old handlers before a new admission is requested. Per-session call, byte and
 request limits remain unchanged; every successful replacement connection still
 spends an activation. A continuous, uninterrupted authenticated page needs about
-three admissions/day, rather than reconnecting every two minutes. Navigation,+network recovery and credential rotation can add admissions.
+three admissions/day, rather than reconnecting every two minutes. Navigation,
+network recovery and credential rotation can add admissions.
 
 Pagehide, browser freeze and offline events withdraw the local session; pageshow,
 resume and online events can re-advertise it while consent remains enabled. Transient
