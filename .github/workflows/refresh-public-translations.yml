@@ -35,6 +35,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build workspace dependencies on the runner
+        run: pnpm -r --filter './packages/*' build
       - name: Validate imported credits, filters and lookup
         run: pnpm exec vitest run packages/backend/src/routes/translations.test.ts packages/backend/src/routes/translations-catalog.test.ts scripts/public-translations-import.test.ts
       - name: Publish snapshot and dispatch the gated deploy
