@@ -24,7 +24,14 @@ export function WorkspacePreview({ accountId, sessionId, isStreaming, updateSign
   const revision = snapshot?.revision;
   const errors = diagnostics && diagnostics.revision === revision ? diagnostics.errors : [];
   const repairScope = useRef('');
+  const repairRequest = useRef<AbortController | null>(null);
   repairScope.current = `${accountId}:${sessionId}:${revision}`;
+
+  useEffect(() => {
+    setRepairing(false);
+    setRepairError(null);
+    return () => { repairRequest.current?.abort(); repairRequest.current = null; };
+  }, [accountId, sessionId, revision]);
 
   useEffect(() => { setMode('draft'); setDiagnostics(null); }, [accountId, sessionId]);
 
@@ -96,16 +103,18 @@ export function WorkspacePreview({ accountId, sessionId, isStreaming, updateSign
       <button type="button" disabled={repairing || isStreaming || workspace.cached} onClick={async () => {
         if (!sessionId || !revision) return;
         const scope = repairScope.current;
+        const controller = new AbortController();
+        repairRequest.current = controller;
         setRepairing(true);
         setRepairError(null);
         try {
-          const response = await fetch(`${AGENT_URL}/session/${sessionId}/workspace`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ revision, errors }) });
+          const response = await fetch(`${AGENT_URL}/session/${sessionId}/workspace`, { method: 'POST', headers: authHeaders(), signal: controller.signal, body: JSON.stringify({ revision, errors }) });
           if (repairScope.current !== scope) return;
           if (!response.ok) { setRepairError(response.status === 409 ? 'The draft changed. Wait for its new preview, then try again.' : 'Could not send diagnostics. Retry when connected.'); workspace.refresh(); return; }
           onRepair();
         } catch {
-          setRepairError('Could not send diagnostics. Check your connection and retry.');
-        } finally { setRepairing(false); }
+          if (repairScope.current === scope && !controller.signal.aborted) setRepairError('Could not send diagnostics. Check your connection and retry.');
+        } finally { if (repairScope.current === scope) { repairRequest.current = null; setRepairing(false); } }
       }} className="my-2 px-3 py-2 rounded-control-sm bg-accent text-white text-sm border-0 disabled:opacity-50">{repairing ? 'Preparing repair…' : 'Ask AI to fix'}</button>
     </div>}
     {mode === 'live' && liveUrl ? <iframe key={`live:${liveUrl}:${restart}`} src={liveUrl} title="Published app" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" className="w-full flex-1 min-h-0 border-0" />

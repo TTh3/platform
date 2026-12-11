@@ -182,10 +182,7 @@ test('built builder shows AI draft updates without a deployment', async ({ page 
     { user, project },
   );
   await page.goto(`${parent}/`);
-  await page.evaluate((id) => {
-    history.pushState(null, '', `/build/app/${id}`);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, project.id);
+  await page.getByRole('button', { name: 'Draft fixture Draft', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Draft preview"]');
   await expect(
     frame.getByRole('heading', { name: 'Welcome to Preview Fixture', exact: true }),

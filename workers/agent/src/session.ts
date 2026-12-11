@@ -1121,10 +1121,11 @@ export class AgentSession implements DurableObject {
 
   /** Source is owner-authenticated; only the parent builder fetches it, never the preview origin. */
   private async handleWorkspace(request: Request): Promise<Response> {
+    const active = !!(await this.activePendingTurn());
     const session = await this.load();
     const files = previewFiles(session.files);
     const revision = await workspaceRevision(files);
-    const response = json({ files, revision, appId: session.appId, appName: session.appName }, 200, request, this.config.domain);
+    const response = json({ files, revision, active, appId: session.appId, appName: session.appName }, 200, request, this.config.domain);
     response.headers.set("Cache-Control", "no-store");
     return response;
   }

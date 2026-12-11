@@ -32,6 +32,7 @@ export function useWorkspace(accountId: string | null, sessionId: string | null,
     if (!key || !sessionId) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let active = false;
     const fetchSnapshot = async () => {
       try {
         const response = await fetch(`${AGENT_URL}/session/${sessionId}/workspace`, { headers: authHeaders(), signal: controller.signal, cache: 'no-store' });
@@ -39,14 +40,15 @@ export function useWorkspace(accountId: string | null, sessionId: string | null,
         const snapshot: unknown = await response.json();
         if (!validSnapshot(snapshot)) throw new Error('The workspace returned an incomplete snapshot. Retry after the current change finishes.');
         if (controller.signal.aborted || activeRef.current !== key) return;
+        active = snapshot.active === true;
         sequence.current++;
-        setState((previous) => previous?.key === key && previous.snapshot.revision === snapshot.revision && !previous.cached ? previous : { key, snapshot, cached: false });
+        setState((previous) => previous?.key === key && previous.snapshot.revision === snapshot.revision && previous.snapshot.active === snapshot.active && !previous.cached ? previous : { key, snapshot, cached: false });
         setProblem(null);
         saveDraft(key, snapshot).catch(() => { if (activeRef.current === key) setStorageProblem('Draft recovery could not be saved on this device. The server still has your latest files.'); });
       } catch (error) {
         if (!controller.signal.aborted && activeRef.current === key) setProblem({ key, error: error instanceof Error ? error.message : 'Could not load the workspace.' });
       } finally {
-        if (isStreaming && !controller.signal.aborted) timer = setTimeout(fetchSnapshot, 2000);
+        if ((isStreaming || active) && !controller.signal.aborted) timer = setTimeout(fetchSnapshot, 2000);
       }
     };
     // Coalesce tool events, keeping at most one snapshot fetch in flight.

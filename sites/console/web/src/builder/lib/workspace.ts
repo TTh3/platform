@@ -2,6 +2,7 @@
 export interface WorkspaceSnapshot {
   files: Record<string, string>;
   revision: string;
+  active?: boolean;
   appId?: string;
   appName?: string;
 }

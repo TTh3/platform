@@ -50,3 +50,16 @@ it('recovers the last draft when the server is unavailable and labels it as reco
   expect(result.cached).toBe(true);
   expect(result.error).toBe('Offline');
 });
+
+it('keeps preview updates running after reopening an active server build', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...snapshot('a'), active: true })).mockResolvedValue(json({ ...snapshot('b'), active: false }));
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root.render(<Probe project="A" />));
+  act(() => vi.advanceTimersByTime(151)); await flush();
+  expect(result.snapshot?.revision).toBe('a'.repeat(64));
+  act(() => vi.advanceTimersByTime(2001)); await flush();
+  expect(result.snapshot?.revision).toBe('b'.repeat(64));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  act(() => vi.advanceTimersByTime(4000)); await flush();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
