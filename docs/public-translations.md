@@ -117,8 +117,9 @@ recorded text, speaker, license and match rule.
 
 The weekly **Refresh public translations** workflow runs the importer and tests,
 commits the new snapshot directly to main, then dispatches the gated backend
-deployment. It can also be run manually. Failed imports leave the prior catalog
-in service. The source remains a bounded sample, refreshed for upstream changes;
+deployment. It can also be run manually. Online imports fetch fresh metadata;
+only `--offline` reuses captured responses. Failed imports, empty results and
+results missing a configured language pair leave the prior catalog in service. The source remains a bounded sample, refreshed for upstream changes;
 the workflow does not claim to mirror the complete upstream corpus.
 
 Source documentation: [Tatoeba downloads](https://tatoeba.org/en/downloads),

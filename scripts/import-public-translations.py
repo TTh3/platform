@@ -4,6 +4,7 @@
 python3 scripts/import-public-translations.py --snapshot-dir /tmp/fas-translations
 Replay the exact captured responses with --offline and the same --imported-at
 (recorded in public-translations.meta.json). No reverse entries are emitted.
+Online runs always fetch fresh metadata; --offline reads only saved snapshots.
 Snapshots are cached outside git; response URLs and SHA-256 digests are written
 to the metadata sidecar. Preserve the snapshot directory for offline replay.
 The API's owner is current owner, not a verified original author/history chain.
@@ -13,6 +14,11 @@ suppliedUrl. Missing links are never fabricated. Playback availability is not gu
 """
 import argparse
 import collections
+import contextlib
+import io
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 import hashlib
 import json
 import re
@@ -123,11 +129,11 @@ def fetch(url, cache, offline, requests):
     if url != HUMAN_MANIFEST and (parsed.scheme != 'https' or parsed.hostname != 'api.tatoeba.org' or parsed.path != '/v1/sentences'):
         raise ValueError('Unexpected paging URL')
     path = cache / (digest(url.encode()) + '.json')
-    if path.exists():
+    if offline:
+        if not path.exists():
+            raise RuntimeError(f'Missing snapshot: {path}')
         raw = path.read_bytes()
     else:
-        if offline:
-            raise RuntimeError(f'Missing snapshot: {path}')
         for attempt in range(4):
             try:
                 request = urllib.request.Request(url, headers={'User-Agent': 'FreeAppStore-public-translations/1.0 (metadata seed; issue 970)'})
@@ -188,6 +194,12 @@ def run(args):
     human_manifest = fetch(HUMAN_MANIFEST, cache, args.offline, requests)
     enrich_commons(entries.values(), human_manifest)
     rows = sorted(entries.values(), key=lambda e: (e['targetLang'], int(e['sourceId']), int(e['targetId'])))
+    if not rows:
+        raise RuntimeError('Refusing to publish an empty translation catalog')
+    covered = {(row['sourceLang'], row['targetLang']) for row in rows}
+    missing = [f'eng-{lang}' for lang in QUOTAS if ('eng', lang) not in covered]
+    if missing:
+        raise RuntimeError('Refusing to publish catalog missing configured language pairs: ' + ', '.join(missing))
     raw = (json.dumps(rows, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
     output = Path(args.output)
     temporary = output.with_name(output.name + '.tmp')
@@ -217,6 +229,93 @@ def run(args):
     print(json.dumps({k:v for k,v in meta.items() if k != 'requests'}, ensure_ascii=False, indent=2))
 
 class ImportTests(unittest.TestCase):
+    def test_online_refreshes_cached_licenses(self):
+        url = API + '/v1/sentences?lang=eng&sort=words'
+        old = b'{"license":"CC0 1.0"}'
+        fresh = b'{"license":"PROBLEM"}'
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            snapshot = cache / (digest(url.encode()) + '.json')
+            snapshot.write_bytes(old)
+            requests = []
+            with patch.object(urllib.request, 'urlopen', return_value=io.BytesIO(fresh)) as network, patch.object(time, 'sleep'):
+                result = fetch(url, cache, False, requests)
+            network.assert_called_once()
+            self.assertEqual(result['license'], 'PROBLEM')
+            self.assertIsNone(license_of(result))
+            self.assertEqual(snapshot.read_bytes(), fresh)
+            self.assertEqual(requests[0]['sha256'], digest(fresh))
+
+    def test_online_failure_does_not_fall_back_to_cache(self):
+        url = API + '/v1/sentences?lang=eng&sort=words'
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            snapshot = cache / (digest(url.encode()) + '.json')
+            snapshot.write_text('{"license":"CC0 1.0"}')
+            with patch.object(urllib.request, 'urlopen', side_effect=urllib.error.URLError('unavailable')), patch.object(time, 'sleep'):
+                with self.assertRaises(urllib.error.URLError):
+                    fetch(url, cache, False, [])
+
+    def test_offline_reads_cache_and_never_network(self):
+        url = API + '/v1/sentences?lang=eng&sort=words'
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            snapshot = cache / (digest(url.encode()) + '.json')
+            snapshot.write_text('{"license":"CC0 1.0"}')
+            with patch.object(urllib.request, 'urlopen') as network:
+                self.assertEqual(fetch(url, cache, True, [])['license'], 'CC0 1.0')
+                snapshot.unlink()
+                with self.assertRaisesRegex(RuntimeError, 'Missing snapshot'):
+                    fetch(url, cache, True, [])
+            network.assert_not_called()
+
+    def catalog_fixture(self, url, omitted):
+        if url == HUMAN_MANIFEST:
+            return {}
+        language = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['trans:lang'][0]
+        if language in omitted:
+            return {'data': [], 'paging': {'has_next': False}}
+        source = {'id': 1, 'owner': 'alice', 'is_unapproved': False, 'license': 'CC0 1.0', 'text': 'Hello', 'lang': 'eng'}
+        target = dict(source, id=100+list(QUOTAS).index(language), text='Translated', lang=language, is_direct=True)
+        return {'data': [dict(source, translations=[target])], 'paging': {'has_next': False}}
+
+    def test_rejected_catalog_preserves_seed_and_metadata(self):
+        # Cover total emptiness and a single missing configured language, without
+        # imposing a numeric minimum on otherwise valid bounded samples.
+        for omitted in [set(QUOTAS), {'jpn'}]:
+            with self.subTest(omitted=omitted), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / 'seed.json'
+                metadata = output.with_suffix('.meta.json')
+                output.write_bytes(b'previous seed')
+                metadata.write_bytes(b'previous metadata')
+                args = SimpleNamespace(snapshot_dir=directory, imported_at=123, max_pages=1, output=str(output), offline=False)
+                def fixture(url, *unused):
+                    return self.catalog_fixture(url, omitted)
+                with patch.dict(globals(), {'fetch': fixture, 'EXTRA_QUERIES': []}), contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, 'empty translation catalog|missing configured language pairs: eng-jpn'):
+                        run(args)
+                self.assertEqual(output.read_bytes(), b'previous seed')
+                self.assertEqual(metadata.read_bytes(), b'previous metadata')
+                self.assertFalse(output.with_name(output.name+'.tmp').exists())
+
+    def test_small_complete_catalog_and_offline_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'seed.json'
+            args = SimpleNamespace(snapshot_dir=directory, imported_at=123, max_pages=1, output=str(output), offline=False)
+            def network(request, timeout):
+                return io.BytesIO(json.dumps(self.catalog_fixture(request.full_url, set())).encode())
+            with patch.dict(globals(), {'EXTRA_QUERIES': []}), patch.object(urllib.request, 'urlopen', side_effect=network), patch.object(time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+                run(args)
+                first = output.read_bytes()
+                first_meta = output.with_suffix('.meta.json').read_bytes()
+                self.assertEqual(len(json.loads(first)), len(QUOTAS))
+                args.offline = True
+                with patch.object(urllib.request, 'urlopen') as offline_network:
+                    run(args)
+                offline_network.assert_not_called()
+                self.assertEqual(output.read_bytes(), first)
+                self.assertEqual(output.with_suffix('.meta.json').read_bytes(), first_meta)
+
     def test_license_allowlist(self):
         for value in ['', None, 'PROBLEM', 'CC BY-SA 4.0', 'CC BY-NC-ND 3.0', 'CC BY 4.0 garbage']:
             self.assertIsNone(license_of({'license': value}))
