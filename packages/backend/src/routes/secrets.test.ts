@@ -1329,13 +1329,26 @@ describe('proxy: ANY /v1/apps/:appId/proxy/<host>/<path>', () => {
     );
 
     it("refuses a non-owner's key for an app session: no_grant without explicit app consent (#504)", async () => {
+      const data = withOpenAiRule();
+      const bytes = new Uint8Array([1]);
+      data.userKeys = { [`${stranger.id}:openai`]: { keyCiphertext: bytes, dekWrapped: bytes, iv: bytes } };
+      const res = await app.request(
+        openai,
+        { headers: { Authorization: await strangerAuth('weather') } },
+        baseEnv(fakeDB(data)),
+      );
+      expect(res.status).toBe(403);
+      expect(await errorOf(res)).toBe('no_grant');
+    });
+
+    it('asks an app session with no key at all to add one, not to allow the app (#981)', async () => {
       const res = await app.request(
         openai,
         { headers: { Authorization: await strangerAuth('weather') } },
         baseEnv(fakeDB(withOpenAiRule())),
       );
       expect(res.status).toBe(403);
-      expect(await errorOf(res)).toBe('no_grant');
+      expect(await errorOf(res)).toBe('no_key');
     });
 
     it('refuses a provider host the app has not declared, naming fas proxy allow (#466)', async () => {
