@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "source": "https://api.tatoeba.org/openapi.json",
+  "importedAt": 1796946755703,
+  "sha256": "6ca10a2bd2e5e1b8b8077e0d4858baa10aeb63d9daf5155cbe444ea0dd236cf6",
+  "bytes": 1694204,
+  "pairs": 2470,
+  "coverage": {
+    "cmn": {
+      "pairs": 970,
+      "sourceAudioPairs": 29,
+      "targetAudioPairs": 5,
+      "bothAudioPairs": 2
+    },
+    "spa": {
+      "pairs": 300,
+      "sourceAudioPairs": 0,
+      "targetAudioPairs": 0,
+      "bothAudioPairs": 0
+    },
+    "fra": {
+      "pairs": 300,
+      "sourceAudioPairs": 0,
+      "targetAudioPairs": 0,
+      "bothAudioPairs": 0
+    },
+    "deu": {
+      "pairs": 300,
+      "sourceAudioPairs": 0,
+      "targetAudioPairs": 1,
+      "bothAudioPairs": 0
+    },
+    "rus": {
+      "pairs": 300,
+      "sourceAudioPairs": 0,
+      "targetAudioPairs": 139,
+      "bothAudioPairs": 0
+    },
+    "jpn": {
+      "pairs": 300,
+      "sourceAudioPairs": 2,
+      "targetAudioPairs": 0,
+      "bothAudioPairs": 0
+    }
+  },
+  "uniqueSentences": 3280,
+  "pairsWithAudio": 174,
+  "uniqueAudio": 165,
+  "importerSha256": "921d6de5326f08f077a37cc79cb6bd6ba51acb1151b52c4556a2f4d2553b1a52",
+  "licenseAllowlist": [
+    "CC BY 2.0",
+    "CC BY 2.0 FR",
+    "CC BY 2.5",
+    "CC BY 3.0",
+    "CC BY 4.0",
+    "CC0",
+    "CC0 1.0"
+  ],
+  "maxPagesPerLanguage": 12,
+  "supplementaryQueries": [
+    "hello",
+    "thanks",
+    "yes",
+    "no",
+    "goodbye",
+    "water",
+    "coffee",
+    "good",
+    "hot",
+    "cold",
+    "tired",
+    "enough"
+  ],
+  "requests": [
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "c91251e61e00a3a4e87e027ce21da3133bfe42e5efbc5bb0a061f0a77f5acba1",
+      "bytes": 33049
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1342",
+      "sha256": "f0ec036762ab4b77c943de65f98431563141a38d85bdf21038009496a74758e7",
+      "bytes": 33161
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1431",
+      "sha256": "28a77cd072e4e7eb269ec3cc7a5c0e2306d52489fd5faaf2206c87233ece003c",
+      "bytes": 38142
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1503",
+      "sha256": "34bbdd09f7c77dc9a98ddc5af52a72988cf124e99d5ee5cba3854506d48a3ab6",
+      "bytes": 38884
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1569",
+      "sha256": "e7588356cf03719c7f6d357e393e9c8126673a64fbdc6492fea1ebec1ddc5e3f",
+      "bytes": 33207
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1647",
+      "sha256": "cbe02d0bf416b7e6caf7b4aa91cc58fa6ae17d3de139525ca40fb3109775927f",
+      "bytes": 30536
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1740",
+      "sha256": "f046b98ac0c1ba19cda5c6051cf0c3f837647eaf15070139a58cc77c91134ce7",
+      "bytes": 30799
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1839",
+      "sha256": "3f508c92ffc51b29b2d9ede350823578b7c2a22039a342f2d96b529c27fba1b2",
+      "bytes": 27698
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1940",
+      "sha256": "7687b656bfaacccbd56c97999858a7fc1e70929405a3a742db8fa4c76de6a471",
+      "bytes": 28580
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C2073",
+      "sha256": "18c32f19398eb847cc70331cb7b8e5160ec6410055620043307e5bb61bda7cd0",
+      "bytes": 32151
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C2162",
+      "sha256": "6ae10a02e0e377d5b8d143cbcd91eb88053c4d8cefa56793d41dcb8df3bab766",
+      "bytes": 28792
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C2291",
+      "sha256": "2bd20ab940ba0158fafac53a8ff8eb90215212f9ef0d4c50f424c896d75b1bbe",
+      "bytes": 30986
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=spa&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "dbe1866447f2bb103142e79638b196b72c92371e20a38e05c8c0018d207ca6da",
+      "bytes": 53494
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=spa&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1333",
+      "sha256": "577e618763a7fbb9cfaa606d620ee1ac8df2aea9969eff3a269232b39037ac8b",
+      "bytes": 44265
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=spa&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1383",
+      "sha256": "4246daf31c0e8da6c14461498f97c7614cda5c406e4c839e1f5d36703b1cdeab",
+      "bytes": 45419
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=spa&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1435",
+      "sha256": "66e175b72dba1f3658d1c8c7a44e9fd729b2351eeaf5774e5156b0f881858380",
+      "bytes": 47511
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=fra&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "c36008622015d9afb52cdf90ebf1f679d8c6e64344b7b357e9038d3234f2b79b",
+      "bytes": 38667
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=fra&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1333",
+      "sha256": "98ebba75352ced01826be0f2108900be5ab4373bfbedfba801774030b96d64d9",
+      "bytes": 30711
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=fra&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1383",
+      "sha256": "99b8fff9c32ad9324a67ccb840205e4bd9c68101102f1b0ac2df868e84bdee1c",
+      "bytes": 31642
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=fra&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1435",
+      "sha256": "7e3effabad0e501647ef45727245fb8f50f2e80ad25759c0894694ea3a873a3c",
+      "bytes": 29332
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=deu&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "9b5fe2f157a56cda417a799ecf6e87c7e8dd4e37728086b6c16324b9141e2c58",
+      "bytes": 43484
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=deu&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1333",
+      "sha256": "ad63570c4c255e668002fcbc80f01a9305a8921a73f4c500fb9000fbbd751fca",
+      "bytes": 35622
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=deu&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1383",
+      "sha256": "26346b101562cffda6cf3613719b0999f1e4e1ba0eacd79600a41894c27a31fd",
+      "bytes": 35244
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=deu&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1435",
+      "sha256": "f3e30ad3cbffc11737170698c6455f5dbd9e99ef6d42220fbbf561a259a9573e",
+      "bytes": 36630
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=rus&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "a69be0715b308ef37b469d732433fa410e45d858d5db2f28376a7aeae7f98a79",
+      "bytes": 63588
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=rus&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1333",
+      "sha256": "a6fb39033ce69979d029a26100ee1f1508dedf94827d6075cca7a75eef898e2e",
+      "bytes": 52606
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=rus&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1383",
+      "sha256": "83067e0c40df3b0b9dcc74e321e834513050a2b294c029f895218ea7728509c9",
+      "bytes": 58421
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=jpn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100",
+      "sha256": "72f49e27f4af584cce570ebf66fa1e7e6c99603115fb91d6e59dbb0a52b06f40",
+      "bytes": 34140
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=jpn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1336",
+      "sha256": "c627b0e4c917bae4a21377ec12fd8ad34a0869551fb575aa1966dad08fd928cb",
+      "bytes": 31000
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=jpn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1388",
+      "sha256": "01f1d8baeaf9660329a6cbc5eecf43703d91f4caa4420d08c2093ed4158a5840",
+      "bytes": 33991
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=jpn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1445",
+      "sha256": "754a225a47ec9113058f21ab9d4acfe6635e739868624024ac73eed378deef2f",
+      "bytes": 31206
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=-created&word_count=2-20&is_unapproved=no&is_orphan=no&license=CC+BY+2.0+FR%2CCC0+1.0&trans%3Alang=jpn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=100&after=0%2C1501",
+      "sha256": "2091907bde1c9e590e442d1c40e0dc28228af7283e34ec96f8e91d1ad00088c2",
+      "bytes": 35690
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=hello&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "a0b3ef616404f5681a75d88a50ce08833c8b05babc840424e8f7bf9d61ea826b",
+      "bytes": 8196
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=thanks&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "ff52acf1a1abfe60ce49f10d00ed63bb2dbb88e1c13ca39d502dde2bbc12a340",
+      "bytes": 14493
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=yes&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "6dac77fe9e517476a3d67cdc7172e1d62eb2e7b79b23668da2ee74de85d1a542",
+      "bytes": 8603
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=no&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "61e29a6222c7e7e7f3a69b7f847426920c33f94c835212e06c797aae9ada21cb",
+      "bytes": 20263
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=goodbye&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "9249dd452f095de15c76120869d186987a12a1d698676cc5675aed1469ae874d",
+      "bytes": 2536
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=water&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "0bde7d64e5d9cbc27d94d6a7078cb225f80242ce655d51003eb4d25752c87a49",
+      "bytes": 3719
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=relevance&q=coffee&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "f7b0c640506e76b2ea3db4af50e3b53751afa9357bb2cee104cf246ba3a95cd9",
+      "bytes": 4685
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=words&q=good&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "b24b319b122a0b319d38bacdab1a0e6c55bde649b8dc7a596b2101189c23d63b",
+      "bytes": 24133
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=words&q=hot&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "55eff747b8b841ac2886421aa34b0c7db931ffcdfdfd1ac571441c898379a5ca",
+      "bytes": 2179
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=words&q=cold&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "f204e1fd486c70bdf7a1b52de9cee4cdf3602e1b807cc76d0444ae6eea36424b",
+      "bytes": 4905
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=words&q=tired&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "a23e886de3789186b29ac9931d65c2afcebf98511a88c348b8986c5e3b3df41c",
+      "bytes": 7506
+    },
+    {
+      "url": "https://api.tatoeba.org/v1/sentences?lang=eng&sort=words&q=enough&word_count=1-3&is_unapproved=no&is_orphan=no&trans%3Alang=cmn&trans%3Ais_direct=yes&trans%3Ais_unapproved=no&trans%3Ais_orphan=no&include=audios&showtrans=matching&limit=50",
+      "sha256": "0909593f0e4a70afd927d31f1531a75bccb84542dcf270f5e3a56e2e318c382a",
+      "bytes": 2132
+    },
+    {
+      "url": "https://raw.githubusercontent.com/freeappstore-online/sayback/9d99ea0d39939c07ba5897f4f377ee742f23cd0c/web/src/audio/human.json",
+      "sha256": "4eead919fa876498c0445b7786e705d086532bcb9bb186a4d732e84cfcb44fd4",
+      "bytes": 164204
+    }
+  ],
+  "metadataBytes": 1466202,
+  "commonsManifest": "https://raw.githubusercontent.com/freeappstore-online/sayback/9d99ea0d39939c07ba5897f4f377ee742f23cd0c/web/src/audio/human.json",
+  "commonsAudioReferences": 5,
+  "attributionBasis": "Sentence owner returned by Tatoeba API; not independently verified original author. Audio author is returned recording contributor.",
+  "limitations": [
+    "Unreviewed imported direct links, not independently verified translations.",
+    "Bounded oldest-first sample plus twelve short greeting/vocabulary queries; not a curated or exhaustive everyday phrasebook.",
+    "Audio metadata only; plural /v1/audios route follows OpenAPI (supplied singular route is broken); only sample playback checked.",
+    "Empty audio arrays mean no eligible recording in this snapshot.",
+    "No reverse duplicate entries; consumers may reverse pairs.",
+    "Commons enrichment ignores only terminal .,!?, Chinese equivalents, NFC and trim; preserves case and all other text.",
+    "Tatoeba current owner may differ from original sentence author."
+  ]
+}
