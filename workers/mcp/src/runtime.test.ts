@@ -294,6 +294,39 @@ describe("hosted runtime dispatch", () => {
 });
 
 describe("MCP runtime registration", () => {
+  it("explicitly requests change consent through a statically scoped tool without any app calls", async () => {
+    const callbacks = new Map<string, () => Promise<TextResult>>();
+    const server = {
+      registerTool(name: string, _options: unknown, callback: () => Promise<TextResult>) {
+        callbacks.set(name, callback);
+      },
+    } as unknown as McpServer;
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    let snapshot: RuntimeContext = { ...base, scopes: ["read", "app_read"] };
+    registerRuntimeTools(server, () => snapshot);
+    const enable = callbacks.get("request_live_app_changes")!;
+    const requested = await enable();
+    expect(requested.isError).toBe(true);
+    expect(requested._meta?.["mcp/www_authenticate"]).toEqual([expect.stringContaining('scope="read app_read app_write"')]);
+    expect(snapshot.scopes).toEqual(["read", "app_read"]);
+    expect(JSON.stringify(requested)).not.toContain("app_destructive");
+    snapshot = { ...snapshot, scopes: ["read", "app_read", "app_write"] };
+    const approved = await enable();
+    expect(approved.isError).not.toBe(true);
+    expect(JSON.parse(body(approved))).toMatchObject({ can_read_live_apps: true, can_change_live_apps: true });
+    snapshot = { ...snapshot, readOnly: true };
+    const readOnly = await enable();
+    expect(readOnly._meta).toBeUndefined();
+    expect(body(readOnly)).toContain("configured as read-only");
+    snapshot = { ...snapshot, disabled: true };
+    expect((await enable())._meta).toBeUndefined();
+    callbacks.clear();
+    registerRuntimeTools(server, () => ({ ...snapshot, readOnly: true }));
+    expect(callbacks.has("request_live_app_changes")).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("diagnoses the current connection without reading device data or exposing account credentials", async () => {
     type Input = { request_live_access?: "read" | "read_write" };
     const callbacks = new Map<string, (input: Input) => Promise<TextResult>>();
@@ -349,7 +382,10 @@ describe("MCP runtime registration", () => {
       },
     } as unknown as McpServer;
     registerRuntimeTools(server, () => base);
-    expect([...tools.keys()]).toEqual(["connection_permissions", "list_open_apps", "app_tools", "app_call"]);
+    expect([...tools.keys()]).toEqual(["connection_permissions", "request_live_app_changes", "list_open_apps", "app_tools", "app_call"]);
+    expect(tools.get("request_live_app_changes")?._meta.securitySchemes).toEqual([{ type: "oauth2", scopes: ["app_read", "app_write"] }]);
+    expect(tools.get("request_live_app_changes")?.annotations.readOnlyHint).toBe(true);
+    expect(tools.get("request_live_app_changes")?.annotations.destructiveHint).toBe(false);
     for (const name of ["list_open_apps", "app_tools", "app_call"])
       expect(tools.get(name)?._meta.securitySchemes).toEqual([{ type: "oauth2", scopes: ["app_read"] }]);
     expect(tools.get("app_call")?.annotations).toEqual({

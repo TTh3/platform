@@ -113,6 +113,14 @@ Unknown mutation outcomes and server-enforced read-only policy never trigger it.
 `connection_permissions` also accepts optional `request_live_access: "read"`
 or `"read_write"` to request consent without accessing an app or executing a
 mutation. With no argument it remains a diagnostic; existing grants stay intact.
+For clients that rebuild reconnection scopes from static tool descriptors, use
+`request_live_app_changes`. This explicit consent-only tool declares both
+`app_read` and `app_write` in its OAuth policy and shares the permission check;
+it executes no app read or write and never asks for destructive permission.
+After adding it, refresh cached tool descriptors before reconnecting. The
+ordinary app read tools retain their minimum `app_read` policy.
+The change-consent tool is omitted when the connection/server is configured
+read-only, and a policy change after registration still denies the request.
 `MCP_READ_ONLY=1` strips mutation permissions while
 allowing explicitly authorized app reads. Apps must expose their own bounded tools
 and the user must activate access in the app; no desktop companion is required.

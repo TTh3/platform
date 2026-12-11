@@ -217,6 +217,34 @@ export function createRuntimeHandlers(context: () => RuntimeContext) {
   };
 }
 
+function connectionPermissions(snapshot: RuntimeContext, requested?: "read" | "read_write"): TextResult {
+  const permissions = snapshot.token && !snapshot.disabled ? runtimePermissions(snapshot) : [];
+  if (requested) {
+    if (snapshot.disabled) return error("Live app access is temporarily disabled. No app operation was dispatched.");
+    if (snapshot.readOnly && requested === "read_write")
+      return error("This connection is configured as read-only and cannot change app data. No app operation was dispatched.");
+    const required: RuntimePermission[] = requested === "read_write" ? ["app_read", "app_write"] : ["app_read"];
+    if (required.some((scope) => !permissions.includes(scope)))
+      return runtimeScopeChallenge(
+        snapshot,
+        required,
+        "Approve the requested live app permissions. This request does not read device data or execute any app operation.",
+      );
+  }
+  return jsonText({
+    signed_in: !!snapshot.token,
+    live_access_enabled: !snapshot.disabled,
+    read_only: !!snapshot.readOnly,
+    granted_scopes: parseScopes(snapshot.scopes),
+    live_app_permissions: permissions,
+    can_read_live_apps: permissions.includes("app_read"),
+    can_change_live_apps: permissions.includes("app_write"),
+    required_scopes: { read: ["app_read"], change: ["app_read", "app_write"] },
+    help: 'An app showing "Connected" confirms its device session, not this assistant\'s permission. The connector must request the required scopes before reconnecting for explicit consent. A read-only connection cannot change app data.',
+    setup_url: ACCESS_GUIDE,
+  });
+}
+
 export function registerRuntimeTools(server: McpServer, context: () => RuntimeContext): void {
   const handlers = createRuntimeHandlers(context);
   server.registerTool(
@@ -229,35 +257,21 @@ export function registerRuntimeTools(server: McpServer, context: () => RuntimeCo
       _meta: oauth([]),
       inputSchema: { request_live_access: z.enum(["read", "read_write"]).optional() },
     },
-    async ({ request_live_access }) => {
-      const snapshot = context();
-      const permissions = snapshot.token && !snapshot.disabled ? runtimePermissions(snapshot) : [];
-      if (request_live_access) {
-        if (snapshot.disabled) return error("Live app access is temporarily disabled. No app operation was dispatched.");
-        if (snapshot.readOnly && request_live_access === "read_write")
-          return error("This connection is configured as read-only and cannot change app data. No app operation was dispatched.");
-        const required: RuntimePermission[] = request_live_access === "read_write" ? ["app_read", "app_write"] : ["app_read"];
-        if (required.some((scope) => !permissions.includes(scope)))
-          return runtimeScopeChallenge(
-            snapshot,
-            required,
-            "Approve the requested live app permissions. This request does not read device data or execute any app operation.",
-          );
-      }
-      return jsonText({
-        signed_in: !!snapshot.token,
-        live_access_enabled: !snapshot.disabled,
-        read_only: !!snapshot.readOnly,
-        granted_scopes: parseScopes(snapshot.scopes),
-        live_app_permissions: permissions,
-        can_read_live_apps: permissions.includes("app_read"),
-        can_change_live_apps: permissions.includes("app_write"),
-        required_scopes: { read: ["app_read"], change: ["app_read", "app_write"] },
-        help: 'An app showing "Connected" confirms its device session, not this assistant\'s permission. The connector must request the required scopes before reconnecting for explicit consent. A read-only connection cannot change app data.',
-        setup_url: ACCESS_GUIDE,
-      });
-    },
+    async ({ request_live_access }) => connectionPermissions(context(), request_live_access),
   );
+  if (!context().readOnly)
+    server.registerTool(
+      "request_live_app_changes",
+      {
+        title: "Request permission to change live apps",
+        description:
+          "Request explicit OAuth consent to read and change activated phone/browser app data. Call only when the user wants live app changes. This tool does not read device data or execute any app action. Its static OAuth policy lets clients retain app_write during reconnection; after approval it reports effective connection permissions. It grants no destructive permission.",
+        annotations: READ,
+        _meta: oauth(["app_read", "app_write"]),
+        inputSchema: {},
+      },
+      async () => connectionPermissions(context(), "read_write"),
+    );
   server.registerTool(
     "list_open_apps",
     {

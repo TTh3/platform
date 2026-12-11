@@ -87,6 +87,8 @@ try {
   for (const name of ['list_open_apps', 'app_tools', 'app_call'])
     assert.deepEqual(tools.tools.find((tool) => tool.name === name)?._meta?.securitySchemes,
       [{ type: 'oauth2', scopes: ['app_read'] }], `${name}: tool discovery must advertise live OAuth scopes`);
+  assert.deepEqual(tools.tools.find((tool) => tool.name === 'request_live_app_changes')?._meta?.securitySchemes,
+    [{ type: 'oauth2', scopes: ['app_read', 'app_write'] }], 'explicit change-consent tool must statically advertise app_write');
   // FAS stores no app data on the server (ADR-004): the #734 app-data tools stay removed.
   assert(!tools.tools.some((tool) => tool.name === 'app_guide' || tool.name.startsWith('app_data_')), 'app data tools must not be registered');
   // AI directories (Claude Connectors, ChatGPT Apps) reject tools without a title
