@@ -3,6 +3,7 @@ type AgentStatus = {
   appUrl?: string | null;
   deployStatus?: { phase?: string; error?: string } | null;
   messageCount?: number;
+  fileCount?: number;
   devStatus?: { state?: string; detail?: string } | null;
 };
 
@@ -34,6 +35,7 @@ export function formatAgentStatus(sessionId: string, status: AgentStatus): strin
     `Deploy phase: ${status.deployStatus?.phase ?? "—"}${status.deployStatus?.error ? ` (${safeSummary(status.deployStatus.error, 200)})` : ""}`,
     status.appUrl ? `Live: ${status.appUrl}` : status.appId ? `URL (once live): https://${status.appId}.freeappstore.online` : "",
     `Messages: ${status.messageCount ?? 0}`,
+    status.fileCount !== undefined ? `Files: ${status.fileCount}` : "",
   ].filter(Boolean);
   return lines.join("\n");
 }

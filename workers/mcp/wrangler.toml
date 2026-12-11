@@ -15,6 +15,11 @@ AGENT_BASE = "https://agent.freeappstore.online"
 binding = "API_SERVICE"
 service = "freeappstore-api"
 
+# Read-only agent inspection retains all agent owner/audience checks.
+[[services]]
+binding = "AGENT_SERVICE"
+service = "freeappstore-agent"
+
 [[routes]]
 pattern = "mcp.freeappstore.online/*"
 zone_name = "freeappstore.online"

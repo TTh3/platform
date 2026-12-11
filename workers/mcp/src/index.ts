@@ -7,7 +7,7 @@ import { formatAgentActivity, formatAgentStatus } from "./agent-observability.js
 import { AuthHandler } from "./auth-handler.js";
 import { getDeployStatus } from "./deploy-status.js";
 import { isFilePath, isPublicRepo, isRepoName, listRepoFiles, pushFiles, readRepoBytes, readRepoFile, textToB64 } from "./github.js";
-import { auditLog, ownsSession, sessionPrefix } from "./lib.js";
+import { auditLog, sessionPrefix } from "./lib.js";
 import { MCP_ACCESS_TOKEN_TTL_SECONDS } from "./oauth-config.js";
 import { withOauthDiscovery } from "./oauth-discovery.js";
 import { withOriginCheck } from "./origin.js";
@@ -21,6 +21,7 @@ import { audit, hasScope, listAuditEvents, MCP_SCOPES, requirePermission, type S
 import { scaffoldRepo } from "./scaffold.js";
 import { BUILD_HANDOFF_BLOCK, getSdkReference, SDK_REFERENCE_FEATURES, withBuildHandoff } from "./sdk-reference.js";
 import { withSessionContext } from "./session-context.js";
+import { readAgentSession } from "./session-ownership.js";
 import { withTokenScopeValidation } from "./token-scope-request.js";
 import { restrictTokenScopes } from "./token-scopes.js";
 
@@ -30,6 +31,7 @@ interface Env {
   API_SERVICE?: Fetcher;
   GITHUB_ORG: string;
   AGENT_BASE: string;
+  AGENT_SERVICE?: Fetcher;
   MCP_OBJECT: DurableObjectNamespace;
   GITHUB_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
@@ -686,9 +688,9 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Check a VibeCode build",
         description:
-          "Check a VibeCode agent build session (started with agent_build): active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready. Requires read or runtime permission; session ownership is still enforced.",
+          "Check an owned VibeCode build session from agent_build or the Console /app/build/app/<id> URL: active, deploying, failed, or idle status, app id, deploy phase, and live URL once ready. Requires read or runtime permission; session ownership is still enforced.",
         annotations: READ,
-        inputSchema: { session_id: z.string().describe("The session_id returned by agent_build") },
+        inputSchema: { session_id: z.string().describe("Session id from agent_build or the Console /app/build/app/<id> URL") },
       },
       async ({ session_id }) => {
         const token = this.props.token;
@@ -699,20 +701,20 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
           const denied = await requirePermission(this.safety(), "read", "agent_status");
           if (denied) return denied;
         }
-        // Only let callers read sessions in their own namespace.
-        if (!(await ownsSession(this.props.userId, session_id)))
-          return txt(
-            "That session isn't one of yours — agent sessions are scoped to your account. Use the session_id returned by agent_build.",
-          );
-        const res = await tryFetch(`${this.env.AGENT_BASE}/session/${session_id}/status`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (typeof res === "string") return toolError(`Could not reach the VibeCode agent (${res}). Retry shortly.`);
-        if (res.status === 404) return toolError(`No session "${session_id}" found. Use the session_id returned by agent_build.`);
-        if (!res.ok)
-          return toolError(
-            `Could not read the status of session ${session_id}: the VibeCode agent answered HTTP ${res.status}. Retry shortly.`,
-          );
+        const result = await readAgentSession(
+          {
+            apiBase: this.env.API_BASE,
+            apiService: this.env.API_SERVICE,
+            agentBase: this.env.AGENT_BASE,
+            agentService: this.env.AGENT_SERVICE,
+            userId: this.props.userId,
+            token,
+          },
+          session_id,
+          "status",
+        );
+        if (result.error) return toolError(result.error);
+        const res = result.response!;
         const s = (await res.json()) as Parameters<typeof formatAgentStatus>[1];
         return txt(formatAgentStatus(session_id, s));
       },
@@ -724,10 +726,10 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
       {
         title: "Read a VibeCode session",
         description:
-          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Requires read permission and a session you own. Get a session_id from agent_build, or from the Console URL /create/<id>.",
+          "Read your VibeCode conversation with the build agent for a session: your prompts, the agent's replies, and its tool actions (file writes, compliance checks, deploys). Requires read permission and a session you own. Get a session_id from agent_build, or from the Console URL /app/build/app/<id>.",
         annotations: READ,
         inputSchema: {
-          session_id: z.string().describe("Session id — from agent_build, or the Console /create/<id> URL"),
+          session_id: z.string().describe("Session id — from agent_build, or the Console /app/build/app/<id> URL"),
           limit: z.number().int().min(1).max(200).optional().describe("Max recent messages to return (default 30)"),
         },
       },
@@ -736,18 +738,20 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
         if (!token) return txt(NOT_SIGNED_IN);
         const denied = await requirePermission(this.safety(), "read", "agent_activity");
         if (denied) return denied;
-        if (!(await ownsSession(this.props.userId, session_id)))
-          return txt(
-            "That session isn't one of yours — agent sessions are scoped to your account. Use the session_id returned by agent_build.",
-          );
-        const res = await tryFetch(`${this.env.AGENT_BASE}/session/${encodeURIComponent(session_id)}/history`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (typeof res === "string") return toolError(`Could not reach the VibeCode agent (${res}). Retry shortly.`);
-        if (res.status === 403) return txt("That session isn't yours — agent sessions are scoped to your account.");
-        if (res.status === 404 || res.status === 400) return txt(`No session "${session_id}" found.`);
-        if (!res.ok)
-          return toolError(`Could not read session ${session_id}: the VibeCode agent answered HTTP ${res.status}. Retry shortly.`);
+        const result = await readAgentSession(
+          {
+            apiBase: this.env.API_BASE,
+            apiService: this.env.API_SERVICE,
+            agentBase: this.env.AGENT_BASE,
+            agentService: this.env.AGENT_SERVICE,
+            userId: this.props.userId,
+            token,
+          },
+          session_id,
+          "history",
+        );
+        if (result.error) return toolError(result.error);
+        const res = result.response!;
         const data = (await res.json()) as {
           messages?: Array<{
             role: string;

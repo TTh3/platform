@@ -44,7 +44,7 @@ Streamable HTTP transport at `https://mcp.freeappstore.online/mcp`
 | `create_app` | FAS token | Provision repo + hosting + listing and scaffold the starter (`dry_run` supported) |
 | `update_files` | Owner | Write/overwrite files in an app you own; auto-redeploys (`dry_run` supported) |
 | `agent_build` | FAS token + AI key | Hand a prompt to the VibeCode agent, which writes and deploys the app |
-| `agent_status` | Own session | Poll an `agent_build` session for progress and live URL |
+| `agent_status` | Own session | Check an owned MCP or Console builder session for progress and live URL |
 | `agent_activity` | Own session | Read your conversation with the build agent for a session |
 | `mcp_audit_log` | FAS token | Your recent MCP audit events (writes, dry-runs, denials), newest first |
 
@@ -52,6 +52,21 @@ Streamable HTTP transport at `https://mcp.freeappstore.online/mcp`
 `agent_build` record redacted audit events per user in `OAUTH_KV` (90-day TTL, `src/safety.ts`),
 read back with `mcp_audit_log`. The write tools and authenticated GitHub reads need the
 `GITHUB_TOKEN` secret.
+
+`agent_status` and `agent_activity` also accept browser builder session ids from
+Console URLs shaped like `/app/build/app/<id>`. For these sessions the backend
+first verifies the signed-in caller owns the saved session; absent or inaccessible
+records are refused before contacting the agent. The agent independently enforces
+its owner and console-token audience checks. Inspection only reads the existing
+session and never starts, restarts, or resets a build. MCP-created hashed and
+legacy session ids retain their existing namespace checks without a saved Console
+record. Read failures are tool errors; a failed ownership check does not imply
+that the session belongs to another account.
+
+Agent inspection uses `API_SERVICE` for ownership and `AGENT_SERVICE` for agent
+reads, with the configured `API_BASE` / `AGENT_BASE` used only when those bindings
+are absent. Calls are time bounded and refuse redirects without forwarding the
+authorization bearer.
 
 ### Operate an activated phone or browser app
 

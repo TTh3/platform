@@ -88,7 +88,11 @@ describe("production runtime tool wiring", () => {
 
   it("lets runtime-only grants follow owned build progress but not read history or account metadata", async () => {
     const { sessionId } = await withScopes(["runtime"]);
-    const fetcher = vi.fn(async (_input: string) => Response.json({ appId: "pantry", devStatus: { state: "working" } }));
+    const fetcher = vi.fn(async (input: string) =>
+      input.includes("/v1/agent/sessions/")
+        ? Response.json({ session: null })
+        : Response.json({ appId: "pantry", devStatus: { state: "working" } }),
+    );
     vi.stubGlobal("fetch", fetcher);
     expect((await registered.get("agent_status")!({ session_id: sessionId })).isError).not.toBe(true);
     expect(fetcher.mock.calls[0]?.[0]).toBe(`https://agent.test/session/${sessionId}/status`);
@@ -100,9 +104,36 @@ describe("production runtime tool wiring", () => {
       expect((await registered.get(name)!(input)).isError).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect((await registered.get("agent_status")!({ session_id: "another-account-session" })).content[0].text).toContain(
-      "isn't one of yours",
+      "No saved session is available to this account",
     );
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads owned browser sessions through the registered tools and returns tool errors when verification fails", async () => {
+    await withScopes(["read"]);
+    const sessionId = "12345678-1234-4123-8123-123456789abc";
+    let owned = true;
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes("/v1/agent/sessions/")) return Response.json({ session: owned ? { id: sessionId } : null });
+      if (url.endsWith("/status")) return Response.json({ devStatus: { state: "working" }, fileCount: 8 });
+      if (url.endsWith("/history")) return Response.json({ messages: [{ role: "user", content: "inspect my browser build" }] });
+      throw new Error("unexpected route");
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const status = await registered.get("agent_status")!({ session_id: sessionId });
+    expect(status.isError).not.toBe(true);
+    expect(status.content[0].text).toContain("Status: working");
+    expect(status.content[0].text).toContain("Files: 8");
+    const activity = await registered.get("agent_activity")!({ session_id: sessionId });
+    expect(activity.isError).not.toBe(true);
+    expect(activity.content[0].text).toContain("inspect my browser build");
+    owned = false;
+    for (const name of ["agent_status", "agent_activity"]) {
+      const result = await registered.get(name)!({ session_id: sessionId });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("No saved session is available to this account");
+    }
+    expect(fetcher.mock.calls.filter(([url]) => url.includes("https://agent.test/"))).toHaveLength(2);
   });
 
   it("persists initial authentication metadata once and avoids identical cold-start rewrites", async () => {

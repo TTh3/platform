@@ -14,9 +14,14 @@ export function legacySessionPrefix(userId?: string): string {
   return `mcp-${u}-`;
 }
 
+/** Bound session ids before using them as backend or Durable Object path segments. */
+export function isSessionId(sessionId: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(sessionId);
+}
+
 /** Whether a session id is in the caller's namespace and a safe URL path segment. */
 export async function ownsSession(userId: string | undefined, sessionId: string): Promise<boolean> {
-  if (!/^[a-zA-Z0-9_-]+$/.test(sessionId)) return false;
+  if (!isSessionId(sessionId)) return false;
   return sessionId.startsWith(await sessionPrefix(userId)) || sessionId.startsWith(legacySessionPrefix(userId));
 }
 
