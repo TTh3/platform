@@ -1,4 +1,4 @@
-import { packageName, publicAsset, readProject, resolveLocal, resolveStylesheet } from './files.js';
+import { assertPackageExport, packageName, publicAsset, readProject, resolveLocal, resolveStylesheet } from './files.js';
 
 // MIT-licensed browser compilers; no licensed Node emulation or server build.
 const ESBUILD = 'https://cdn.jsdelivr.net/npm/esbuild-wasm@0.25.12';
@@ -36,27 +36,43 @@ async function start(files) {
   if (typeof WebAssembly !== 'object' || typeof Worker !== 'function') throw new Error('This browser cannot run the preview compiler. Open the published app instead.');
   const { html, entry, dependencies, root } = readProject(files);
   send('status', { message: 'Preparing dependencies…' });
-  const versions = new Map();
-  async function version(name) {
-    if (!versions.has(name)) {
+  const packages = new Map();
+  const dependencyEntries = new Map();
+  async function packageInfo(name) {
+    if (!packages.has(name)) {
       const range = dependencies[name];
       if (typeof range !== 'string' || !/^[~^<>=\d.*| -]+$/.test(range) || /[<>|]/.test(range)) throw new Error(`Dependency ${name} needs a published npm version for browser preview.`);
-      versions.set(name, fetch(`https://cdn.jsdelivr.net/npm/${name}@${encodeURIComponent(range)}/package.json`, { credentials: 'omit' }).then(async (res) => {
+      packages.set(name, fetch(`https://cdn.jsdelivr.net/npm/${name}@${encodeURIComponent(range)}/package.json`, { credentials: 'omit' }).then(async (res) => {
         if (!res.ok) throw new Error(`Cannot load ${name}@${range} (HTTP ${res.status}). Check the dependency or retry the preview.`);
         const pkg = await res.json();
         if (typeof pkg.version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(pkg.version)) throw new Error(`Invalid package version returned for ${name}.`);
-        return pkg.version;
+        return pkg;
       }));
     }
-    return versions.get(name);
+    return packages.get(name);
   }
-  async function dependency(specifier) {
+  async function version(name) { return (await packageInfo(name)).version; }
+  async function dependency(specifier, importer) {
     const name = packageName(specifier);
-    const resolved = await version(name);
+    const pkg = await packageInfo(name);
+    assertPackageExport(specifier, pkg, importer);
+    const resolved = pkg.version;
     // Including react-dom in React's own deps query creates a second React
     // module URL. Every SDK/renderer must share the same hook dispatcher.
     const peers = name === 'react' ? '' : name === 'react-dom' ? `react@${react}` : `react@${react},react-dom@${reactDom}`;
-    return `https://esm.sh/${name}@${resolved}${specifier.slice(name.length)}?${peers ? `deps=${peers}&` : ''}target=es2022`;
+    const url = `https://esm.sh/${name}@${resolved}${specifier.slice(name.length)}?${peers ? `deps=${peers}&` : ''}target=es2022`;
+    if (!dependencyEntries.has(url)) {
+      dependencyEntries.set(url, fetch(url, { credentials: 'omit' }).then(async (response) => {
+        if (!response.ok) throw new Error(`Cannot load dependency ${specifier} (${name}@${resolved}, HTTP ${response.status}). Imported by ${importer}. Check its published entry or network access. URL: ${url}`);
+        await response.arrayBuffer(); // Finish the entry download before module execution.
+        return { specifier, importer, url };
+      }).catch((error) => {
+        if (error instanceof TypeError) throw new Error(`Network request failed for dependency ${specifier} (${name}@${resolved}). Imported by ${importer}. Check your connection or CDN access. URL: ${url}`);
+        throw error;
+      }));
+    }
+    await dependencyEntries.get(url);
+    return url;
   }
   const [react, reactDom] = await Promise.all([version('react'), version('react-dom')]);
   const esbuild = await import(`${ESBUILD}/esm/browser.min.js`);
@@ -82,7 +98,7 @@ async function start(files) {
         if (args.kind === 'entry-point') return { path: args.path, namespace: 'workspace' };
         if (args.path.startsWith('.') || args.path.startsWith('/')) return { path: resolveLocal(files, args.importer, args.path), namespace: 'workspace' };
         if (/^(https?:|node:|virtual:)/.test(args.path)) throw new Error(`Import ${args.path} requires the production build and is unavailable in this preview.`);
-        return { path: await dependency(args.path), external: true };
+        return { path: await dependency(args.path, args.importer), external: true };
       });
       build.onLoad({ filter: /.*/, namespace: 'workspace' }, (args) => {
         const text = files[args.path];
@@ -154,6 +170,22 @@ async function start(files) {
   }
   const output = result.outputFiles.find((file) => file.path.endsWith('.js')) || result.outputFiles[0];
   const url = URL.createObjectURL(new Blob([output.text], { type: 'text/javascript' })); urls.push(url);
-  await import(url);
+  const importStarted = performance.now();
+  try { await import(url); }
+  catch (error) {
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(describe(error))) {
+      const blocked = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= importStarted && entry.responseStatus >= 400 && /^https:\/\/(?:esm\.sh|cdn\.jsdelivr\.net)\//.test(entry.name)).slice(-3);
+      const detail = blocked.map((entry) => {
+        const remote = new URL(entry.name);
+        return `${remote.origin}${remote.pathname} (HTTP ${entry.responseStatus})`;
+      }).join('; ');
+      const entries = await Promise.all(dependencyEntries.values());
+      const dependencies = [...new Set(entries.map((item) => `${item.specifier} from ${item.importer}`))].slice(0, 5).join('; ');
+      throw new Error(detail
+        ? `A preview dependency failed to load: ${detail}. Starting ${entry}. Check the dependency version or CDN access.`
+        : `The preview could not load a dependency while starting ${entry}. Entries: ${dependencies}. Check your connection and the packages' browser exports, then retry.`);
+    }
+    throw error;
+  }
   if (!failed) send('running');
 }

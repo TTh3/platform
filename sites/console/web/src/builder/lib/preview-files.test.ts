@@ -71,3 +71,22 @@ it('resolves root-relative CSS imports from public while retaining source import
   expect(css).toContain('.public { color: red; }');
   expect(css).toContain('.source { color: blue; }');
 });
+
+// @ts-expect-error Shared public runtime module has no TS declarations.
+import { assertPackageExport } from '../../../public/preview/files.js';
+
+it('reports an SDK subpath/version mismatch with its importing source file', () => {
+  const sdk = { version: '0.14.36', exports: { '.': './dist/index.js', './ui': './dist/ui.js', './hooks': './dist/hooks.js' } };
+  expect(() => assertPackageExport('@freeappstore/sdk/persist', sdk, 'web/src/data/saved.ts')).toThrow('@freeappstore/sdk@0.14.36');
+  expect(() => assertPackageExport('@freeappstore/sdk/persist', sdk, 'web/src/data/saved.ts')).toThrow('web/src/data/saved.ts');
+  expect(() => assertPackageExport('@freeappstore/sdk/ui', sdk, 'web/src/App.tsx')).not.toThrow();
+});
+
+it('honors conditional roots and wildcard subpaths without inventing private exports', () => {
+  expect(() => assertPackageExport('react', { version: '19.0.0', exports: { import: './index.js', default: './index.js' } }, 'main.tsx')).not.toThrow();
+  expect(() => assertPackageExport('react/private', { version: '19.0.0', exports: { import: './index.js' } }, 'main.tsx')).toThrow('not exported');
+  const pkg = { version: '1.0.0', exports: { './features/*': './dist/*.js', './features/private/*': null } };
+  expect(() => assertPackageExport('example/features/public', pkg, 'main.tsx')).not.toThrow();
+  expect(() => assertPackageExport('example/features/private/key', pkg, 'main.tsx')).toThrow('not exported');
+  expect(() => assertPackageExport('legacy/internal.js', { version: '1.0.0' }, 'main.tsx')).not.toThrow();
+});

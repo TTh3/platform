@@ -1,4 +1,5 @@
 import { registry, resolveCapabilities } from "../../../packages/cli/src/lib/capability-definitions";
+import { checksFromReport } from "./check-diagnostics";
 import { runComplianceCheck } from "./compliance";
 import type { StoreConfig } from "./config";
 import type { ToolCall, ToolDef, ToolResult } from "./providers/types";
@@ -384,7 +385,8 @@ export async function executeTool(
     }
 
     case "run_compliance_check": {
-      return { id, content: await runComplianceCheck(files, config) };
+      const content = await runComplianceCheck(files, config);
+      return { id, content, diagnostics: { kind: "compliance", recordedAt: Date.now(), checks: checksFromReport(content) } };
     }
 
     case "register_api": {

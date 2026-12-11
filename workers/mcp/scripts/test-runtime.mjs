@@ -99,6 +99,17 @@ try {
     }
     assert(!(tool.annotations.readOnlyHint && tool.annotations.destructiveHint), `${tool.name}: read-only tool marked destructive`);
   }
+  assert(tools.tools.some((tool) => tool.name === 'agent_diagnostics'), 'diagnostics must be registered by production init');
+  const diagnosticSession = '12345678-1234-4123-8123-123456789abc';
+  const diagnostics = await client.callTool({ name: 'agent_diagnostics', arguments: { session_id: diagnosticSession } });
+  assert(!diagnostics.isError && diagnostics.structuredContent?.diagnostics?.version === 1, 'owned diagnostics cross the actual MCP transport');
+  assert(JSON.stringify(diagnostics).includes('Brand fonts'), 'diagnostics retain actionable safe check outcomes');
+  const existingStatus = await client.callTool({ name: 'agent_status', arguments: { session_id: diagnosticSession } });
+  assert(!existingStatus.isError && JSON.stringify(existingStatus).includes('Check failed: Brand fonts'), 'existing status clients receive actionable diagnostics');
+  const otherDiagnostics = await secondClient.callTool({ name: 'agent_diagnostics', arguments: { session_id: diagnosticSession } });
+  assert(otherDiagnostics.isError === true && !JSON.stringify(otherDiagnostics).includes('Brand fonts'), 'another account is refused before receiving session diagnostics');
+  const malformedDiagnostics = await client.callTool({ name: 'agent_diagnostics', arguments: { session_id: '../escape' } });
+  assert(malformedDiagnostics.isError === true, 'malformed diagnostic targets are refused');
   const guide = await client.callTool({ name: 'sdk_reference', arguments: { feature: 'forms' } });
   assert(!guide.isError && JSON.stringify(guide).includes('EditItemButton'));
   const refused = await client.callTool({ name: 'sdk_reference', arguments: { feature: 'forms', excessive: Array(10_001).fill(0) } });

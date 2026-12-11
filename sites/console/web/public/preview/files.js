@@ -91,3 +91,24 @@ export function publicAsset(files, root, value, base) {
   const path = normalizePath(`${root}public/${pathname}`);
   return path.startsWith(`${root}public/`) && Object.hasOwn(files, path) ? { path, hash: url.hash } : null;
 }
+
+/** Reject a missing public package entry before a blob import hides its cause. */
+export function assertPackageExport(specifier, pkg, importer) {
+  if (!Object.hasOwn(pkg, 'exports')) return; // Legacy packages may resolve file paths.
+  const name = packageName(specifier);
+  const key = specifier === name ? '.' : `.${specifier.slice(name.length)}`;
+  let target;
+  const exports = pkg.exports;
+  if (exports && typeof exports === 'object' && !Array.isArray(exports) && Object.keys(exports).some((entry) => entry.startsWith('.'))) {
+    if (Object.hasOwn(exports, key)) target = exports[key];
+    else {
+      const pattern = Object.keys(exports).filter((entry) => {
+        const star = entry.indexOf('*');
+        return star >= 0 && key.startsWith(entry.slice(0, star)) && key.endsWith(entry.slice(star + 1)) && key.length >= entry.length - 1;
+      }).sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length)[0];
+      if (pattern) target = exports[pattern];
+    }
+  } else if (key === '.') target = exports;
+  if (target !== undefined && target !== null) return;
+  throw new Error(`Dependency ${specifier} is not exported by ${name}@${pkg.version}. Imported by ${importer || 'the app entry'}. Update the import or use a package version that exports ${key}.`);
+}

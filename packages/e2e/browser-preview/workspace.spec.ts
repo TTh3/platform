@@ -512,3 +512,75 @@ test('an early runtime error remains failed when module execution finishes', asy
   );
   expect(final.some((event) => event.type === 'running')).toBe(false);
 });
+
+test('missing SDK export reports the package version and source file before module execution', async ({
+  page,
+}) => {
+  await prepare(page);
+  const files = substituteAppName(
+    getTemplateFiles(APP_STARTER_CONFIG, 'generic', 'standalone'),
+    'preview-test',
+    'Preview Test',
+  );
+  const pkg = JSON.parse(files['web/package.json']!);
+  pkg.dependencies['@freeappstore/sdk'] = '0.14.36';
+  files['web/package.json'] = JSON.stringify(pkg);
+  files['web/src/main.tsx'] +=
+    '\nimport { getPreference } from "@freeappstore/sdk/persist"; console.log(getPreference);';
+  const events = await preview(page, files, '8'.repeat(64));
+  const failure = events.find((event) => event.type === 'error')?.error;
+  expect(failure).toContain('@freeappstore/sdk/persist');
+  expect(failure).toContain('@freeappstore/sdk@0.14.36');
+  expect(failure).toContain('web/src/main.tsx');
+  expect(failure).not.toContain('blob:');
+});
+
+test('dependency HTTP failures identify the imported entry and source rather than a blob', async ({
+  page,
+}) => {
+  await prepare(page);
+  await page.route(/^https:\/\/esm\.sh\/@freeappstore\/sdk@[^/]+\/ui\?/, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'text/plain',
+      body: 'Dependency unavailable',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  );
+  const files = substituteAppName(
+    getTemplateFiles(APP_STARTER_CONFIG, 'generic', 'standalone'),
+    'preview-test',
+    'Preview Test',
+  );
+  const events = await preview(page, files, '9'.repeat(64));
+  const failure = events.find((event) => event.type === 'error')?.error;
+  expect(failure).toContain('@freeappstore/sdk/ui');
+  expect(failure).toContain('HTTP 503');
+  expect(failure).toContain('web/src/App.tsx');
+  expect(failure).not.toContain('blob:');
+});
+
+test('nested dependency failures report the failing public URL and HTTP status', async ({
+  page,
+}) => {
+  await prepare(page);
+  await page.route(/^https:\/\/esm\.sh\/@freeappstore\/sdk@.*\/ui\.mjs(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: 'text/javascript',
+      body: 'Missing dependency',
+      headers: { 'Access-Control-Allow-Origin': '*', 'Timing-Allow-Origin': '*' },
+    }),
+  );
+  const files = substituteAppName(
+    getTemplateFiles(APP_STARTER_CONFIG, 'generic', 'standalone'),
+    'preview-test',
+    'Preview Test',
+  );
+  const events = await preview(page, files, 'a'.repeat(64));
+  const failure = events.find((event) => event.type === 'error')?.error;
+  expect(failure).toContain('https://esm.sh/');
+  expect(failure).toContain('ui.mjs');
+  expect(failure).toContain('HTTP 404');
+  expect(failure).not.toContain('blob:');
+});

@@ -24,6 +24,7 @@ import { withSessionContext } from "./session-context.js";
 import { readAgentSession } from "./session-ownership.js";
 import { withTokenScopeValidation } from "./token-scope-request.js";
 import { restrictTokenScopes } from "./token-scopes.js";
+import { registerWorkspacePatchTool } from "./workspace-patch.js";
 
 interface Env {
   API_BASE: string;
@@ -716,7 +717,53 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
         if (result.error) return toolError(result.error);
         const res = result.response!;
         const s = (await res.json()) as Parameters<typeof formatAgentStatus>[1];
-        return txt(formatAgentStatus(session_id, s));
+        const diagnostics = hasScope(this.safety(), "read") ? (s as { diagnostics?: Record<string, unknown> }).diagnostics : undefined;
+        return {
+          ...txt(formatAgentStatus(session_id, diagnostics ? s : { ...s, diagnostics: undefined })),
+          ...(diagnostics ? { structuredContent: { diagnostics } } : {}),
+        };
+      },
+    );
+
+    registerWorkspacePatchTool(this.server, () => ({
+      apiBase: this.env.API_BASE,
+      apiService: this.env.API_SERVICE,
+      agentBase: this.env.AGENT_BASE,
+      agentService: this.env.AGENT_SERVICE,
+      userId: this.props.userId,
+      token: this.props.token,
+      safety: this.safety(),
+    }));
+
+    this.server.registerTool(
+      "agent_diagnostics",
+      {
+        title: "Inspect VibeCode diagnostics",
+        description:
+          "Read bounded diagnostics for an owned VibeCode session: phase, available step timings, check failures and fixes, deploy state, preview revision and classified errors. Missing historical causes are marked unavailable. Requires read permission. Inspection never starts, restarts or deploys a build.",
+        annotations: READ,
+        inputSchema: { session_id: z.string().describe("Session id from agent_build or the Console /app/build/app/<id> URL") },
+      },
+      async ({ session_id }) => {
+        const token = this.props.token;
+        if (!token) return toolError(NOT_SIGNED_IN);
+        const denied = await requirePermission(this.safety(), "read", "agent_diagnostics");
+        if (denied) return denied;
+        const result = await readAgentSession(
+          {
+            apiBase: this.env.API_BASE,
+            apiService: this.env.API_SERVICE,
+            agentBase: this.env.AGENT_BASE,
+            agentService: this.env.AGENT_SERVICE,
+            userId: this.props.userId,
+            token,
+          },
+          session_id,
+          "diagnostics",
+        );
+        if (result.error) return toolError(result.error);
+        const diagnostics = (await result.response!.json()) as Record<string, unknown>;
+        return { ...txt(JSON.stringify(diagnostics, null, 2)), structuredContent: { diagnostics } };
       },
     );
 
@@ -755,6 +802,7 @@ export class FasMcpAgent extends McpAgent<Env, unknown, McpProps> {
         const data = (await res.json()) as {
           messages?: Array<{
             role: string;
+            internal?: boolean;
             content: string;
             toolCalls?: Array<{ id?: string; name: string; input?: { path?: string; id?: string } }>;
             toolResults?: Array<{ id: string; content?: string; isError?: boolean }>;

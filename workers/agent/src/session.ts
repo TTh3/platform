@@ -25,6 +25,7 @@ import type { StoreConfig } from "./config";
 import { getConfig } from "./config";
 import { corsHeaders, json } from "./cors";
 import type { DeployEnv, DeployStatus } from "./deploy";
+import { sessionDiagnostics } from "./diagnostics";
 import type { Env } from "./index";
 import { editAccess, executeInfraTool, readAppOwner } from "./infra-exec";
 import { AI_SOURCES, type AIConfig, type AiSource, type Message, type TokenUsage, type ToolCall, type ToolResult } from "./providers/types";
@@ -32,6 +33,7 @@ import { type PushSubscription, sendWebPush } from "./push";
 import { fetchRepoFiles } from "./repo-import";
 import { APP_ARCHETYPES, type AppArchetype, type AppPreset, applyCapabilitiesToTemplate, getTemplateFiles } from "./template";
 import { type PreviewDiagnostics, parsePreviewDiagnostics, previewFiles, workspaceRevision } from "./workspace";
+import { patchWorkspace } from "./workspace-patch";
 
 interface ErrorEntry {
   timestamp: string;
@@ -175,13 +177,15 @@ export interface PendingTurn {
 }
 
 interface TurnEventLog {
+  startedAt?: number;
+  completedAt?: number;
   turnId: string;
   nextSeq: number;
-  events: { seq: number; type: string; data: string }[];
+  events: { seq: number; type: string; data: string; timestamp?: number }[];
 }
 
 /** A provider StreamEvent, or a session-level event such as deploy_status. */
-type TurnEvent = { type: string; data: string };
+type TurnEvent = { type: string; data: string; timestamp?: number };
 
 class StallError extends Error {}
 
@@ -327,7 +331,11 @@ export class AgentSession implements DurableObject {
   }
 
   /** Validate Bearer token, bind session to user on first authenticated call. */
-  private async validateAuth(request: Request, requireAuth: boolean): Promise<{ userId: string | null; error: Response | null }> {
+  private async validateAuth(
+    request: Request,
+    requireAuth: boolean,
+    bindSession = true,
+  ): Promise<{ userId: string | null; error: Response | null }> {
     const authHeader = request.headers.get("Authorization");
     if (!authHeader?.startsWith("Bearer ")) {
       if (requireAuth) {
@@ -384,6 +392,10 @@ export class AgentSession implements DurableObject {
       return { userId: null, error: json({ error: "Session belongs to another user" }, 403, request, this.config.domain) };
     }
 
+    // Existing-only reads/patches authenticate without creating owner metadata
+    // or refreshing stored token caches as a side effect.
+    if (!bindSession) return { userId: user.id, error: null };
+
     // Bind or refresh session auth
     session.ownerId = user.id;
     // App ownership is a GitHub login (the backend checks githubLogin
@@ -435,11 +447,19 @@ export class AgentSession implements DurableObject {
   }
 
   private async routeRequest(request: Request, path: string, url: URL): Promise<Response> {
-    // Every endpoint exposes session data, /status included (#475).
-    const auth = await this.validateAuth(request, true);
+    // Authenticate before revealing whether an existing-only target exists,
+    // and never bind or scaffold an unknown session during that check.
+    const existingOnly = path === "/workspace/files" || path === "/diagnostics";
+    const auth = await this.validateAuth(request, true, !existingOnly);
     if (auth.error) return auth.error;
+    if (existingOnly) {
+      if (!(await this.state.storage.get("session"))) return json({ error: "No existing session found" }, 404, request, this.config.domain);
+      const session = await this.load();
+      if (!session.ownerId || session.ownerId !== auth.userId)
+        return json({ error: "Session owner verification required" }, 403, request, this.config.domain);
+    }
     // Only an authenticated owner may choose the starter (#741).
-    await this.captureSessionMetadata(request, url);
+    if (path !== "/diagnostics" && path !== "/workspace/files") await this.captureSessionMetadata(request, url);
 
     const route = `${request.method} ${path}`;
     switch (route) {
@@ -453,10 +473,18 @@ export class AgentSession implements DurableObject {
         return this.handleListFiles(request);
       case "GET /workspace":
         return this.handleWorkspace(request);
+      case "POST /workspace/files": {
+        const result = await patchWorkspace(request, { state: this.state, load: () => this.load(), save: () => this.save() });
+        const response = json(result.body, result.status, request, this.config.domain);
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      }
       case "POST /workspace":
         return this.handleWorkspaceErrors(request);
       case "GET /history":
         return this.handleHistory(request);
+      case "GET /diagnostics":
+        return this.handleDiagnostics(request);
       case "GET /errors":
         return this.handleErrors(request);
       case "POST /import":
@@ -614,7 +642,12 @@ export class AgentSession implements DurableObject {
     if (previousTurnId && previousTurnId !== pending.turnId) await this.state.storage.delete(turnEventsKey(previousTurnId));
     await this.state.storage.put("pendingTurn", pending);
     await this.state.storage.put(LATEST_TURN_ID_KEY, pending.turnId);
-    await this.state.storage.put(turnEventsKey(pending.turnId), { turnId: pending.turnId, nextSeq: 1, events: [] } satisfies TurnEventLog);
+    await this.state.storage.put(turnEventsKey(pending.turnId), {
+      turnId: pending.turnId,
+      startedAt: now,
+      nextSeq: 1,
+      events: [],
+    } satisfies TurnEventLog);
     await this.state.storage.delete("turnEvents"); // pre-#43 compatibility key; do not replay stale turns.
     await this.state.storage.setAlarm(now);
     await this.syncToD1();
@@ -737,7 +770,7 @@ export class AgentSession implements DurableObject {
       this.lastProgressAt = Date.now();
       const projected = publicEvent(event, pending.turnId);
       if (!projected) return;
-      const safe = { ...projected, data: scrub(projected.data) };
+      const safe = { ...projected, data: scrub(projected.data), timestamp: Date.now() };
       if (!this.eventBuffer || this.eventBuffer.turnId !== pending.turnId) {
         this.eventBuffer = { turnId: pending.turnId, events: [], lastFlush: Date.now() };
       }
@@ -757,7 +790,7 @@ export class AgentSession implements DurableObject {
     const stored = await this.loadTurnLog(buf.turnId);
     const log: TurnEventLog = stored?.turnId === buf.turnId ? stored : { turnId: buf.turnId, nextSeq: 1, events: [] };
     for (const e of pending) {
-      log.events.push({ seq: log.nextSeq++, type: e.type, data: e.data });
+      log.events.push({ seq: log.nextSeq++, type: e.type, data: e.data, ...(e.timestamp !== undefined ? { timestamp: e.timestamp } : {}) });
     }
     if (log.events.length > MAX_TURN_EVENTS) log.events = log.events.slice(-MAX_TURN_EVENTS);
     await this.state.storage.put(LATEST_TURN_ID_KEY, log.turnId);
@@ -1095,15 +1128,22 @@ export class AgentSession implements DurableObject {
 
   private async clearPendingTurn(turnId: string): Promise<void> {
     const current = await this.state.storage.get<PendingTurn>("pendingTurn");
-    if (current?.turnId === turnId) await this.state.storage.delete("pendingTurn");
+    if (current?.turnId === turnId) {
+      const log = await this.loadTurnLog(turnId);
+      if (log) await this.putTurnLog({ ...log, startedAt: log.startedAt ?? current.startedAt, completedAt: Date.now() });
+      await this.state.storage.delete("pendingTurn");
+    }
   }
 
   /** GET /status — current session state */
   private async handleStatus(request: Request): Promise<Response> {
     const session = await this.load();
-    const turnActive = !!(await this.activePendingTurn());
+    const pending = await this.state.storage.get<PendingTurn>("pendingTurn");
+    const turnActive = !!pending;
+    const diagnostics = await this.diagnosticSnapshot(session, pending);
     return json(
       {
+        diagnostics,
         messageCount: session.messages.length,
         fileCount: Object.keys(session.files).length,
         tokenUsage: session.tokenUsage,
@@ -1117,6 +1157,23 @@ export class AgentSession implements DurableObject {
       request,
       this.config.domain,
     );
+  }
+
+  private async diagnosticSnapshot(session: SessionState, pending: PendingTurn | undefined) {
+    const revision = await workspaceRevision(previewFiles(session.files));
+    const log = await this.loadTurnLog();
+    const budget = pending?.phase.endsWith("infra") ? INFRA_STALL_THRESHOLD_MS : STALL_THRESHOLD_MS;
+    return sessionDiagnostics(session, pending, log, revision, Date.now(), budget);
+  }
+
+  /** Read stored state only. Do not call activePendingTurn(): that method may
+   * fail and clear an old turn while a diagnostic read must preserve evidence. */
+  private async handleDiagnostics(request: Request): Promise<Response> {
+    const session = await this.load();
+    const pending = await this.state.storage.get<PendingTurn>("pendingTurn");
+    const response = json(await this.diagnosticSnapshot(session, pending), 200, request, this.config.domain);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   /**
