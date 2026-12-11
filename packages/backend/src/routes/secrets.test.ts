@@ -1331,7 +1331,9 @@ describe('proxy: ANY /v1/apps/:appId/proxy/<host>/<path>', () => {
     it("refuses a non-owner's key for an app session: no_grant without explicit app consent (#504)", async () => {
       const data = withOpenAiRule();
       const bytes = new Uint8Array([1]);
-      data.userKeys = { [`${stranger.id}:openai`]: { keyCiphertext: bytes, dekWrapped: bytes, iv: bytes } };
+      data.userKeys = {
+        [`${stranger.id}:openai`]: { keyCiphertext: bytes, dekWrapped: bytes, iv: bytes },
+      };
       const res = await app.request(
         openai,
         { headers: { Authorization: await strangerAuth('weather') } },
