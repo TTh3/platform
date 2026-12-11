@@ -279,22 +279,32 @@ test('Off is a hard stop that survives a restart; Run now turns it back on; a co
   await expect(home.getByTestId('contribute-status')).toHaveText('Waiting');
   expect(savedSettings().contributeMode).toBe('auto');
 
-  // Quiet hours all day: paused, and it says why
+  // A quiet window spanning now: 00:00–23:59 leaves a one-minute hole at midnight.
+  const minute = await home.evaluate(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+  const quietFrom = (minute - 5 + 24 * 60) % (24 * 60);
+  const quietTo = (minute + 5) % (24 * 60);
+  const clock = (value: number) =>
+    `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
   await home.getByRole('button', { name: 'Generation settings' }).click();
   const card = home.getByRole('region', { name: 'When it runs' });
   // The box follows the saved setting, so it is clicked, then seen checked
   await card.getByRole('checkbox', { name: 'Quiet hours' }).click();
   await expect(card.getByRole('checkbox', { name: 'Quiet hours' })).toBeChecked();
-  await card.getByLabel('Quiet hours from').fill('00:00');
-  await card.getByLabel('Quiet hours to').fill('23:59');
+  await card.getByLabel('Quiet hours from').fill(clock(quietFrom));
+  await card.getByLabel('Quiet hours to').fill(clock(quietTo));
   await home.getByRole('button', { name: 'Contribute', exact: true }).click();
   await expect(home.getByTestId('contribute-status')).toHaveText('Paused');
-  await expect(home.getByTestId('contribute-why')).toHaveText('Quiet hours until 23:59.');
+  await expect(home.getByTestId('contribute-why')).toHaveText(
+    `Quiet hours until ${clock(quietTo)}.`,
+  );
   expect(savedSettings().contributeWhen).toMatchObject({
     ...always,
     quietHours: true,
-    quietFrom: 0,
-    quietTo: 23 * 60 + 59,
+    quietFrom,
+    quietTo,
   });
   await home.screenshot({ path: join(SHOTS, 'contribute-paused.png'), fullPage: true });
 });
@@ -331,6 +341,7 @@ test('very quiet preset and idle delay persist without overriding saved CPU choi
   await expect(
     card.getByLabel('Idle time before generation (minutes)', { exact: true }),
   ).toHaveValue('15');
+  await home.getByRole('button', { name: 'Contribute', exact: true }).click();
   await expect(home.getByTestId('contribute-status')).toHaveText('Off');
   expect(seen.some((r) => r.endsWith('/claim'))).toBe(false);
 });
