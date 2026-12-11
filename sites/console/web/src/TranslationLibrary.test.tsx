@@ -137,7 +137,7 @@ it('ignores late responses after filters change', async () => {
 
 it('keeps loaded results on paging failure and retries the same cursor', async () => {
   let fail = true
-  const fetch = mockFetch(url => url.searchParams.has('cursor') ? fail ? new Response('', { status: 503 }) : Response.json(page([{ ...entry, id: 'next' }])) : Response.json(page([entry], 'cursor')))
+  const fetch = mockFetch(url => url.searchParams.has('cursor') ? fail ? new Response('', { status: 503 }) : Response.json(page([entry, { ...entry, id: 'next' }])) : Response.json(page([entry], 'cursor')))
   await render()
   act(() => button('Load more translations').click()); await flush()
   expect(container.querySelector('[role="alert"]')).not.toBeNull()
@@ -187,13 +187,13 @@ it('reports an exact lookup miss explicitly and only sends public read/lookup re
   expect(fetch.mock.calls.at(-1)![0]).toBe('https://api.freeappstore.online/v1/translations/lookup')
   const init = fetch.mock.calls.at(-1)![1]!
   expect(init.method).toBe('POST')
-  expect(JSON.parse(init.body as string)).toEqual({ texts: ['Missing.'], sourceLang: 'eng', targetLang: 'cmn' })
+  expect(JSON.parse(init.body as string)).toEqual({ texts: ['Missing.'], sourceLang: 'eng', targetLang: 'cmn', source: 'all', hasAudio: 'all' })
   expect(new Headers(init.headers).has('Authorization')).toBe(false)
   expect(fetch.mock.calls.every(([url]) => new URL(url).pathname.startsWith('/v1/translations'))).toBe(true)
 })
 
 it('shows exact matches with attribution and respects dataset/audio filters without claiming they are missing', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/lookup') ? Response.json({ results: [{ text: entry.sourceText, state: 'found', matches: [entry] }] }) : Response.json(page())))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/lookup') ? Response.json({ results: [{ text: entry.sourceText, state: JSON.parse(init!.body as string).source === 'fleurs' ? 'missing' : 'found', matches: JSON.parse(init!.body as string).source === 'fleurs' ? [] : [entry] }] }) : Response.json(page())))
   await render()
   const input = container.querySelector<HTMLInputElement>('input')!
   act(() => {
@@ -205,11 +205,11 @@ it('shows exact matches with attribution and respects dataset/audio filters with
   expect(container.textContent).toContain('Exact source lookup: Hello world')
   select('Dataset', 'fleurs'); await flush()
   expect(container.querySelector('article')).toBeNull()
-  expect(container.textContent).toContain('No imported translations match these filters')
+  expect(container.textContent).toContain('No imported translations match this exact source text and these filters')
   expect(container.textContent).not.toContain('Missing:')
 })
 
-it('warns when exact lookup is capped and does not imply filtered results are exhaustive', async () => {
+it('warns when exact lookup is capped and shows the server total with filters', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/lookup') ? Response.json({ results: [{ text: entry.sourceText, state: 'found', matches: [entry], total: 42, more: true }] }) : Response.json(page())))
   await render()
   const input = container.querySelector<HTMLInputElement>('input')!
@@ -221,6 +221,152 @@ it('warns when exact lookup is capped and does not imply filtered results are ex
   expect(container.textContent).toContain('More exact matches exist')
   expect(container.textContent).toContain('Showing 1 matching pairs of 42')
   select('Dataset', 'fleurs'); await flush()
-  expect(container.textContent).toContain('No returned exact matches fit these filters')
-  expect(container.textContent).not.toContain('No imported translations match these filters')
+  expect(container.textContent).toContain('Showing 1 matching pairs of 42')
+  expect(container.textContent).toContain('after applying the selected filters')
+})
+
+function typeQuery(text: string) {
+  const input = container.querySelector<HTMLInputElement>('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+it('keeps exact text exclusively in the POST body, not the metadata URL', async () => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/lookup')
+    ? Response.json({ results: [{ text: 'Private phrase.', state: 'found', matches: [entry], total: 1, more: false }] })
+    : Response.json(page()))
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  typeQuery('Private phrase.')
+  act(() => button('Look up exact source text').click()); await flush()
+  const metadata = fetch.mock.calls.filter(([url]) => !url.endsWith('/lookup'))
+  expect(metadata).toHaveLength(2)
+  expect(metadata.every(([url]) => !new URL(url).searchParams.get('q'))).toBe(true)
+  expect(fetch.mock.calls.some(([url]) => url.includes('Private'))).toBe(false)
+  expect(JSON.parse(fetch.mock.calls.find(([url]) => url.endsWith('/lookup'))![1]!.body as string).texts).toEqual(['Private phrase.'])
+})
+
+it('asks the backend to filter exact matches before the cap and uses its filtered total', async () => {
+  const filtered = { ...entry, id: 'fleurs:after-cap', source: 'fleurs', sourceText: 'An exact phrase.' }
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (!url.endsWith('/lookup')) return Response.json(page())
+    const body = JSON.parse(init!.body as string)
+    const matches = body.source === 'fleurs' && body.hasAudio === 'yes' ? [filtered] : Array.from({ length: 20 }, (_, i) => ({ ...entry, id: `tatoeba:${i}`, sourceAudio: [], targetAudio: [] }))
+    return Response.json({ results: [{ text: 'An exact phrase.', state: 'found', matches, total: matches.length === 1 ? 1 : 23, more: matches.length !== 1 }] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  select('Dataset', 'fleurs'); await flush()
+  select('Recordings', 'yes'); await flush()
+  typeQuery('An exact phrase.')
+  act(() => button('Look up exact source text').click()); await flush()
+  expect(container.querySelector('article')!.textContent).toContain('An exact phrase.')
+  expect(container.textContent).toContain('Showing 1 matching pairs of 1')
+  expect(JSON.parse(fetch.mock.calls.find(([url]) => url.endsWith('/lookup'))![1]!.body as string)).toMatchObject({ source: 'fleurs', hasAudio: 'yes' })
+})
+
+it('pauses the playing recording when filters replace its results', async () => {
+  mockFetch(() => Response.json(page()))
+  await render()
+  const audio = container.querySelector('audio')!
+  const pause = vi.spyOn(audio, 'pause').mockImplementation(() => {})
+  act(() => audio.dispatchEvent(new Event('play')))
+  select('Dataset', 'fleurs'); await flush()
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it('pauses the playing recording when leaving the library', async () => {
+  mockFetch(() => Response.json(page()))
+  await render()
+  const audio = container.querySelector('audio')!
+  const pause = vi.spyOn(audio, 'pause').mockImplementation(() => {})
+  act(() => audio.dispatchEvent(new Event('play')))
+  act(() => root.render(<p>Another page</p>))
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it('does not expose an exact phrase in a URL when choosing Any language exits exact mode', async () => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/lookup')
+    ? Response.json({ results: [{ text: 'Private phrase.', state: 'missing', matches: [], total: 0, more: false }] })
+    : Response.json(page()))
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  typeQuery('Private phrase.')
+  act(() => button('Look up exact source text').click()); await flush()
+  select('Target language', ''); await flush()
+  expect(fetch.mock.calls.filter(([url]) => !url.endsWith('/lookup')).every(([url]) => !new URL(url).searchParams.get('q'))).toBe(true)
+  expect(button('Look up exact source text').disabled).toBe(true)
+  expect(container.querySelector<HTMLInputElement>('input')!.value).toBe('Private phrase.')
+})
+
+it('ignores an exact lookup response arriving after new filters have loaded', async () => {
+  let resolveOld!: (response: Response) => void
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (!url.endsWith('/lookup')) return Response.json(page())
+    const body = JSON.parse(init!.body as string)
+    return body.hasAudio === 'yes'
+      ? Response.json({ results: [{ text: entry.sourceText, state: 'missing', matches: [], total: 0, more: false }] })
+      : new Promise<Response>(resolve => { resolveOld = resolve })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  typeQuery(entry.sourceText)
+  act(() => button('Look up exact source text').click()); await flush()
+  select('Recordings', 'yes'); await flush()
+  await act(async () => resolveOld(Response.json({ results: [{ text: entry.sourceText, state: 'found', matches: [entry], total: 1, more: false }] }))); await flush()
+  expect(container.querySelector('article')).toBeNull()
+  expect(container.textContent).toContain('No imported translations match this exact source text and these filters')
+  expect(container.querySelector('[role="alert"]')).toBeNull()
+})
+
+it('does not start a stale lookup after its metadata request was superseded', async () => {
+  let resolveMetadata!: (response: Response) => void
+  const fetch = vi.fn(async (url: string) => {
+    const parsed = new URL(url)
+    return parsed.searchParams.get('limit') === '1'
+      ? new Promise<Response>(resolve => { resolveMetadata = resolve })
+      : Response.json(page())
+  })
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  typeQuery(entry.sourceText)
+  act(() => button('Look up exact source text').click()); await flush()
+  act(() => button('Search').click()); await flush()
+  await act(async () => resolveMetadata(Response.json(page()))); await flush()
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/lookup'))).toBe(false)
+  expect(container.textContent).not.toContain('Exact source lookup:')
+  expect(container.querySelector('article')).not.toBeNull()
+})
+
+it('keeps playback during paging and pauses it when a newly loaded recording plays', async () => {
+  mockFetch(url => Response.json(url.searchParams.has('cursor') ? page([{ ...entry, id: 'next' }]) : page([entry], 'next')))
+  await render()
+  const first = container.querySelector('audio')!
+  const pause = vi.spyOn(first, 'pause').mockImplementation(() => {})
+  act(() => first.dispatchEvent(new Event('play')))
+  act(() => button('Load more translations').click()); await flush()
+  expect(pause).not.toHaveBeenCalled()
+  const next = container.querySelectorAll('audio')[2]
+  act(() => next.dispatchEvent(new Event('play')))
+  expect(pause).toHaveBeenCalledOnce()
+})
+
+it('retries a failed exact lookup without URL text exposure or duplicate results', async () => {
+  let fail = true
+  const fetch = vi.fn(async (url: string) => !url.endsWith('/lookup') ? Response.json(page()) : fail
+    ? new Response('', { status: 503 })
+    : Response.json({ results: [{ text: entry.sourceText, state: 'found', matches: [entry], total: 1, more: false }] }))
+  vi.stubGlobal('fetch', fetch)
+  await render()
+  typeQuery(entry.sourceText)
+  act(() => button('Look up exact source text').click()); await flush()
+  expect(container.querySelector('[role="alert"]')).not.toBeNull()
+  expect(container.textContent).not.toContain('Missing:')
+  fail = false
+  act(() => button('Try again').click()); await flush()
+  expect(container.querySelector('[role="alert"]')).toBeNull()
+  expect(container.querySelectorAll('article')).toHaveLength(1)
+  expect(fetch.mock.calls.filter(([url]) => !url.endsWith('/lookup')).every(([url]) => !new URL(url).searchParams.get('q'))).toBe(true)
 })

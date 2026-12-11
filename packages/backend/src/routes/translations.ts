@@ -115,6 +115,12 @@ translationRoutes.post('/translations/lookup', async (c) => {
   languages(sourceLang, targetLang);
   const sourceScript = script(body.sourceScript);
   const targetScript = script(body.targetScript);
+  const source = body.source ?? 'all';
+  const hasAudio = body.hasAudio ?? 'all';
+  if (!['all', 'tatoeba', 'fleurs'].includes(source as string))
+    throw new HttpError(400, 'invalid translation source');
+  if (!['all', 'yes'].includes(hasAudio as string))
+    throw new HttpError(400, 'hasAudio must be all or yes');
   if (
     !Array.isArray(body.texts) ||
     body.texts.length < 1 ||
@@ -124,11 +130,13 @@ translationRoutes.post('/translations/lookup', async (c) => {
     throw new HttpError(400, 'send 1 to 100 nonempty texts, at most 10000 characters each');
   const byText = new Map<string, ReturnType<typeof publicTranslations>>();
   for (const entry of publicTranslations(translationFile)) {
+    if (source !== 'all' && entry.source !== source) continue;
     const oriented = orientTranslation(entry, sourceLang, targetLang);
     if (
       !oriented ||
       (sourceScript && oriented.sourceScript !== sourceScript) ||
-      (targetScript && oriented.targetScript !== targetScript)
+      (targetScript && oriented.targetScript !== targetScript) ||
+      (hasAudio === 'yes' && !oriented.sourceAudio.length && !oriented.targetAudio.length)
     )
       continue;
     const matches = byText.get(oriented.sourceText) ?? [];

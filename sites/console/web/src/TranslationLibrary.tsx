@@ -32,11 +32,20 @@ export function TranslationLibrary() {
   const [refresh, setRefresh] = useState(0)
   const playing = useRef<HTMLAudioElement | null>(null)
 
+  // Native media can keep playing after its controls are removed from the DOM.
+  // Stop it when replacing the result set or leaving the library, but not paging.
+  useEffect(() => () => {
+    playing.current?.pause()
+    playing.current = null
+  }, [filters])
+
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    const { match, ...browseFilters } = filters
-    const params = new URLSearchParams({ ...browseFilters, limit: '50' })
+    const { match, q, ...browseFilters } = filters
+    // Exact lookup text belongs only in the POST body, never in cacheable URLs.
+    const params = new URLSearchParams({ ...browseFilters, limit: match === 'exact' ? '1' : '50' })
+    if (match !== 'exact' && q) params.set('q', q)
     if (cursor) params.set('cursor', cursor)
     setLoading(true)
     setError('')
@@ -45,18 +54,19 @@ export function TranslationLibrary() {
       .then(async res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const catalog = await res.json() as Page
-        if (match !== 'exact') return catalog
+        if (match !== 'exact' || !active) return catalog
         const response = await fetch(`${API_URL}/v1/translations/lookup`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ texts: [filters.q], sourceLang: filters.sourceLang, targetLang: filters.targetLang }),
+          body: JSON.stringify({ texts: [q], ...browseFilters }),
         })
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const lookup = await response.json() as { results: { text: string; state: 'found' | 'missing'; matches: Entry[]; total?: number; more?: boolean }[] }
         const result = lookup.results[0]
-        const items = result.matches.filter(item => (filters.source === 'all' || item.source === filters.source) && (filters.hasAudio === 'all' || item.sourceAudio.length > 0 || item.targetAudio.length > 0))
+        // The server applies all filters before counting and capping alternatives.
+        const items = result.matches
         return {
           ...catalog, items, nextCursor: null,
-          matchingTotal: filters.source === 'all' && filters.hasAudio === 'all' ? (result.total ?? items.length) : result.more ? undefined : items.length,
+          matchingTotal: result.total ?? items.length,
           exactMissing: result.state === 'missing', exactMore: result.more,
         }
       })
@@ -82,7 +92,12 @@ export function TranslationLibrary() {
       // A language may appear on either side, but never on both in a pair.
       if (value && key === 'sourceLang' && value === old.targetLang) next.targetLang = ''
       if (value && key === 'targetLang' && value === old.sourceLang) next.sourceLang = ''
-      if (key === 'q' || !next.sourceLang || !next.targetLang) next.match = 'substring'
+      if (key === 'q') next.match = 'substring'
+      if (!next.sourceLang || !next.targetLang) {
+        // Changing filters must not silently turn private POST text into a URL search.
+        if (next.match === 'exact') next.q = ''
+        next.match = 'substring'
+      }
       return next
     })
   }
@@ -163,9 +178,9 @@ export function TranslationLibrary() {
     {error && <div role="alert" className="rounded-xl border border-line bg-panel p-4"><p>{error}</p><button type="button" className={`${control} mt-3`} onClick={() => setRefresh(value => value + 1)}>Try again</button></div>}
     {loading && <p role="status" className="text-sm text-muted">Loading translations…</p>}
     {page && <section aria-label="Translation pairs" className="space-y-4" aria-busy={loading}>
-      {!page.items.length && !loading && !error && <div className="rounded-xl border border-line bg-panel p-6"><h2 className="font-semibold">{page.exactMissing ? 'Missing: no imported translation for this exact source text.' : page.exactMore ? 'No returned exact matches fit these filters.' : 'No imported translations match these filters.'}</h2><p className="mt-2 text-sm text-muted">Try another phrase, dataset or language. This library does not generate missing translations or audio.</p></div>}
+      {!page.items.length && !loading && !error && <div className="rounded-xl border border-line bg-panel p-6"><h2 className="font-semibold">{page.exactMissing ? (filters.source !== 'all' || filters.hasAudio !== 'all' ? 'No imported translations match this exact source text and these filters.' : 'Missing: no imported translation for this exact source text.') : 'No imported translations match these filters.'}</h2><p className="mt-2 text-sm text-muted">Try another phrase, dataset or language. This library does not generate missing translations or audio.</p></div>}
       {filters.match === 'exact' && <p className="text-sm text-muted">Exact source lookup: <span dir="auto" className="wrap-anywhere">{filters.q}</span></p>}
-      {page.exactMore && <p role="status" className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">More exact matches exist. Exact lookup returns at most 20 pairs; dataset and audio filters apply to that returned subset. Use Search to browse and page through all matching text pairs.</p>}
+      {page.exactMore && <p role="status" className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">More exact matches exist. Exact lookup returns at most 20 pairs after applying the selected filters. Use Search to browse and page through all matching text pairs.</p>}
       {page.items.map(item => <article key={item.id} className="min-w-0 rounded-xl border border-line bg-panel p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted"><span>{item.source === 'tatoeba' ? 'Tatoeba' : 'FLEURS'} · Imported text pair</span><span>Not yet reviewed</span></div>
         <div className="grid min-w-0 gap-6 md:grid-cols-2">{textSide(item, 'source')}{textSide(item, 'target')}</div>

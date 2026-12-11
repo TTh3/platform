@@ -85,7 +85,9 @@ Lookup requires both languages, accepts 1–100 nonempty texts of at most 10,000
 characters each, and limits the full request body to 128,000 bytes. It normalizes
 Unicode to NFC and trims the source text, preserving case, punctuation and
 internal spacing. A result contains up to 20 exact direct-pair alternatives;
-`total` and `more` disclose additional matches. Browse to page through them.
+`total` and `more` disclose additional matches. Optional `source` and `hasAudio`
+filters use the same values as browsing and apply before the 20-result limit;
+`total` counts the filtered matches. Browse to page through them.
 
 Lookup reads the local snapshot, performs no upstream request, stores no submitted
 text, and sends `Cache-Control: no-store`. A missing result is explicit: this API

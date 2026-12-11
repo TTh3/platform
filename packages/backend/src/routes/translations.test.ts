@@ -204,6 +204,27 @@ describe('public translation library', () => {
     });
   });
 
+  it('filters exact lookup before limiting alternatives and reports filtered totals', async () => {
+    for (let n = 100; n < 125; n++)
+      entry(`tatoeba:${n}:${n + 100}`, { sourceAudio: [], targetAudio: [] });
+    entry('tatoeba:999:1000');
+    const body = { sourceLang: 'eng', targetLang: 'cmn', texts: ['Hello!'], hasAudio: 'yes' };
+    const response = await lookup(body);
+    expect(await response.json()).toMatchObject({
+      results: [{ state: 'found', total: 1, more: false, matches: [{ id: 'tatoeba:999:1000' }] }],
+    });
+    expect(await (await lookup({ ...body, source: 'fleurs' })).json()).toMatchObject({
+      results: [{ state: 'missing', total: 0, more: false, matches: [] }],
+    });
+    for (const filters of [
+      { source: 'unknown' },
+      { hasAudio: 'no' },
+      { source: [] },
+      { hasAudio: true },
+    ])
+      expect((await lookup({ ...body, ...filters })).status).toBe(400);
+  });
+
   it('keeps Simplified and Traditional Chinese variants distinct for app lookups', async () => {
     entry('tatoeba:10:11', { sourceText: 'Learn', targetText: '学习', targetScript: 'Hans' });
     entry('tatoeba:10:12', { sourceText: 'Learn', targetText: '學習', targetScript: 'Hant' });
